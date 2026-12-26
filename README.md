@@ -109,6 +109,11 @@ to `main`, GitHub Actions checks dependency compatibility, verifies that Git
 ignores `.env`, runs the tests, compiles the Python sources and checks the
 documentation mappings. Manual runs compare the selected commit with its first parent.
 
+Pull requests into `main` require both `Python tests` and `CodeQL`. The
+[CodeQL workflow](.github/workflows/codeql.yml) scans Python, JavaScript and
+GitHub Actions with a read-only token on pull requests, including those from
+forks. First-time contributors may need a maintainer to approve the workflow run.
+
 To report a security issue, follow the [private reporting instructions](SECURITY.md).
 
 ## Documentation and origins

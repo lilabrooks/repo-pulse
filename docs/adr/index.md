@@ -8,3 +8,4 @@
 - [0006 Require public repository metadata](0006-public-repository-visibility.md): Check visibility before fetching more data or caching a summary. Status: accepted.
 - [0007 Guide users through failed repository lookups](0007-repository-error-recovery.md): Explain missing repositories, denied access and upstream failures. Status: accepted.
 - [0008 Harden CI and enable private security reporting](0008-ci-and-repository-security.md): Lock action revisions, validate CI inputs and enable GitHub security features. Status: accepted.
+- [0009 Run CodeQL on pull requests from forks](0009-codeql-fork-pull-requests.md): Scan fork contributions using a read-only pull request job. Status: proposed.

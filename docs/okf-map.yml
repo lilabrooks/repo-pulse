@@ -51,6 +51,7 @@ mappings:
     docs:
       - "docs/adr/0004-github-actions-ci.md"
       - "docs/adr/0008-ci-and-repository-security.md"
+      - "docs/adr/0009-codeql-fork-pull-requests.md"
 
   - source: "scripts/check-ci-docs"
     docs:
