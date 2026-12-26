@@ -69,6 +69,7 @@ const cooldown = document.getElementById("cooldown");
 const submit = form.querySelector("button[type=submit]");
 let pending = false;
 let timer = null;
+let deadline = 0;
 let requestId = 0;
 let retryVerification = false;
 
@@ -110,8 +111,10 @@ function updateControls() {
 
 // The server determines the wait. Count down against a deadline so background
 // tabs don't extend the wait, and never submit a request on the user's behalf.
-function startCooldown(seconds) {
-  const until = new Date(Date.now() + seconds * 1000);
+function startCooldown(seconds, stop) {
+  deadline = Math.max(deadline, Date.now() + seconds * 1000);
+  if (timer !== null) clearInterval(timer);
+  const until = new Date(deadline);
   const local = document.getElementById("retry-time");
   local.dateTime = until.toISOString();
   local.textContent = "Local time · " + until.toLocaleString(undefined, {
@@ -124,7 +127,10 @@ function startCooldown(seconds) {
       clearInterval(timer);
       timer = null;
       cooldown.hidden = true;
-      status.textContent = "You can retry now.";
+      deadline = 0;
+      status.textContent = stop ? "Check other GitHub traffic before starting another request."
+        : retry.hidden ? "Select Check pulse to look up the current address."
+        : "The recommended wait has ended. " + retry.textContent + " when ready.";
       updateControls();
       return;
     }
@@ -164,15 +170,23 @@ function guidance(httpStatus, body, verifying) {
       ], ["edit-repo", "token-docs", "token-settings"]];
     case "primary_rate_limit":
       return ["GitHub API rate limit reached", [
-        wait ? "Wait until the quota resets, then retry." : "GitHub gave no reset time. Wait before retrying.",
+        wait ? "Wait until the countdown ends, then retry."
+          : body.reset_elapsed ? "The reported reset time has passed. Check your clock and retry later."
+          : "No reliable reset time is available. Wait before retrying.",
         body.authenticated
           ? "Pause other tools that share your GitHub quota."
           : "For a higher limit, set GITHUB_TOKEN in .env or your shell, restart with make run, then reload this page.",
       ], body.authenticated ? ["retry", "rate-docs"] : ["retry", "rate-docs", "token-docs"]];
     case "secondary_rate_limit":
+      if (body.stop) {
+        return ["GitHub keeps limiting requests", [
+          "Stop retrying. Three retries have failed.",
+          "Pause other tools using GitHub. Check their request frequency before trying again later.",
+        ], ["rate-docs"]];
+      }
       return ["GitHub secondary rate limit", [
         "Pause GitHub requests and wait until the countdown ends before retrying.",
-        "If GitHub keeps throttling requests, double the wait each time and stop after a few attempts.",
+        "Repo Pulse increases the wait for repeated limits. Pause other tools using GitHub.",
       ], ["retry", "rate-docs"]];
     case "access_denied": {
       if (verifying) {
@@ -216,7 +230,8 @@ function guidance(httpStatus, body, verifying) {
   }
 }
 
-function showRecovery([title, steps, controls], detail = "", wait = 0) {
+function showRecovery([title, steps, controls], detail = "", wait = 0, stop = false) {
+  retry.textContent = retryVerification ? "Retry verification" : "Retry lookup";
   status.textContent = "";
   setText("recovery-title", title);
   const list = document.getElementById("recovery-steps");
@@ -239,8 +254,15 @@ function showRecovery([title, steps, controls], detail = "", wait = 0) {
   details.open = false;
   details.hidden = !detail;
   setText("recovery-detail", detail);
-  if (Number.isSafeInteger(wait) && wait > 0 && wait <= 9999999999) startCooldown(wait);
+  if (Number.isSafeInteger(wait) && wait > 0 && wait <= 9999999999) startCooldown(wait, stop);
   recovery.hidden = false;
+}
+
+function useCurrentAddress() {
+  if (retryVerification || retry.hidden) return;
+  retry.hidden = true;
+  document.querySelector("#recovery-steps li").textContent =
+    "Wait until the countdown ends, then select Check pulse for the current address.";
 }
 
 function clearLookup() {
@@ -252,7 +274,7 @@ function clearLookup() {
   status.textContent = "";
   // Editing a name cannot lift a shared GitHub limit.
   if (timer === null) recovery.hidden = true;
-  else if (!retryVerification) retry.hidden = true;
+  else useCurrentAddress();
   updateControls();
 }
 
@@ -281,10 +303,19 @@ async function request(verifying) {
   try {
     const response = await fetch(url, options);
     const body = await response.json().catch(() => null);
-    if (id !== requestId) return;
+    if (id !== requestId) {
+      // Discard obsolete results, but a GitHub limit affects newer work too.
+      if (response.status === 503 && body?.retry_after_seconds) {
+        showRecovery(guidance(response.status, body, retryVerification),
+          body.detail, body.retry_after_seconds, body.stop);
+        useCurrentAddress();
+        updateControls();
+      }
+      return;
+    }
     if (!response.ok || !body) {
       if (verifying) setAuth("unknown");
-      showRecovery(guidance(response.status, body, verifying), body?.detail, body?.retry_after_seconds);
+      showRecovery(guidance(response.status, body, verifying), body?.detail, body?.retry_after_seconds, body?.stop);
     } else if (!verifying) {
       render(body);
       status.textContent = "";

@@ -1,6 +1,7 @@
 """Run the real FastAPI app with a local GitHub double for browser checks."""
 
 import argparse
+import threading
 import time
 from collections import Counter
 from contextlib import contextmanager
@@ -10,7 +11,7 @@ import httpx
 import pytest
 import uvicorn
 
-from app import cache, github
+from app import cache, cooldown, github
 from app.main import app
 
 
@@ -20,6 +21,9 @@ class FakeGitHub:
     def __init__(self):
         self.calls = Counter()
         self.verification = 200
+        self.elapsed = 0.0
+        self.late_started = threading.Event()
+        self.release_late = threading.Event()
 
     def __call__(self, request):
         path = request.url.path
@@ -56,6 +60,21 @@ class FakeGitHub:
                 headers["Retry-After"] = "75"
                 return httpx.Response(403, headers=headers, json={"message": "Secondary rate limit"})
             return httpx.Response(403, headers=headers)
+        if name in ("past-reset", "bad-reset", "delay-only"):
+            headers = {"X-RateLimit-Remaining": "0"}
+            if name == "delay-only":
+                headers["Retry-After"] = "7"
+            elif name == "past-reset":
+                headers["X-RateLimit-Reset"] = str(int(time.time()) - 30)
+            else:
+                headers["X-RateLimit-Reset"] = "not-a-timestamp"
+            return httpx.Response(403, headers=headers)
+        if name == "late-limit":
+            self.late_started.set()
+            assert self.release_late.wait(timeout=10), "Expected second lookup to finish"
+            return httpx.Response(429, headers={"Retry-After": "30"})
+        if name == "short-limit":
+            return httpx.Response(429, headers={"Retry-After": "3"})
         if name == "fallback":
             return httpx.Response(429)
         if name == "secondary" or (name == "retry" and not tail and self.calls[path] == 1):
@@ -76,7 +95,7 @@ class FakeGitHub:
 
 
 @contextmanager
-def mock_github(mode="anonymous"):
+def mock_github(mode="anonymous", *, freeze_time=False):
     fake = FakeGitHub()
     fake.verification = {"invalid": 401, "denied": 403}.get(mode, 200)
     with pytest.MonkeyPatch.context() as patch:
@@ -88,6 +107,9 @@ def mock_github(mode="anonymous"):
         client = partial(github.make_client, transport=httpx.MockTransport(fake))
         patch.setattr(github, "make_client", client)
         cache.clear()
+        cooldown.clear()
+        if freeze_time:
+            patch.setattr(cooldown, "now", lambda: fake.elapsed)
         yield fake
 
 

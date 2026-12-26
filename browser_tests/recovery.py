@@ -24,7 +24,7 @@ def browser():
 @contextmanager
 def serve(sock, mode):
     # Uvicorn closes its listener on shutdown. Keep the original port for restarts.
-    with mock_github(mode) as fake, sock.dup() as listener:
+    with mock_github(mode, freeze_time=True) as fake, sock.dup() as listener:
         server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
         thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
         thread.start()
@@ -262,7 +262,7 @@ def test_rate_limit_guidance(browser, mode, name):
                 if mode == "anonymous" else "Pause other tools that share your GitHub quota."
             )
             expect(page.locator("#recovery-steps li")).to_have_text([
-                "Wait until the quota resets, then retry.", advice,
+                "Wait until the countdown ends, then retry.", advice,
             ])
         if name == "no-reset":
             expect(page.locator("#countdown")).to_be_hidden()
@@ -301,20 +301,27 @@ def freeze_clock(page):
     page.clock.pause_at("2028-01-01T12:00:00Z")
 
 
+def advance(page, fake, seconds):
+    # Advance both clocks. The server enforces the wait even after a reload.
+    fake.elapsed += seconds
+    page.clock.fast_forward(seconds * 1000)
+
+
 def test_deadline_blocks_early_checks_then_allows_manual_retry(browser):
     with dashboard(browser) as (page, fake):
         freeze_clock(page)
         lookup(page, "retry")
         countdown = page.locator("#countdown")
         expect(countdown).to_contain_text("1:15")
+        expect(page.locator("#retry")).to_have_text("Retry lookup")
         expect(page.locator("#retry-time")).to_contain_text("7:01")
         expect(page.locator("#verify-token")).to_be_disabled()
         expect(page.get_by_role("button", name="Check pulse")).to_be_disabled()
         page.locator("#repo-input").press("Enter")
-        page.clock.fast_forward(74_000)
+        advance(page, fake, 74)
         expect(countdown).to_contain_text("0:01")
         expect(page.locator("#retry")).to_be_disabled()
-        page.clock.fast_forward(2_000)
+        advance(page, fake, 2)
         expect(page.locator("#retry")).to_be_enabled()
         assert fake.calls["/repos/octo/retry"] == 1
         page.locator("#retry").click()
@@ -332,8 +339,9 @@ def test_verification_throttle_survives_edits_and_retries_only_verification(brow
         page.locator("#repo-input").fill("octo/hello")
         page.locator("#repo-input").press("Enter")
         expect(page.get_by_role("button", name="Check pulse")).to_be_disabled()
+        expect(page.locator("#retry")).to_have_text("Retry verification")
         fake.verification = 200
-        page.clock.fast_forward(61_000)
+        advance(page, fake, 61)
         expect(page.locator("#retry")).to_be_enabled()
         assert fake.calls == {"/user": 1}
         page.locator("#retry").click()
@@ -358,8 +366,9 @@ def test_edit_during_primary_limit_keeps_deadline_and_uses_new_address(browser):
         field.fill("octo/hello")
         field.press("Enter")
         expect(page.locator("#retry")).to_be_hidden()
+        expect(page.locator("#recovery")).to_contain_text("Check pulse")
         expect(page.get_by_role("button", name="Check pulse")).to_be_disabled()
-        page.clock.fast_forward(121_000)
+        advance(page, fake, 121)
         assert fake.calls == {"/repos/octo/primary": 1}
         field.press("Enter")
         expect(page.locator("#repo-name")).to_have_text("octo/hello")
@@ -383,3 +392,125 @@ def test_local_disconnect(browser):
         lookup(page, "hello")
         recovery(page, "Repo Pulse", "make run")
         assert not fake.calls
+
+
+@pytest.mark.parametrize("name, initial", [("fallback", 60), ("short-limit", 3)])
+def test_repeated_secondary_limits_extend_the_wait_and_advise_stopping(browser, name, initial):
+    with dashboard(browser, "valid") as (page, fake):
+        freeze_clock(page)
+        for attempt in range(4):
+            with page.expect_response(f"**/api/repo/octo/{name}") as result:
+                if attempt:
+                    page.locator("#retry").click()
+                else:
+                    lookup(page, name)
+            assert result.value.status == 503
+            assert result.value.json()["attempts"] == attempt + 1
+            assert result.value.json()["stop"] is (attempt == 3)
+            assert fake.calls == {f"/repos/octo/{name}": attempt + 1}
+            if attempt == 3:
+                expect(page.locator("#recovery-steps")).to_contain_text("Stop")
+                expect(page.locator("#retry")).to_be_hidden()
+                advance(page, fake, result.value.json()["retry_after_seconds"])
+                expect(page.locator("#status")).to_contain_text("Check other GitHub traffic")
+                assert fake.calls.total() == 4
+                break
+            seconds = initial * 2**attempt
+            assert result.value.json()["retry_after_seconds"] == seconds
+            expect(page.locator("#countdown")).to_be_visible()
+            expect(page.locator("#countdown")).to_have_text(f"{seconds // 60}:{seconds % 60:02}")
+            advance(page, fake, seconds - 1)
+            expect(page.locator("#retry")).to_be_disabled()
+            expect(page.locator("#countdown")).to_have_text("0:01")
+            advance(page, fake, 1)
+            expect(page.locator("#retry")).to_be_enabled()
+            assert fake.calls.total() == attempt + 1
+
+
+@pytest.mark.parametrize("name", ["primary", "fallback"])
+def test_reload_preserves_server_wait_across_actions_and_cached_success(browser, name):
+    with dashboard(browser, "valid") as (page, fake):
+        freeze_clock(page)
+        lookup(page, "hello")
+        expect(page.locator("#repo-name")).to_have_text("octo/hello")
+        with page.expect_response(f"**/api/repo/octo/{name}") as initial:
+            lookup(page, name)
+        wait = initial.value.json()["retry_after_seconds"]
+        expect(page.locator("#countdown")).to_be_visible()
+        calls = fake.calls.copy()
+        advance(page, fake, 10)
+        page.reload()
+        expect(page.locator("#auth-status")).to_have_text("Token configured")
+        lookup(page, "hello")
+        expect(page.locator("#repo-name")).to_have_text("octo/hello")
+        with page.expect_response("**/api/auth/verify") as verify:
+            page.locator("#verify-token").click()
+        assert verify.value.status == 503
+        assert verify.value.json()["retry_after_seconds"] == wait - 10
+        expect(page.locator("#retry")).to_have_text("Retry verification")
+        expect(page.locator("#retry")).to_be_disabled()
+        page.reload()
+        with page.expect_response("**/api/repo/octo/other") as blocked:
+            lookup(page, "other")
+        assert blocked.value.status == 503
+        assert blocked.value.headers["retry-after"] == str(wait - 10)
+        expect(page.locator("#countdown")).to_be_visible()
+        assert fake.calls == calls
+        advance(page, fake, wait - 10)
+        expect(page.locator("#retry")).to_be_enabled()
+        assert fake.calls == calls
+        page.locator("#retry").click()
+        expect(page.locator("#repo-name")).to_have_text("octo/other")
+        expect(page.locator("#recovery")).to_be_hidden()
+        assert fake.calls.total() == calls.total() + 4
+        if name == "fallback":
+            lookup(page, name)
+            expect(page.locator("#countdown")).to_have_text("1:00")
+
+
+def test_late_limit_keeps_new_cards_and_blocks_fresh_queries(browser):
+    with dashboard(browser, "valid") as (page, fake):
+        freeze_clock(page)
+        with page.expect_request("**/api/repo/octo/late-limit"):
+            lookup(page, "late-limit")
+        try:
+            assert fake.late_started.wait(timeout=5)
+            lookup(page, "hello")
+            expect(page.locator("#repo-name")).to_have_text("octo/hello")
+        finally:
+            fake.release_late.set()
+        expect(page.locator("#countdown")).to_be_visible()
+        expect(page.locator("#countdown")).to_have_text("0:30")
+        expect(page.locator("#dashboard")).to_be_visible()
+        expect(page.locator("#repo-name")).to_have_text("octo/hello")
+        expect(page.locator("#verify-token")).to_be_disabled()
+        page.locator("#repo-input").fill("octo/other")
+        page.locator("#repo-input").press("Enter")
+        expect(page.get_by_role("button", name="Check pulse")).to_be_disabled()
+        advance(page, fake, 30)
+        expect(page.get_by_role("button", name="Check pulse")).to_be_enabled()
+        assert fake.calls.total() == 5
+        page.locator("#repo-input").press("Enter")
+        expect(page.locator("#repo-name")).to_have_text("octo/other")
+        assert fake.calls["/repos/octo/other"] == 1
+
+
+@pytest.mark.parametrize("name, guidance", [
+    ("no-reset", "No reliable reset time"),
+    ("bad-reset", "No reliable reset time"),
+    ("past-reset", "passed|past|elapsed|expired"),
+    ("delay-only", "Wait until the countdown ends, then retry"),
+])
+def test_primary_limit_with_no_usable_future_reset(browser, name, guidance):
+    with dashboard(browser, "valid") as (page, fake):
+        freeze_clock(page)
+        lookup(page, name)
+        recovery(page, "API rate limit", guidance)
+        if name == "delay-only":
+            expect(page.locator("#countdown")).to_have_text("0:07")
+            expect(page.locator("#retry")).to_be_disabled()
+            advance(page, fake, 7)
+        else:
+            expect(page.locator("#countdown")).to_be_hidden()
+        expect(page.locator("#retry")).to_be_enabled()
+        assert fake.calls == {f"/repos/octo/{name}": 1}

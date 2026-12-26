@@ -6,8 +6,19 @@
 # `*` as an alias marker.
 
 mappings:
+  - source: "tests/test_cooldown.py"
+    docs:
+      - "docs/specs/api.md"
+      - "docs/adr/0011-recovery-policy.md"
+
+  - source: "tests/conftest.py"
+    docs:
+      - "docs/specs/api.md"
+      - "docs/adr/0011-recovery-policy.md"
+
   - source: "app/**"
     docs:
+      - "docs/adr/0011-recovery-policy.md"
       - "docs/adr/0010-guided-recovery.md"
       - "docs/specs/api.md"
       - "docs/adr/0001-python-web-stack.md"
@@ -26,6 +37,7 @@ mappings:
 
   - source: "static/**"
     docs:
+      - "docs/adr/0011-recovery-policy.md"
       - "docs/adr/0010-guided-recovery.md"
       - "docs/specs/frontend.md"
       - "docs/adr/0007-repository-error-recovery.md"
@@ -42,6 +54,7 @@ mappings:
 
   - source: "browser_tests/**"
     docs:
+      - "docs/adr/0011-recovery-policy.md"
       - "docs/specs/frontend.md"
       - "docs/adr/0010-guided-recovery.md"
 

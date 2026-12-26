@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import cache, github, pulse
+from app import cache, cooldown, github, pulse
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -39,10 +39,14 @@ def _rate_limit_guidance(error: github.RateLimited) -> str:
         detail += f" Try again after {error.reset_at:%Y-%m-%d %H:%M:%S UTC}."
     elif error.secondary:
         detail += " Wait at least 1 minute before retrying."
+    elif error.reset_elapsed:
+        detail += " The reported reset time has passed. Check your clock and try again later."
     else:
-        detail += " Try again later."
-    if error.secondary:
-        detail += " If throttling continues, double the wait between retries."
+        detail += " No reliable reset time is available. Try again later."
+    if error.stop:
+        detail += " Stop retrying and investigate other GitHub traffic before trying again."
+    elif error.secondary:
+        detail += " If throttling continues, Repo Pulse will double the wait up to 15 minutes."
     elif not error.authenticated:
         detail += (
             " For a higher limit, set GITHUB_TOKEN in .env or your shell environment,"
@@ -72,12 +76,17 @@ def github_error(request: Request, error: github.GitHubError) -> JSONResponse:
     if isinstance(error, github.RepoNotFound):
         return JSONResponse(status_code=404, content={"detail": "repository not found"})
     if isinstance(error, github.RateLimited):
+        timing = (
+            {"attempts": error.attempts, "stop": error.stop}
+            if error.secondary else {"reset_elapsed": error.reset_elapsed}
+        )
         return _error(
             503,
             "secondary_rate_limit" if error.secondary else "primary_rate_limit",
             _rate_limit_guidance(error),
             wait=error.wait_seconds,
             authenticated=error.authenticated,
+            **timing,
         )
     if isinstance(error, github.BadCredentials):
         malformed = isinstance(error, github.MalformedToken)
@@ -183,7 +192,9 @@ def verify_auth(request: Request) -> JSONResponse:
         )
     if not github.token_configured():
         return _auth_state("anonymous")
+    started = cooldown.generation()
     github.verify_token()
+    cooldown.succeeded(started)
     return _auth_state("verified")
 
 
@@ -194,8 +205,10 @@ def repo_summary(owner: str, repo: str) -> dict:
     cached = cache.get(key)
     if cached is not None:
         return cached
+    started = cooldown.generation()
     summary = github.fetch_summary(owner, repo)
     summary["pulse"] = pulse.verdict(summary)
+    cooldown.succeeded(started)
     cache.put(key, summary)
     return summary
 

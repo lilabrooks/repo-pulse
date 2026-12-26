@@ -101,17 +101,23 @@ public summary can remain visible for up to five minutes after a visibility chan
   available. If you hit the limit while anonymous, you can set `GITHUB_TOKEN`
   for a higher limit. Restart with `make run`, then **reload the dashboard**
   to pick up the new configuration before checking the repository again.
-- **Secondary rate limit (503).** Wait for the interval shown. If GitHub omits
-  timing information, wait at least one minute. If two deadlines apply, use
-  the later one.
+- **Secondary rate limit (503).** Pause other tools using GitHub and wait for
+  the countdown. Without timing information the first wait is one minute.
+  Repeated limits double the wait up to 15 minutes. Longer GitHub deadlines
+  always take precedence. After three failed retries, stop and investigate
+  other GitHub traffic before trying again.
 - **GitHub service error or timeout (502 or 504).** Check [GitHub Status](https://www.githubstatus.com/)
   for an incident. Wait for the service to recover and any countdown to end,
-  then select **Retry**.
+  then select **Retry lookup** or **Retry verification**.
 - **Connection or response problem (502).** For connection errors, check that
   your network can reach `api.github.com`. For an unexpected response, check
   the public repository URL for a lookup or GitHub Status for token verification.
 
-**Retry** repeats the failed action, either a lookup or token verification.
+**Retry lookup** and **Retry verification** repeat only the named action.
+The running server shares GitHub rate limits across tabs. Reloading the
+page can clear the display, but an early request returns the remaining wait
+without contacting GitHub. Cached results and local token status remain
+available. Restarting the server clears its in-memory state.
 When a wait applies, the dashboard shows a countdown and a local deadline.
 If you edit the address during a lookup countdown, select **Check pulse**
 when the countdown ends to check the new address. Retries are always manual.
