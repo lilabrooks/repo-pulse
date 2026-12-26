@@ -13,6 +13,8 @@ from json import JSONDecodeError
 
 import httpx
 
+from app import cooldown
+
 API_ROOT = "https://api.github.com"
 USER_AGENT = "repo-pulse (local dashboard)"
 ACTIVITY_WINDOW_DAYS = 30
@@ -29,21 +31,40 @@ class RepoNotFound(GitHubError):
 class RateLimited(GitHubError):
     """Retry hints for a throttled request, without the credential or body."""
 
-    def __init__(self, response: httpx.Response, *, secondary: bool):
-        super().__init__(response.request.url.path)
-        self.secondary = secondary
-        self.authenticated = "Authorization" in response.request.headers
-        self.retry_after = _positive_seconds(response.headers.get("Retry-After"))
+    def __init__(self, wait: cooldown.Wait, authenticated: bool):
+        super().__init__("GitHub rate limit")
+        self.secondary = wait.secondary
+        self.authenticated = authenticated
+        self.wait_seconds = wait.seconds
+        self.attempts = wait.attempts
+        self.stop = wait.stop
+        self.retry_after = wait.seconds
         self.reset_at = None
-        reset_delay = 0
-        # The reset header describes the primary quota, even on secondary limits.
+        self.reset_elapsed = False
+
+    @classmethod
+    def from_response(cls, response: httpx.Response, *, secondary: bool):
+        delay = _positive_seconds(response.headers.get("Retry-After"))
+        reset = None
+        now = int(datetime.now(UTC).timestamp())
         if response.headers.get("X-RateLimit-Remaining") == "0":
             reset = _positive_seconds(response.headers.get("X-RateLimit-Reset"))
-            now = int(datetime.now(UTC).timestamp())
+        minimum = max((reset or 0) - now, delay or 0) or None
+        wait = cooldown.record(secondary, minimum)
+        error = cls(wait, "Authorization" in response.request.headers)
+        # Keep both upstream hints when they explain the actual wait.
+        if wait.secondary == secondary and wait.seconds == (minimum or (60 if secondary else None)):
+            error.retry_after = delay
             if reset and reset > now:
-                self.reset_at = datetime.fromtimestamp(reset, UTC)
-                reset_delay = reset - now
-        self.wait_seconds = max(reset_delay, self.retry_after or 0) or (60 if secondary else None)
+                error.reset_at = datetime.fromtimestamp(reset, UTC)
+            error.reset_elapsed = bool(reset and reset <= now)
+        return error
+
+
+def _guard(request: httpx.Request) -> None:
+    wait = cooldown.active()
+    if wait:
+        raise RateLimited(wait, "Authorization" in request.headers)
 
 
 class BadCredentials(GitHubError):
@@ -104,7 +125,8 @@ def make_client(transport: httpx.BaseTransport | None = None) -> httpx.Client:
         # Optional: raises the GitHub rate limit (ADR 0002). Env-only, never tracked.
         headers["Authorization"] = f"Bearer {token}"
     return httpx.Client(
-        base_url=API_ROOT, headers=headers, timeout=10, transport=transport
+        base_url=API_ROOT, headers=headers, timeout=10, transport=transport,
+        event_hooks={"request": [_guard]},
     )
 
 
@@ -137,7 +159,7 @@ def _checked(response: httpx.Response, permission: str | None) -> httpx.Response
         secondary = _secondary_limit_message(response)
         throttled = response.status_code == 429 or "Retry-After" in response.headers
         if exhausted or secondary or throttled:
-            raise RateLimited(response, secondary=secondary or not exhausted)
+            raise RateLimited.from_response(response, secondary=secondary or not exhausted)
         authenticated = "Authorization" in response.request.headers
         raise AccessDenied(authenticated, permission)
     if response.is_server_error:

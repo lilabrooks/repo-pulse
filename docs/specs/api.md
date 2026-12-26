@@ -91,6 +91,22 @@ positive integer in `retry_after_seconds` and the HTTP `Retry-After` header.
 This also applies to delayed GitHub service failures. Omit both when timing is
 unknown. The client never needs to parse a deadline from prose.
 
+### Shared GitHub rate limits
+
+The server checks the remaining wait before each outbound GitHub request.
+An early attempt returns a 503 with the remaining whole seconds rounded up.
+It spends no quota and does not extend the wait. Local status and cached
+summaries bypass the guard. The longest overlapping deadline applies. This
+state lives in one process and clears on restart.
+
+For primary limits, `reset_elapsed` distinguishes a past timestamp from a
+missing or unusable one. A positive delay can apply without a known reset.
+For secondary limits, `attempts` starts at one and `stop` becomes true after
+three unsuccessful manual retries. Double the preceding wait up to 900
+seconds, always honoring a longer GitHub delay. Concurrent failures within
+the same wait count once. A successful fresh operation clears the streak,
+as do 15 idle minutes after expiry. See [ADR 0011](../adr/0011-recovery-policy.md).
+
 The responses above retain their existing `detail` field. The dashboard adds
 the same editing instructions to every repository 404. A missing latest
 release and an empty commit history remain valid results.

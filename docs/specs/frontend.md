@@ -40,11 +40,16 @@ over a shell export. Remove both values for anonymous access.
 Only anonymous primary exhaustion suggests adding a token for a higher quota.
 In that case, tell the user to restart with `make run` and reload the page
 after adding the token. Restarting the server alone leaves the countdown active.
-Secondary throttling suggests increasing the delay on repeated failures.
+For secondary throttling, display the increasing wait supplied by FastAPI.
+When `stop` is true, hide **Retry** and ask the user to investigate traffic.
+A late throttle still applies even if another lookup supersedes it. Keep the
+latest cards and display the longest applicable wait. After an edit, direct
+the user to **Check pulse** when the wait ends. A pending verification
+retains its own retry action.
 For a positive `retry_after_seconds`, show a live countdown and local deadline.
 Prevent early submission, verification and retries during the wait, including
 after an edit. Re-enable the controls at expiry without making a request.
-**Retry** repeats the failed action only on demand. When a primary reset is
+**Retry lookup** and **Retry verification** repeat only the named action on demand. When a primary reset is
 unknown, explain that timing is unavailable. See [ADR 0010](../adr/0010-guided-recovery.md).
 
 # Verification
