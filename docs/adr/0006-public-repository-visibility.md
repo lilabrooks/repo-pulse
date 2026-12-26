@@ -4,12 +4,12 @@ title: Require public repository metadata
 description: Check GitHub visibility before requesting or caching any additional repository data.
 tags: [adr, github, privacy]
 timestamp: 2026-12-26T21:59:47Z
-status: proposed
+status: accepted
 ---
 
 # Status
 
-Proposed for owner review.
+Accepted by Lila Brooks on 2026-12-26.
 
 # Context
 

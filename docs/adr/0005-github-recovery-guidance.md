@@ -4,12 +4,12 @@ title: GitHub API recovery guidance
 description: Give local operators distinct remedies for rejected credentials, exhausted quotas and secondary throttling.
 tags: [adr, github, rate-limit]
 timestamp: 2026-12-26T21:48:30Z
-status: proposed
+status: accepted
 ---
 
 # Status
 
-Proposed for owner review.
+Accepted by Lila Brooks on 2026-12-26.
 
 # Context
 

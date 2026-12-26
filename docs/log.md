@@ -2,6 +2,8 @@
 
 ## 2026-12-26
 
+- Lila Brooks accepted ADR 0005 (GitHub API recovery guidance) and ADR 0006 (public repository visibility) for v1.0.0. Both decisions were already implemented. Updated the ADR index and both agent playbooks. ADR 0003 remains proposed and unimplemented. The project scope is unchanged.
+
 - Enforced public-only lookups before fetching related data, including when a token can read private or internal repositories. Proposed ADR 0006 for owner review. A cached public summary still expires after five minutes. Added eight regression cases and aligned the API spec. Rewrote the README with a copyable quickstart, four badges, corrected activity ranges and two browser captures using fictional data. Updated the GitHub description and verified all 12 topics. Checked the README links and badges, confirmed both visibility fields on psf/requests, and passed 37 offline tests, compilation and the mapping check. The Starlette TestClient deprecation warning remains.
 
 - Proposed ADR 0005 for GitHub recovery guidance. The dashboard now explains how to replace or remove a rejected token and when to retry a primary or secondary rate limit. Only anonymous primary exhaustion suggests adding a token. Updated the API spec, README, mapping and pending decision summaries. All 29 offline tests, compilation and the mapping check passed with the new pins. In a local browser with mocked GitHub responses, verified a rejected token, primary exhaustion with and without a token, a secondary 429 with a 75-second delay and a secondary 403 with the one-minute fallback. The two secondary cases previously returned 500. The existing Starlette TestClient deprecation warning remains.
