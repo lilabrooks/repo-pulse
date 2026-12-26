@@ -1,0 +1,56 @@
+---
+type: ADR
+title: Harden CI and enable private security reporting
+description: Lock action revisions, check verification inputs, and use GitHub's security features.
+tags: [ci, security, github-actions]
+timestamp: 2026-12-26T22:22:58Z
+status: proposed
+---
+
+# Status
+
+Proposed for owner review.
+
+# Context
+
+ADR 0004 fixes the CI platform and the two action versions. Major version tags can move.
+The documentation check can also succeed when its base cannot be resolved, and a
+manual run on a clean checkout can compare the checkout to itself. The local Makefile
+touches the virtual environment's Python executable, which can point outside the project.
+The public repository needs a private channel for vulnerability reports.
+
+# Decision
+
+- Keep the read-only Python tests job and its triggers. Lock both v7 actions with GitHub's
+  generated workflow lockfile and disable credential persistence after checkout.
+- Require a usable mapping file and a valid comparison commit before checking documentation.
+  Use the PR base, the pre-push commit or the first parent for a manual run.
+- Record successful installation with a stamp in the virtual environment. Check installed
+  dependency compatibility with pip and verify that Git ignores the local environment file.
+- Use GitHub's default CodeQL setup for Python, JavaScript and Actions. Enable private
+  vulnerability reporting. Keep the existing required check on main.
+
+# Alternatives considered
+
+Inline full commit references would replace the major tags in ADR 0004. A separate
+analysis workflow would require maintaining its triggers and permissions. Public issues
+could expose sensitive reports before a fix is ready.
+
+# Consequences
+
+Review `.github/workflows/actions.lock` alongside action changes. With GitHub's
+[actions-lock extension](https://github.com/github/gh-actions-lock), run
+`gh actions-lock --no-narrow .github/workflows/ci.yml` to keep the v7 tags and
+`gh actions-lock --verify .github/workflows/ci.yml` to check the result.
+
+The CI wrapper rejects missing or self comparisons and requires at least one source
+and document pair in the map. It does not validate the full YAML schema. GitHub runs
+additional security scans and maintainers need to monitor private reports. No new
+Python dependency or deployment step is required.
+
+# Rollback / revisit trigger
+
+Revisit if an action update cannot be locked, comparisons fail for valid events or
+security scans consistently fail. Revert the affected CI changes independently of
+repository settings. If reporting moves, publish a replacement contact before turning
+off private reporting.

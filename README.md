@@ -104,9 +104,12 @@ The health endpoint returns `{"status":"ok"}`. The summary endpoint returns
 the [JSON used by the dashboard](docs/specs/api.md).
 
 Run `make test` from the repository root. After dependencies are installed,
-the tests run offline using `httpx.MockTransport`. GitHub Actions runs the
-tests, compiles the Python sources, and checks documentation mappings on
-pull requests and pushes to `main`.
+the tests run offline using `httpx.MockTransport`. On pull requests and pushes
+to `main`, GitHub Actions checks dependency compatibility, verifies that Git
+ignores `.env`, runs the tests, compiles the Python sources and checks the
+documentation mappings. Manual runs compare the selected commit with its first parent.
+
+To report a security issue, follow the [private reporting instructions](SECURITY.md).
 
 ## Documentation and origins
 
