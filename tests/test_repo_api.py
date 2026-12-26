@@ -198,6 +198,7 @@ def test_primary_limit_guidance_depends_on_auth(monkeypatch, authenticated):
     detail = response.json()["detail"]
     assert "try again" in detail.lower() and "2100-01-01 00:00:00 UTC" in detail
     assert ("GITHUB_TOKEN" in detail) == (not authenticated)
+    assert ("reload the dashboard" in detail) == (not authenticated)
     assert TEST_TOKEN not in response.text
 
 

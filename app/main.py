@@ -45,8 +45,8 @@ def _rate_limit_guidance(error: github.RateLimited) -> str:
         detail += " If throttling continues, double the wait between retries."
     elif not error.authenticated:
         detail += (
-            " For a higher limit, set GITHUB_TOKEN in .env or your shell environment"
-            " and restart Repo Pulse with `make run`."
+            " For a higher limit, set GITHUB_TOKEN in .env or your shell environment,"
+            " restart Repo Pulse with `make run`, then reload the dashboard."
         )
     return detail
 

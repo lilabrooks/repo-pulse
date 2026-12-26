@@ -4,7 +4,7 @@ import re
 import socket
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 
 import pytest
 import uvicorn
@@ -22,31 +22,50 @@ def browser():
 
 
 @contextmanager
-def dashboard(browser, mode="anonymous"):
-    with mock_github(mode) as fake, socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        url = f"http://127.0.0.1:{sock.getsockname()[1]}/"
+def serve(sock, mode):
+    # Uvicorn closes its listener on shutdown. Keep the original port for restarts.
+    with mock_github(mode) as fake, sock.dup() as listener:
         server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
-        thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
         thread.start()
         try:
             deadline = time.monotonic() + 5
             while not server.started:
                 assert thread.is_alive() and time.monotonic() < deadline, "Server did not start"
                 time.sleep(0.01)
-            with browser.new_context(timezone_id="America/Toronto", locale="en-US") as context:
-                context.route("**/*", lambda r: r.continue_() if r.request.url.startswith(url) else r.abort())
-                page = context.new_page()
-                page.goto(url)
-                initial = "Anonymous" if mode == "anonymous" else "Token configured"
-                expect(page.locator("#auth-status")).to_have_text(initial)
-                assert not fake.calls, "Showing configured state must not call GitHub"
-                yield page, fake
-                assert "hidden-" not in page.content() and "mock-only" not in page.content()
+            yield fake
         finally:
             server.should_exit = True
             thread.join(timeout=5)
             assert not thread.is_alive()
+
+
+@contextmanager
+def restartable_dashboard(browser, mode):
+    with socket.socket() as sock, ExitStack() as servers:
+        sock.bind(("127.0.0.1", 0))
+        url = f"http://127.0.0.1:{sock.getsockname()[1]}/"
+
+        def restart(new_mode):
+            servers.close()
+            return servers.enter_context(serve(sock, new_mode))
+
+        fake = restart(mode)
+        with browser.new_context(timezone_id="America/Toronto", locale="en-US") as context:
+            context.route("**/*", lambda r: r.continue_() if r.request.url.startswith(url) else r.abort())
+            page = context.new_page()
+            page.goto(url)
+            initial = "Anonymous" if mode == "anonymous" else "Token configured"
+            expect(page.locator("#auth-status")).to_have_text(initial)
+            assert not fake.calls, "Showing configured state must not call GitHub"
+            yield page, fake, restart
+            assert "hidden-" not in page.content() and "mock-only" not in page.content()
+
+
+@contextmanager
+def dashboard(browser, mode="anonymous"):
+    with restartable_dashboard(browser, mode) as (page, fake, _):
+        yield page, fake
 
 
 def lookup(page, name):
@@ -83,14 +102,90 @@ def test_verify_only_on_request(browser, mode):
 @pytest.mark.parametrize("mode", ["valid", "malformed"])
 def test_invalid_token_lookup(browser, mode):
     with dashboard(browser, mode) as (page, fake):
+        page.set_viewport_size({"width": 375, "height": 720})
         lookup(page, "token")
         recovery(page, "GitHub token", "GITHUB_TOKEN")
+        expect(page.locator("#auth-status")).to_have_text("Token invalid")
+        expect(page.locator("#recovery-steps")).to_contain_text(
+            "With make run, a value in .env overrides the shell."
+        )
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         reason = "before contacting GitHub" if mode == "malformed" else "GitHub rejected"
         expect(page.locator("#recovery-steps")).to_contain_text(reason)
         expect(page.locator("#token-settings")).to_have_attribute("href", "https://github.com/settings/tokens")
         expect(page.locator("#token-docs")).to_be_visible()
+        expect(page.locator("#token-docs")).to_have_attribute(
+            "href", "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/"
+            "managing-your-personal-access-tokens",
+        )
         expect(page.locator("#rate-docs")).to_be_hidden()
         assert fake.calls["/repos/octo/token"] == (0 if mode == "malformed" else 1)
+
+
+def test_replace_rejected_token_restart_verify_and_repeat_lookup(browser):
+    with restartable_dashboard(browser, "invalid") as (page, old, restart):
+        lookup(page, "hello")
+        recovery(page, "GitHub token", "GitHub rejected")
+        expect(page.locator("#auth-status")).to_have_text("Token invalid")
+        assert old.calls == {"/repos/octo/hello": 1}
+
+        fresh = restart("valid")
+        page.locator("#verify-token").click()
+        expect(page.locator("#auth-status")).to_have_text("Token verified")
+        assert fresh.calls == {"/user": 1}
+        with page.expect_response("**/api/auth/status") as refreshed:
+            page.get_by_role("button", name="Check pulse").click()
+        refreshed.value.finished()
+        expect(page.locator("#repo-name")).to_have_text("octo/hello")
+        expect(page.locator("#recovery")).to_be_hidden()
+        expect(page.locator("#auth-status")).to_have_text("Token verified")
+        assert fresh.calls == {
+            "/user": 1, "/repos/octo/hello": 1, "/repos/octo/hello/pulls": 1,
+            "/repos/octo/hello/releases/latest": 1, "/repos/octo/hello/commits": 1,
+        }
+
+
+@pytest.mark.parametrize("mode", ["invalid", "valid"])
+def test_lookup_after_token_removal_clears_previous_badge(browser, mode):
+    with restartable_dashboard(browser, mode) as (page, _, restart):
+        if mode == "invalid":
+            lookup(page, "hello")
+            expect(page.locator("#auth-status")).to_have_text("Token invalid")
+        else:
+            page.locator("#verify-token").click()
+            expect(page.locator("#auth-status")).to_have_text("Token verified")
+        fresh = restart("anonymous")
+        lookup(page, "hello")
+        expect(page.locator("#repo-name")).to_have_text("octo/hello")
+        expect(page.locator("#auth-status")).to_have_text("Anonymous")
+        assert fresh.calls["/user"] == 0
+
+
+def test_cached_lookup_does_not_verify_token(browser):
+    with dashboard(browser, "valid") as (page, fake):
+        lookup(page, "hello")
+        expect(page.locator("#repo-name")).to_have_text("octo/hello")
+        lookup(page, "token")
+        expect(page.locator("#auth-status")).to_have_text("Token invalid")
+        lookup(page, "hello")
+        expect(page.locator("#auth-status")).to_have_text("Token configured")
+        assert fake.calls["/repos/octo/hello"] == 1
+        assert fake.calls["/user"] == 0
+
+
+def test_late_lookup_status_cannot_overwrite_verification(browser):
+    with dashboard(browser, "valid") as (page, fake):
+        delayed = []
+        page.route("**/api/auth/status", lambda route: delayed.append(route))
+        with page.expect_request("**/api/auth/status"):
+            lookup(page, "hello")
+        page.locator("#verify-token").click()
+        expect(page.locator("#auth-status")).to_have_text("Token verified")
+        with page.expect_response("**/api/auth/status") as stale:
+            delayed[0].fulfill(json={"status": "anonymous"})
+        stale.value.finished()
+        expect(page.locator("#auth-status")).to_have_text("Token verified")
+        assert fake.calls["/user"] == 1
 
 
 def test_verification_after_fix_clears_recovery(browser):
@@ -155,7 +250,20 @@ def test_rate_limit_guidance(browser, mode, name):
         primary = name in ("primary", "no-reset")
         recovery(page, "API rate limit" if primary else "secondary rate limit", "retry|wait")
         expect(page.locator("#rate-docs")).to_be_visible()
+        expect(page.locator("#rate-docs")).to_have_attribute(
+            "href", "https://docs.github.com/en/rest/using-the-rest-api/"
+            "rate-limits-for-the-rest-api#exceeding-the-rate-limit",
+        )
         assert page.locator("#token-docs").is_visible() == (primary and mode == "anonymous")
+        if name == "primary":
+            advice = (
+                "For a higher limit, set GITHUB_TOKEN in .env or your shell, restart with make run, "
+                "then reload this page."
+                if mode == "anonymous" else "Pause other tools that share your GitHub quota."
+            )
+            expect(page.locator("#recovery-steps li")).to_have_text([
+                "Wait until the quota resets, then retry.", advice,
+            ])
         if name == "no-reset":
             expect(page.locator("#countdown")).to_be_hidden()
             expect(page.locator("#retry")).to_be_enabled()
@@ -165,6 +273,26 @@ def test_rate_limit_guidance(browser, mode, name):
                 expect(page.locator("#countdown")).to_have_text(re.compile(r"2:00|1:59"))
             if name == "fallback":
                 expect(page.locator("#countdown")).to_have_text("1:00")
+
+
+def test_reload_after_adding_token_during_anonymous_limit(browser):
+    with restartable_dashboard(browser, "anonymous") as (page, old, restart):
+        freeze_clock(page)
+        lookup(page, "quota")
+        recovery(page, "API rate limit", "then reload this page")
+        expect(page.locator("#countdown")).to_be_visible()
+        assert old.calls == {"/repos/octo/quota": 1}
+        fresh = restart("valid")
+        for control in ("#verify-token", "#repo-form button", "#retry"):
+            expect(page.locator(control)).to_be_disabled()
+        page.locator("#repo-input").press("Enter")
+        assert not fresh.calls
+        page.reload()
+        expect(page.locator("#auth-status")).to_have_text("Token configured")
+        assert not fresh.calls
+        lookup(page, "quota")
+        expect(page.locator("#repo-name")).to_have_text("octo/quota")
+        assert fresh.calls["/repos/octo/quota"] == 1
 
 
 def freeze_clock(page):

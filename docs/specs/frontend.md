@@ -23,14 +23,23 @@ The dashboard is hand-written static HTML/CSS/JS under `static/`, served by the 
 
 # Recovery controls
 
-On load, read `/api/auth/status` without contacting GitHub. **Token configured**
-only indicates presence. **Verify token** posts to `/api/auth/verify` with the
+On load and after each successful lookup, read `/api/auth/status` without
+contacting GitHub. Show **Anonymous** if the token was removed. When a token
+is present, preserve **Token verified** if already verified, otherwise show
+**Token configured**. A lookup can use the cache and never proves validity.
+Ignore late status responses that would overwrite a newer result.
+
+**Verify token** posts to `/api/auth/verify` with the
 `X-Repo-Pulse: verify` header. Show **Token verified** only on explicit success.
 Keep token entry and storage out of the page. Link to fixed GitHub settings
 and documentation pages. Distinguish an anonymous request that needs authentication
-from malformed or rejected credentials.
+from malformed or rejected credentials. For both malformed and rejected
+tokens, explain that `make run` gives an assignment in `.env` precedence
+over a shell export. Remove both values for anonymous access.
 
 Only anonymous primary exhaustion suggests adding a token for a higher quota.
+In that case, tell the user to restart with `make run` and reload the page
+after adding the token. Restarting the server alone leaves the countdown active.
 Secondary throttling suggests increasing the delay on repeated failures.
 For a positive `retry_after_seconds`, show a live countdown and local deadline.
 Prevent early submission, verification and retries during the wait, including

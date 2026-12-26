@@ -28,7 +28,7 @@ class FakeGitHub:
             return httpx.Response(self.verification, json={"id": 1, "login": "hidden-login"})
 
         _, _, owner, name, *tail = path.split("/")
-        if name == "token":
+        if name == "token" or request.headers.get("authorization") == "Bearer mock-only-rejected":
             return httpx.Response(401)
         if name == "denied" and tail == ["pulls"]:
             return httpx.Response(403, json={"message": "hidden-denial"})
@@ -46,7 +46,9 @@ class FakeGitHub:
             return httpx.Response(503, headers={"Retry-After": "45"})
         if name == "unavailable":
             return httpx.Response(502)
-        if name in ("primary", "no-reset", "combined"):
+        if name in ("primary", "no-reset", "combined") or (
+            name == "quota" and "authorization" not in request.headers
+        ):
             headers = {"X-RateLimit-Remaining": "0"}
             if name != "no-reset":
                 headers["X-RateLimit-Reset"] = str(int(time.time()) + 120)
@@ -79,7 +81,9 @@ def mock_github(mode="anonymous"):
     fake.verification = {"invalid": 401, "denied": 403}.get(mode, 200)
     with pytest.MonkeyPatch.context() as patch:
         patch.delenv("GITHUB_TOKEN", raising=False)
-        if mode != "anonymous":
+        if mode == "invalid":
+            patch.setenv("GITHUB_TOKEN", "mock-only-rejected")
+        elif mode != "anonymous":
             patch.setenv("GITHUB_TOKEN", "invalid…paste" if mode == "malformed" else "mock-only")
         client = partial(github.make_client, transport=httpx.MockTransport(fake))
         patch.setattr(github, "make_client", client)
