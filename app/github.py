@@ -7,6 +7,7 @@ tests inject an httpx.MockTransport and the suite runs fully offline.
 import os
 import re
 from datetime import datetime, timedelta, timezone
+from json import JSONDecodeError
 
 import httpx
 
@@ -39,6 +40,34 @@ class BadCredentials(Exception):
     """GitHub rejected the configured GITHUB_TOKEN (401)."""
 
 
+class AccessDenied(Exception):
+    """A non-throttling 403, with a read permission hint for token users."""
+
+    def __init__(self, permission: str | None):
+        super().__init__(permission)
+        self.permission = permission
+
+
+class GitHubUnavailable(Exception):
+    """GitHub reported a server error."""
+
+    def __init__(self, retry_after: int | None):
+        super().__init__(retry_after)
+        self.retry_after = retry_after
+
+
+class GitHubTimeout(Exception):
+    """The request to GitHub timed out."""
+
+
+class ConnectionFailed(Exception):
+    """The request could not reach GitHub."""
+
+
+class UnexpectedResponse(Exception):
+    """Unexpected HTTP status or unusable response from GitHub."""
+
+
 def make_client(transport: httpx.BaseTransport | None = None) -> httpx.Client:
     headers = {
         "Accept": "application/vnd.github+json",
@@ -69,7 +98,7 @@ def _secondary_limit_message(response: httpx.Response) -> bool:
     return isinstance(message, str) and "secondary rate limit" in message.lower()
 
 
-def _checked(response: httpx.Response) -> httpx.Response:
+def _checked(response: httpx.Response, permission: str) -> httpx.Response:
     path = response.request.url.path
     if response.status_code == 404:
         raise RepoNotFound(path)
@@ -81,31 +110,52 @@ def _checked(response: httpx.Response) -> httpx.Response:
         throttled = response.status_code == 429 or "Retry-After" in response.headers
         if exhausted or secondary or throttled:
             raise RateLimited(response, secondary=secondary or not exhausted)
-    response.raise_for_status()
+        authenticated = "Authorization" in response.request.headers
+        raise AccessDenied(permission if authenticated else None)
+    if response.is_server_error:
+        raise GitHubUnavailable(_positive_seconds(response.headers.get("Retry-After")))
+    if not response.is_success:
+        raise UnexpectedResponse()
     return response
 
 
-def _get(client: httpx.Client, path: str, **params) -> httpx.Response:
-    return _checked(client.get(path, params=params or None))
+def _get(client: httpx.Client, path: str, *, permission: str, **params) -> httpx.Response:
+    return _checked(client.get(path, params=params or None), permission)
+
+
+def _item_count(response: httpx.Response) -> int:
+    data = response.json()
+    if not isinstance(data, list):
+        raise UnexpectedResponse()
+    return len(data)
 
 
 def _open_pr_count(client: httpx.Client, owner: str, repo: str) -> int:
     """Count open PRs via the per_page=1 Link-header trick (no search API)."""
     response = _get(
-        client, f"/repos/{owner}/{repo}/pulls", state="open", per_page=1
+        client,
+        f"/repos/{owner}/{repo}/pulls",
+        permission="Pull requests",
+        state="open",
+        per_page=1,
     )
+    page_count = _item_count(response)
     link = response.headers.get("link", "")
     match = re.search(r'[?&]page=(\d+)>; rel="last"', link)
     if match:
         return int(match.group(1))
-    return len(response.json())
+    return page_count
 
 
 def _latest_release(client: httpx.Client, owner: str, repo: str) -> dict | None:
     try:
-        data = _get(client, f"/repos/{owner}/{repo}/releases/latest").json()
+        data = _get(
+            client, f"/repos/{owner}/{repo}/releases/latest", permission="Contents"
+        ).json()
     except RepoNotFound:
         return None  # repo exists but has no releases
+    if not isinstance(data, dict):
+        raise UnexpectedResponse()
     return {
         "tag": data.get("tag_name"),
         "name": data.get("name"),
@@ -121,7 +171,7 @@ def _commits_last_window(client: httpx.Client, owner: str, repo: str) -> int:
     )
     if response.status_code == 409:  # empty repository
         return 0
-    return len(_checked(response).json())
+    return _item_count(_checked(response, "Contents"))
 
 
 def fetch_summary(owner: str, repo: str, client: httpx.Client | None = None) -> dict:
@@ -130,7 +180,7 @@ def fetch_summary(owner: str, repo: str, client: httpx.Client | None = None) -> 
     client = client or make_client()
     try:
         path = f"/repos/{owner}/{repo}"
-        info = _get(client, path).json()
+        info = _get(client, path, permission="Metadata").json()
         # A configured token can read non-public repositories (ADR 0006).
         if (
             not isinstance(info, dict)
@@ -141,6 +191,12 @@ def fetch_summary(owner: str, repo: str, client: httpx.Client | None = None) -> 
         open_prs = _open_pr_count(client, owner, repo)
         release = _latest_release(client, owner, repo)
         commits = _commits_last_window(client, owner, repo)
+    except httpx.TimeoutException:
+        raise GitHubTimeout() from None
+    except httpx.RequestError:
+        raise ConnectionFailed() from None
+    except (JSONDecodeError, UnicodeDecodeError):
+        raise UnexpectedResponse() from None
     finally:
         if own_client:
             client.close()

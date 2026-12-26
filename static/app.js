@@ -3,17 +3,54 @@
 const form = document.getElementById("repo-form");
 const input = document.getElementById("repo-input");
 const status = document.getElementById("status");
+const recovery = document.getElementById("recovery");
+const editRepo = document.getElementById("edit-repo");
 const dashboard = document.getElementById("dashboard");
-
-function setStatus(message, kind) {
-  status.textContent = message || "";
-  status.hidden = !message;
-  status.className = kind || "";
-}
 
 function setText(id, value) {
   document.getElementById(id).textContent = value;
 }
+
+function showRecovery(title, detail, action) {
+  status.textContent = "";
+  setText("recovery-title", title);
+  setText("recovery-detail", detail);
+  editRepo.hidden = action !== "edit";
+  document.getElementById("github-status").hidden = action !== "status";
+  recovery.hidden = false;
+}
+
+const upstreamTitles = new Map([
+  ["github_unavailable", "GitHub service error"],
+  ["github_timeout", "Request timed out"],
+  ["github_connection", "Check your connection"],
+  ["github_response", "Check the repository URL"],
+]);
+
+function showApiError(httpStatus, body) {
+  const detail = typeof body?.detail === "string" ? body.detail : "";
+  if (httpStatus === 404) {
+    showRecovery(detail || "Repository not found",
+      "Check the owner and repository name. Make sure the repository is public, then enter owner/repo or paste its GitHub URL.", "edit");
+  } else if (!detail) {
+    showRecovery("Lookup failed", "Try again later. If the problem continues, check the Repo Pulse server logs.");
+  } else if (upstreamTitles.has(body.code)) {
+    showRecovery(upstreamTitles.get(body.code), detail, "status");
+  } else if (body.code === "access_denied") {
+    showRecovery("Check repository permissions", detail);
+  } else if (!body.code && httpStatus === 502) {
+    showRecovery("Check your GitHub token", detail);
+  } else if (!body.code && httpStatus === 503) {
+    showRecovery("When to retry", detail);
+  } else {
+    showRecovery("Lookup failed", detail);
+  }
+}
+
+editRepo.addEventListener("click", () => {
+  input.focus();
+  input.select();
+});
 
 // Extract owner/repo from bare "owner/repo", "github.com/owner/repo", or a full
 // https://github.com/owner/repo[/...] URL. Returns {owner, repo} or {error}.
@@ -66,30 +103,43 @@ function render(data) {
   dashboard.hidden = false;
 }
 
+// Edits and new submissions invalidate any response still in flight.
+let lookupId = 0;
+function clearLookup() {
+  lookupId++;
+  dashboard.hidden = true;
+  recovery.hidden = true;
+  status.textContent = "";
+}
+
+input.addEventListener("input", clearLookup);
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
+  clearLookup();
+  const id = lookupId;
   const parsed = parseRepo(input.value);
   if (parsed.error) {
-    setStatus(parsed.error, "error");
+    showRecovery("Check the repository address", parsed.error, "edit");
     return;
   }
   const slug = parsed.owner + "/" + parsed.repo;
 
-  dashboard.hidden = true;
-  setStatus("Checking pulse of " + slug + " …", "loading");
+  status.textContent = "Checking pulse of " + slug + " …";
 
   try {
     const response = await fetch(
       "/api/repo/" + encodeURIComponent(parsed.owner) + "/" + encodeURIComponent(parsed.repo)
     );
-    if (!response.ok) {
-      const body = await response.json().catch(() => ({}));
-      setStatus(body.detail || ("Request failed (" + response.status + ")"), "error");
+    const body = await response.json().catch(() => null);
+    if (id !== lookupId) return;
+    if (!response.ok || !body) {
+      showApiError(response.status, body);
       return;
     }
-    render(await response.json());
-    setStatus("");
+    render(body);
+    status.textContent = "";
   } catch (err) {
-    setStatus("Could not reach the Repo Pulse backend. Is `make run` running?", "error");
+    if (id !== lookupId) return;
+    showRecovery("Could not reach Repo Pulse", "Start the local server with `make run`, then check the repository again.");
   }
 });

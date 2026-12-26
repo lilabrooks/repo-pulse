@@ -6,3 +6,4 @@
 - [0004 GitHub Actions CI](0004-github-actions-ci.md): Run the offline test, compile, and OKF mapping checks in GitHub Actions. Status: accepted.
 - [0005 GitHub API recovery guidance](0005-github-recovery-guidance.md): Distinguish rejected tokens, exhausted quotas and secondary throttling. Status: accepted.
 - [0006 Require public repository metadata](0006-public-repository-visibility.md): Check visibility before fetching more data or caching a summary. Status: accepted.
+- [0007 Guide users through failed repository lookups](0007-repository-error-recovery.md): Explain missing repositories, denied access and upstream failures. Status: proposed.

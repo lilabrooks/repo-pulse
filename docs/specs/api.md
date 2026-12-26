@@ -61,7 +61,27 @@ Errors:
 - A secondary-limit message on 403 or 429, a 429 without a depleted quota, or a 403 with `Retry-After` and no depleted quota -> HTTP 503 with wait guidance. An unrelated 403 alone does not indicate throttling.
 - Show a positive `Retry-After` in seconds. When the primary quota is exhausted, show a future `X-RateLimit-Reset` timestamp in UTC. If both apply, wait for the later time. Without usable timing, wait at least one minute for secondary limits or retry later for primary exhaustion.
 
-The dashboard displays the JSON `detail` string. Never include the token value or raw upstream error body. See [ADR 0005](../adr/0005-github-recovery-guidance.md).
+The responses above retain their existing `detail` field. The dashboard adds
+the same editing instructions to every repository 404. A missing latest
+release and an empty commit history remain valid results.
+
+### Access and upstream failures
+
+For the following failures the API returns a stable `code` alongside a
+human-readable `detail`. Clients can distinguish a GitHub service failure
+from an invalid token without matching message text.
+
+| Condition | HTTP | Code | Recovery |
+| --- | --- | --- | --- |
+| GitHub 403 without rate-limit signals | 403 | `access_denied` | Check public access while signed out. With a token, check read permissions or try without it. |
+| GitHub 5xx | 502 | `github_unavailable` | Check GitHub Status and retry later. Respect a valid delay in seconds from `Retry-After`. |
+| Request to GitHub timed out | 504 | `github_timeout` | Check GitHub Status and try again later. |
+| Other transport error reaching GitHub | 502 | `github_connection` | Check the network connection to `api.github.com` and try again. |
+| Unexpected HTTP response or invalid JSON | 502 | `github_response` | Verify the public repository URL and try again. |
+
+Never include token values, exception text or raw upstream error bodies.
+The app does not automatically retry. See [ADR 0005](../adr/0005-github-recovery-guidance.md)
+and [ADR 0007](../adr/0007-repository-error-recovery.md).
 
 ## GET /
 

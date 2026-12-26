@@ -8,8 +8,8 @@
 Repo Pulse is a local Python and FastAPI dashboard for checking activity in public
 GitHub repositories. Enter `owner/repo` or a GitHub URL to see when someone last
 pushed code, how many issues and pull requests are open, and what shipped most
-recently. If GitHub rejects a token or limits requests, the dashboard tells you
-what to change or when to retry.
+recently. If a lookup fails, the dashboard helps you correct the repository
+address, check access, fix a rejected token, or decide when to retry.
 
 [Quickstart](#quickstart) · [Activity verdicts](#activity-verdicts) · [Error recovery](#error-recovery) · [API reference](docs/specs/api.md)
 
@@ -70,8 +70,12 @@ public summary can remain visible for up to five minutes after a visibility chan
 
 ![Sample secondary rate limit error advising the user to wait at least 75 seconds before retrying](docs/images/rate-limit.jpg)
 
-- **Repository not found (404).** Check the owner and repository name. Repo
-  Pulse returns the same message for missing, private, and internal repositories.
+- **Repository not found (404).** Select **Edit repository** and paste the
+  public GitHub URL. Missing, private, and internal repositories get the same
+  message.
+- **Access denied (403).** Check that you can open the repository while
+  signed out. If you use a token, check the read permission named in the
+  message or remove the token and restart with `make run` for anonymous access.
 - **Rejected token (502).** Replace or remove `GITHUB_TOKEN` in `.env` or your
   shell, then restart with `make run`.
 - **Quota exhausted (503).** Wait until the displayed UTC reset time if
@@ -79,6 +83,13 @@ public summary can remain visible for up to five minutes after a visibility chan
 - **Secondary rate limit (503).** Wait for the interval shown. If GitHub omits
   timing information, wait at least one minute. If two deadlines apply, use
   the later one.
+- **GitHub service error or timeout (502 or 504).** Check [GitHub Status](https://www.githubstatus.com/)
+  for an incident. Wait for any delay shown, then select **Check pulse** again.
+- **Connection or response problem (502).** For connection errors, check that
+  your network can reach `api.github.com`. For an unexpected response, verify
+  the public repository URL and try again.
+
+Retries are manual. Repo Pulse only caches successful lookups.
 
 ## API and tests
 
