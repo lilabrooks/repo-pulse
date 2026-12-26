@@ -41,7 +41,8 @@ FastAPI serves the HTML, CSS, and JavaScript directly. Press Ctrl+C to stop it.
   from the past 30 days, and the latest release.
 - **Maintenance** — Compare open issues and open pull requests separately,
   alongside stars, forks, watchers, and the license.
-- **Repeat lookups** — Each new summary takes four GitHub REST API calls.
+- **Repeat lookups** — A fresh summary normally takes four GitHub REST
+  API calls. Following a redirect adds a call for each hop.
   Repo Pulse caches the summary in memory for five minutes. Repeating the
   same query during that time uses no additional requests.
 
@@ -92,7 +93,9 @@ public summary can remain visible for up to five minutes after a visibility chan
 - **Access denied (403).** For a lookup, open the repository while signed
   out and check any read permission named in the message. If GitHub denied
   token verification, confirm you used a personal access token and review
-  its access restrictions.
+  its access restrictions. After several failed authentication attempts,
+  wait before retrying. If GitHub requires single sign-on, sign in to your
+  organization and check the token's SSO authorization in GitHub settings.
 - **Invalid token (502).** Check for extra spaces, a bad paste, expiration or
   revocation. Replace `GITHUB_TOKEN` in `.env` or your shell, or remove it from
   both for anonymous access. Restart with `make run`, select **Verify token**,
@@ -111,6 +114,8 @@ public summary can remain visible for up to five minutes after a visibility chan
 - **GitHub service error or timeout (502 or 504).** Check [GitHub Status](https://www.githubstatus.com/)
   for an incident. Wait for the service to recover and any countdown to end,
   then select **Retry lookup** or **Retry verification**.
+  If establishing the connection timed out, also check whether your network,
+  VPN or firewall can reach `api.github.com`.
 - **Connection or response problem (502).** For connection errors, check that
   your network can reach `api.github.com`. For an unexpected response, check
   GitHub Status and confirm the public repository URL. Repo Pulse discards
@@ -127,6 +132,9 @@ When a wait applies, the dashboard shows a countdown and a local deadline.
 If you edit the address during a lookup countdown, select **Check pulse**
 when the countdown ends to check the new address. Retries are always manual.
 Repo Pulse only caches successful lookups.
+For renamed repositories, Repo Pulse follows up to three redirects per
+request within the GitHub API and checks the destination's public visibility.
+If a redirect fails, paste the current public repository URL.
 
 ## API and tests
 

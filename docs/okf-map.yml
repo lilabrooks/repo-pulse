@@ -6,6 +6,11 @@
 # `*` as an alias marker.
 
 mappings:
+  - source: "tests/test_github_diagnostics.py"
+    docs:
+      - "docs/specs/api.md"
+      - "docs/adr/0011-recovery-policy.md"
+
   - source: "tests/test_cooldown.py"
     docs:
       - "docs/specs/api.md"

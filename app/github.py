@@ -82,10 +82,21 @@ class AuthenticationRequired(GitHubError):
 class AccessDenied(GitHubError):
     """A non-throttling 403, with a read permission hint for token users."""
 
-    def __init__(self, authenticated: bool, permission: str | None):
+    def __init__(self, response: httpx.Response, permission: str | None):
         super().__init__(permission)
-        self.authenticated = authenticated
-        self.permission = permission if authenticated else None
+        self.authenticated = "Authorization" in response.request.headers
+        sso = response.headers.get("X-GitHub-SSO", "").partition(";")[0]
+        self.sso_required = self.authenticated and sso.strip().lower() == "required"
+        self.permission = permission if self.authenticated else None
+        if self.permission:
+            # Composite or alternative permission sets cannot safely be reduced
+            # to a single recommendation. Keep the endpoint's read hint instead.
+            accepted = response.headers.get("X-Accepted-GitHub-Permissions", "")
+            self.permission = {
+                "metadata=read": "Metadata",
+                "pull_requests=read": "Pull requests",
+                "contents=read": "Contents",
+            }.get(accepted.strip().lower(), self.permission)
 
 
 class GitHubUnavailable(GitHubError):
@@ -98,6 +109,10 @@ class GitHubUnavailable(GitHubError):
 
 class GitHubTimeout(GitHubError):
     """The request to GitHub timed out."""
+
+    def __init__(self, *, connecting: bool = False):
+        super().__init__()
+        self.connecting = connecting
 
 
 class ConnectionFailed(GitHubError):
@@ -205,8 +220,7 @@ def _checked(response: httpx.Response, permission: str | None) -> httpx.Response
         throttled = response.status_code == 429 or "Retry-After" in response.headers
         if exhausted or secondary or throttled:
             raise RateLimited.from_response(response, secondary=secondary or not exhausted)
-        authenticated = "Authorization" in response.request.headers
-        raise AccessDenied(authenticated, permission)
+        raise AccessDenied(response, permission)
     if response.is_server_error:
         raise GitHubUnavailable(_positive_seconds(response.headers.get("Retry-After")))
     if not response.is_success:
@@ -214,8 +228,41 @@ def _checked(response: httpx.Response, permission: str | None) -> httpx.Response
     return response
 
 
-def _get(client: httpx.Client, path: str, *, permission: str, **params) -> httpx.Response:
-    return _checked(client.get(path, params=params or None), permission)
+def _repository_get(
+    client: httpx.Client,
+    path: str,
+    suffix: str = "",
+    aliases: tuple[str, ...] = (),
+    **params,
+) -> httpx.Response:
+    """Follow at most three redirects, always rebuilding URLs on the trusted client."""
+    visited = set()
+    for _ in range(4):
+        if path in visited:
+            raise UnexpectedResponse()
+        visited.add(path)
+        try:
+            response = client.get(path + suffix, params=params or None, follow_redirects=False)
+        except (httpx.InvalidURL, httpx.RemoteProtocolError):
+            raise UnexpectedResponse() from None
+        if response.status_code not in (301, 302, 303, 307, 308):
+            return response
+        # Never use the header as a request URL. Discard any new query and
+        # preserve the original endpoint and parameters at every hop.
+        location = response.headers.get("Location", "").partition("?")[0]
+        match = re.fullmatch(
+            r"(?:https://api\.github\.com)?"
+            r"(/repos/[a-zA-Z0-9_-]{1,255}/[a-zA-Z0-9_.-]{1,255}|/repositories/[1-9][0-9]{0,19})"
+            + re.escape(suffix),
+            location,
+        )
+        if not match or match[1].rsplit("/", 1)[1] in (".", ".."):
+            raise UnexpectedResponse()
+        path = match[1]
+        # Only the initial metadata lookup can establish a new repository.
+        if suffix and path not in aliases:
+            raise UnexpectedResponse()
+    raise UnexpectedResponse()
 
 
 def _item_count(response: httpx.Response) -> int:
@@ -225,15 +272,10 @@ def _item_count(response: httpx.Response) -> int:
     return len(data)
 
 
-def _open_pr_count(client: httpx.Client, owner: str, repo: str) -> int:
+def _open_pr_count(client: httpx.Client, path: str, aliases: tuple[str, ...]) -> int:
     """Count open PRs via the per_page=1 Link-header trick (no search API)."""
-    response = _get(
-        client,
-        f"/repos/{owner}/{repo}/pulls",
-        permission="Pull requests",
-        state="open",
-        per_page=1,
-    )
+    response = _repository_get(client, path, "/pulls", aliases, state="open", per_page=1)
+    _checked(response, "Pull requests")
     page_count = _item_count(response)
     link = response.headers.get("link", "")
     match = re.search(r'[?&]page=(\d+)>; rel="last"', link)
@@ -244,11 +286,10 @@ def _open_pr_count(client: httpx.Client, owner: str, repo: str) -> int:
     return page_count
 
 
-def _latest_release(client: httpx.Client, owner: str, repo: str) -> dict | None:
+def _latest_release(client: httpx.Client, path: str, aliases: tuple[str, ...]) -> dict | None:
     try:
-        data = _get(
-            client, f"/repos/{owner}/{repo}/releases/latest", permission="Contents"
-        ).json()
+        response = _repository_get(client, path, "/releases/latest", aliases)
+        data = _checked(response, "Contents").json()
     except RepoNotFound:
         return None  # repo exists but has no releases
     if not isinstance(data, dict):
@@ -265,12 +306,9 @@ def _latest_release(client: httpx.Client, owner: str, repo: str) -> dict | None:
     }
 
 
-def _commits_last_window(client: httpx.Client, owner: str, repo: str) -> int:
+def _commits_last_window(client: httpx.Client, path: str, aliases: tuple[str, ...]) -> int:
     since = datetime.now(UTC) - timedelta(days=ACTIVITY_WINDOW_DAYS)
-    response = client.get(
-        f"/repos/{owner}/{repo}/commits",
-        params={"since": since.isoformat(), "per_page": 100},
-    )
+    response = _repository_get(client, path, "/commits", aliases, since=since.isoformat(), per_page=100)
     if response.status_code == 409:  # empty repository
         return 0
     return _item_count(_checked(response, "Contents"))
@@ -282,6 +320,8 @@ def _client(client: httpx.Client | None = None) -> Iterator[httpx.Client]:
     client = client or make_client()
     try:
         yield client
+    except httpx.ConnectTimeout:
+        raise GitHubTimeout(connecting=True) from None
     except httpx.TimeoutException:
         raise GitHubTimeout() from None
     except httpx.RequestError:
@@ -312,7 +352,8 @@ def fetch_summary(owner: str, repo: str, client: httpx.Client | None = None) -> 
     """Return the normalized summary defined in docs/specs/api.md."""
     with _client(client) as api:
         path = f"/repos/{owner}/{repo}"
-        info = _get(api, path, permission="Metadata").json()
+        metadata = _checked(_repository_get(api, path), "Metadata")
+        info = metadata.json()
         # A configured token can read non-public repositories (ADR 0006).
         if (
             not isinstance(info, dict)
@@ -321,9 +362,11 @@ def fetch_summary(owner: str, repo: str, client: httpx.Client | None = None) -> 
         ):
             raise RepoNotFound(path)
         _validate_metadata(info)
-        open_prs = _open_pr_count(api, owner, repo)
-        release = _latest_release(api, owner, repo)
-        commits = _commits_last_window(api, owner, repo)
+        path = metadata.request.url.path
+        aliases = (f"/repos/{info['full_name']}", f"/repositories/{info.get('id')}")
+        open_prs = _open_pr_count(api, path, aliases)
+        release = _latest_release(api, path, aliases)
+        commits = _commits_last_window(api, path, aliases)
     open_issues = max(0, info["open_issues_count"] - open_prs)
     license_info = info.get("license") or {}
     return {

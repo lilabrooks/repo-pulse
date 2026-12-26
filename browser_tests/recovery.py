@@ -577,3 +577,63 @@ def test_server_rejects_invalid_repository_before_github(browser):
         page.keyboard.press("Enter")
         expect(page.locator("#repo-name")).to_have_text("octo/hello")
         assert fake.calls.total() == 4
+
+
+@pytest.mark.parametrize("name, title, remedy", [
+    ("connect-timeout", "Connection timed out", "VPN or firewall"),
+    ("timeout", "Request timed out", "GitHub Status"),
+    ("sso", "single sign-on", "Configure SSO"),
+    ("permission-hint", "permissions", "read access to Contents"),
+])
+def test_recover_after_connection_or_access_failure(browser, name, title, remedy):
+    with dashboard(browser, "valid") as (page, fake):
+        page.set_viewport_size({"width": 375, "height": 720})
+        lookup(page, name)
+        recovery(page, title, remedy)
+        if name in ("connect-timeout", "timeout"):
+            expect(page.locator("#github-status")).to_be_visible()
+        else:
+            expect(page.locator("#token-settings")).to_be_visible()
+        assert "hidden-" not in page.content()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.locator("#retry").click()
+        expect(page.locator("#repo-name")).to_have_text(f"octo/{name}")
+        expect(page.locator("#recovery")).to_be_hidden()
+        assert fake.calls[f"/repos/octo/{name}"] == 2
+
+
+def test_possible_temporary_block_does_not_require_replacing_token(browser):
+    with dashboard(browser, "denied") as (page, fake):
+        page.locator("#verify-token").click()
+        recovery(page, "denied", "may temporarily block")
+        expect(page.locator("#recovery-steps")).not_to_contain_text("Replace")
+        fake.verification = 200
+        page.locator("#retry").click()
+        expect(page.locator("#auth-status")).to_have_text("Token verified")
+        assert fake.calls == {"/user": 2}
+
+
+def test_renamed_repository_uses_verified_destination(browser):
+    with dashboard(browser, "valid") as (page, fake):
+        lookup(page, "renamed")
+        expect(page.locator("#repo-name")).to_have_text("octo/hello")
+        expect(page.locator("#repo-link")).to_have_attribute("href", "https://github.com/octo/hello")
+        assert fake.calls == {
+            "/repos/octo/renamed": 1, "/repositories/42": 1,
+            "/repositories/42/pulls": 1, "/repositories/42/releases/latest": 1,
+            "/repositories/42/commits": 1,
+        }
+
+
+@pytest.mark.parametrize("name", ["redirect-private", "redirect-loop", "redirect-offsite"])
+def test_private_or_invalid_redirect_keeps_dashboard_empty(browser, name):
+    with dashboard(browser, "valid") as (page, fake):
+        lookup(page, name)
+        expect(page.locator("#recovery")).to_be_visible()
+        expect(page.locator("#dashboard")).to_be_hidden()
+        if name == "redirect-private":
+            recovery(page, "repository not found", "public")
+            assert fake.calls == {"/repos/octo/redirect-private": 1, "/repos/octo/private": 1}
+        else:
+            expect(page.locator("#recovery-steps")).to_contain_text("URL")
+            assert fake.calls == {f"/repos/octo/{name}": 1}

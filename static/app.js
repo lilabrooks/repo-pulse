@@ -188,17 +188,27 @@ function guidance(httpStatus, body, verifying) {
         "Repo Pulse increases the wait for repeated limits. Pause other tools using GitHub.",
       ], ["retry", "rate-docs"]];
     case "access_denied": {
+      if (body.sso_required) {
+        return ["Authorize single sign-on (SSO)", [
+          "Sign in to your organization through its single sign-on provider.",
+          "Check the token’s organization authorization in GitHub settings. For a classic token, use Configure SSO.",
+          "Retry after authorization. Contact your organization administrator if access is still blocked.",
+        ], ["retry", "token-settings", "token-docs"]];
+      }
+      const temporary = "After repeated failed sign-ins, GitHub may temporarily block authentication. " +
+        "If that happened, wait before trying again.";
       if (verifying) {
         return ["GitHub denied token verification", [
-          "Confirm that you configured a personal access token for your account.",
-          "Review the token’s access restrictions and update GITHUB_TOKEN in .env or your shell.",
-          restart,
-        ], ["token-settings", "token-docs"]];
+          temporary,
+          "Check that GITHUB_TOKEN is a personal access token and review your account’s access restrictions.",
+          "If you changed GITHUB_TOKEN, restart with make run before verifying again.",
+        ], ["retry", "token-settings", "token-docs"]];
       }
       const steps = ["Open the repository while signed out of GitHub to confirm it is public."];
       if (body.authenticated) {
-        steps.push("Check that your token has read access to " + (body.permission || "this repository") + ".",
-          "To try anonymously, remove GITHUB_TOKEN from .env or your shell and restart with make run.");
+        steps.push(temporary,
+          "Check that your token has read access to " + (body.permission || "this repository") + ".",
+          "To try anonymously, remove GITHUB_TOKEN from both .env and your shell and restart with make run.");
       } else {
         steps.push("Check the repository URL. If access is still blocked, contact its owner.");
       }
@@ -207,6 +217,12 @@ function guidance(httpStatus, body, verifying) {
     }
     case "github_unavailable":
     case "github_timeout":
+      if (body.phase === "connect") {
+        return ["Connection timed out", [
+          "Check your internet connection and whether a VPN or firewall blocks access to api.github.com.",
+          "Check GitHub Status for an incident, then retry when the connection is available.",
+        ], ["retry", "github-status"]];
+      }
       return [body.code === "github_timeout" ? "Request timed out" : "GitHub service error", [
         "Check GitHub Status for an incident affecting API requests.",
         wait ? "Wait until the countdown ends and the service recovers, then retry." : "Retry when the service recovers.",

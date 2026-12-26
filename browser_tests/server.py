@@ -28,9 +28,27 @@ class FakeGitHub:
     def __call__(self, request):
         path = request.url.path
         self.calls[path] += 1
+        assert request.url.host == "api.github.com"
         if path == "/user":
             return httpx.Response(self.verification, json={"id": 1, "login": "hidden-login"})
 
+        if path == "/repos/octo/renamed":
+            return httpx.Response(301, headers={"Location": "https://api.github.com/repositories/42"})
+        if path.startswith("/repositories/42"):
+            path = path.replace("/repositories/42", "/repos/octo/hello", 1)
+        if path == "/repos/octo/redirect-private":
+            return httpx.Response(301, headers={"Location": "/repos/octo/private"})
+        if path == "/repos/octo/redirect-loop":
+            return httpx.Response(302, headers={"Location": path})
+        if path == "/repos/octo/redirect-offsite":
+            return httpx.Response(302, headers={"Location": "https://example.com/hidden-target"})
+        if self.calls[path] == 1:
+            if path == "/repos/octo/connect-timeout":
+                raise httpx.ConnectTimeout("hidden-failure")
+            if path == "/repos/octo/sso":
+                return httpx.Response(403, headers={"X-GitHub-SSO": "required; url=https://example.com/hidden-sso"})
+            if path == "/repos/octo/permission-hint":
+                return httpx.Response(403, headers={"X-Accepted-GitHub-Permissions": "contents=read"})
         _, _, owner, name, *tail = path.split("/")
         if name == "token" or request.headers.get("authorization") == "Bearer mock-only-rejected":
             return httpx.Response(401)
@@ -40,7 +58,7 @@ class FakeGitHub:
             return httpx.Response(404)
         if name == "offline":
             raise httpx.ConnectError("hidden-failure")
-        if name == "timeout":
+        if name == "timeout" and not tail and self.calls[path] == 1:
             raise httpx.ReadTimeout("hidden-failure")
         if name == "malformed":
             return httpx.Response(200, text="<html>hidden-response</html>")
