@@ -2,6 +2,8 @@
 
 ## 2026-12-26
 
+- Added the same post-merge cleanup rule to both agent playbooks and enabled automatic deletion of merged branches on GitHub. Verified five remote and four local branch tips against merged PRs and main before removing them. Pruned two obsolete Dependabot tracking refs. This changes repository maintenance only. No application spec or ADR changed.
+
 - Proposed ADR 0007 for repository lookup recovery. Added an accessible dashboard panel for editing a missing repository, checking read permissions, and responding to GitHub service failures, timeouts and network or response problems. Preserved identical missing and non-public 404s, invalid-token instructions and separate primary and secondary limit guidance. Updated the API and frontend specs, mappings and README screenshot. An intermediate test run had 13 failures before the API handlers landed. All 50 offline tests, compilation, mapping and diff checks then passed. The Starlette TestClient deprecation warning remains. Verified in a browser using mocked GitHub responses, including missing and private lookups, a successful correction, access denials with and without a token, upstream 502 and 503, timeout, connection failure, invalid JSON, unexpected status, rejected token and both rate limits. The permission panel also fit at 375 pixels.
 
 - Lila Brooks accepted ADR 0005 (GitHub API recovery guidance) and ADR 0006 (public repository visibility) for v1.0.0. Both decisions were already implemented. Updated the ADR index and both agent playbooks. ADR 0003 remains proposed and unimplemented. The project scope is unchanged.
