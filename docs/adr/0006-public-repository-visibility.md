@@ -36,10 +36,13 @@ nothing. A configured token never relaxes this check.
 
 # Consequences
 
-Public lookups still use four GitHub requests on a cache miss. A formerly public
-summary can remain visible until its five-minute cache entry expires under
-[ADR 0002](0002-in-memory-ttl-cache.md). The app does not poll for changes in
-visibility. If GitHub stops returning either field, lookups will fail closed.
+On a cache miss, a public summary normally takes four GitHub requests.
+Each redirect adds a request. The destination must pass the same visibility
+check before related requests proceed under [ADR 0011](0011-recovery-policy.md).
+The server can return a formerly public summary until its five-minute cache
+entry expires under [ADR 0002](0002-in-memory-ttl-cache.md). Expiry does not
+clear results already displayed in a browser. The app does not poll for
+visibility changes. If GitHub stops returning either field, lookups will fail closed.
 
 # Rollback / revisit trigger
 

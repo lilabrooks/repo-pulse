@@ -2,6 +2,8 @@
 
 ## 2026-12-26
 
+- Lila Brooks accepted ADR 0011 for GitHub cooldowns, validation and diagnostics, implemented in PRs #17–#19. Updated the decision index and both agent playbooks. The documentation audit clarified cache expiry, retry timing, redirect costs, blocked token verification and display errors in the README, API spec and decisions. ADR 0003 remains proposed and unimplemented. The OKF helper flagged caching because ADR 0002 was edited. The cache policy and implementation are unchanged.
+
 - The first CodeQL check on PR #19 flagged a hostname substring assertion in the new connection timeout test. Strengthened the assertion to compare the complete expected guidance. No scanner rule, production logic or branch protection changed.
 
 - Completed diagnostics under proposed ADR 0011. Distinguish connection timeouts from slow responses, handle explicit SSO requirements and safe permission hints, and explain possible temporary authentication restrictions. Follow bounded repository redirects only within the trusted GitHub API, checking public visibility and cooldowns. One new retry case initially failed because the mock repeated the timeout for every related endpoint. Limited the simulated failure to the first metadata call. All 137 core and 69 Chromium cases then passed with GitHub mocked, including mobile recovery, renamed repositories and rejected redirects. Compilation, changed-file Ruff and mapping checks passed. The existing Starlette warning remains. ADR 0010 stays accepted.
