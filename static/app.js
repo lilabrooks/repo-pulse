@@ -84,7 +84,7 @@ function setAuth(state) {
   auth.textContent = labels[state];
 }
 
-async function loadAuth() {
+async function loadAuth(lookupId = null) {
   let state = "unknown";
   try {
     const response = await fetch("/api/auth/status");
@@ -93,8 +93,15 @@ async function loadAuth() {
   } catch {
     // A lookup or manual verification can still work after a server restart.
   }
-  // A late configuration response must never replace a verification result.
-  if (!auth.dataset.state) setAuth(state);
+  // Ignore late startup checks and refreshes superseded by another action.
+  if (lookupId === null) {
+    if (!auth.dataset.state) setAuth(state);
+    return;
+  }
+  if (lookupId !== requestId || state === "unknown") return;
+  // A lookup can hit the cache. Only explicit verification proves token validity.
+  if (state === "configured" && auth.dataset.state === "verified") return;
+  setAuth(state);
 }
 
 function updateControls() {
@@ -144,7 +151,8 @@ function guidance(httpStatus, body, verifying) {
         body.malformed
           ? "Repo Pulse caught a formatting error before contacting GitHub. Copy the token again without spaces or extra characters."
           : "GitHub rejected the token. Check whether it expired or was revoked.",
-        "Replace GITHUB_TOKEN in .env or your shell, or remove it to use anonymous access.",
+        "Replace GITHUB_TOKEN in .env or your shell, or remove it from both for anonymous access. " +
+          "With make run, a value in .env overrides the shell.",
         restart,
       ], ["token-settings", "token-docs"]];
     case "authentication_required":
@@ -159,7 +167,7 @@ function guidance(httpStatus, body, verifying) {
         wait ? "Wait until the quota resets, then retry." : "GitHub gave no reset time. Wait before retrying.",
         body.authenticated
           ? "Pause other tools that share your GitHub quota."
-          : "For a higher limit, set GITHUB_TOKEN in .env or your shell and restart with make run.",
+          : "For a higher limit, set GITHUB_TOKEN in .env or your shell, restart with make run, then reload this page.",
       ], body.authenticated ? ["retry", "rate-docs"] : ["retry", "rate-docs", "token-docs"]];
     case "secondary_rate_limit":
       return ["GitHub secondary rate limit", [
@@ -280,6 +288,7 @@ async function request(verifying) {
     } else if (!verifying) {
       render(body);
       status.textContent = "";
+      loadAuth(id);
     } else if (body.status === "verified") {
       setAuth("verified");
       status.textContent = "GitHub accepted the token. Repository permissions may vary.";

@@ -71,7 +71,9 @@ explains how to create or replace a personal access token.
 to check it with GitHub. **Token verified** confirms that GitHub accepted
 the token for the account check. A repository can still require additional
 permissions. With no token, the dashboard shows **Anonymous** and verification
-uses no GitHub requests.
+uses no GitHub requests. After a successful lookup the dashboard checks the
+server's token configuration again. Even a cached lookup can refresh this
+badge, but only **Verify token** checks the token with GitHub.
 
 [See the steps for fixing a rejected token](docs/images/invalid-token.jpg).
 
@@ -90,12 +92,15 @@ public summary can remain visible for up to five minutes after a visibility chan
   token verification, confirm you used a personal access token and review
   its access restrictions.
 - **Invalid token (502).** Check for extra spaces, a bad paste, expiration or
-  revocation. Replace or remove `GITHUB_TOKEN` in `.env` or your shell, restart
-  with `make run`, then select **Verify token**.
+  revocation. Replace `GITHUB_TOKEN` in `.env` or your shell, or remove it from
+  both for anonymous access. Restart with `make run`, select **Verify token**,
+  then select **Check pulse** to repeat the lookup.
 - **Authentication required (502).** No token was sent. Check the public
   repository URL or configure a personal access token.
 - **Quota exhausted (503).** Wait until the displayed local reset time if
-  available. For anonymous requests, you can also set a token for a higher limit.
+  available. If you hit the limit while anonymous, you can set `GITHUB_TOKEN`
+  for a higher limit. Restart with `make run`, then **reload the dashboard**
+  to pick up the new configuration before checking the repository again.
 - **Secondary rate limit (503).** Wait for the interval shown. If GitHub omits
   timing information, wait at least one minute. If two deadlines apply, use
   the later one.

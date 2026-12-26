@@ -79,7 +79,7 @@ Errors:
 - Unknown repository, private or internal repository, or missing or inconsistent visibility fields -> HTTP 404, `{"detail": "repository not found"}`.
 - Malformed local token or GitHub 401 with credentials → HTTP 502, `invalid_token`. Set `malformed` to true for a local error (non-ASCII, whitespace or control characters) and false for a rejection by GitHub. Reject malformed tokens before sending a request. Replace or remove the token in `.env` or the shell and restart with `make run`.
 - GitHub 401 without credentials → HTTP 502, `authentication_required`. Explain that the request was anonymous.
-- Rate limits on any upstream call -> HTTP 503. A 403 or 429 with zero remaining requests signals an exhausted primary quota. Suggest setting `GITHUB_TOKEN` and restarting only for anonymous primary exhaustion.
+- Rate limits on any upstream call -> HTTP 503. A 403 or 429 with zero remaining requests signals an exhausted primary quota. Only for anonymous primary exhaustion, suggest setting `GITHUB_TOKEN`, restarting with `make run` and reloading the dashboard.
 - A secondary-limit message on 403 or 429, a 429 without a depleted quota, or a 403 with `Retry-After` and no depleted quota -> HTTP 503 with wait guidance. An unrelated 403 alone does not indicate throttling.
 - Show a positive `Retry-After` in seconds. When the primary quota is exhausted, show a future `X-RateLimit-Reset` timestamp in UTC. If both apply, wait for the later time. Without usable timing, wait at least one minute for secondary limits or retry later for primary exhaustion.
 
