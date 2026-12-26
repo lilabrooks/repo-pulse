@@ -25,7 +25,9 @@ The workflow runs on pushes to `main`, pull requests, and manual dispatch. It us
 
 - `make test`
 - `.venv/bin/python -m compileall -q app tests`
-- `bash scripts/okf check-stale`, with the PR base SHA or previous push SHA as the diff base when available
+- `bash scripts/check-ci-docs` with the PR base SHA, previous push SHA or first parent for manual runs. The wrapper validates the comparison and mapping file before invoking `bash scripts/okf check-stale`.
+
+[ADR 0008](0008-ci-and-repository-security.md) covers locked actions, dependency checks, the environment-file check and required checks on `main`.
 
 The workflow grants read-only repository contents permission. It does not deploy, publish, upload artifacts, or call the live GitHub API through the app.
 
@@ -46,4 +48,4 @@ CI is another maintained surface: workflow actions, Python setup, and OKF diff-b
 
 # Rollback / revisit trigger
 
-Revisit if GitHub Actions becomes noisy, too slow, unavailable for the repo's needs, or if verification moves to another required platform. Rollback is deleting `.github/workflows/ci.yml`, removing the CI badge, and removing the `github-actions` Dependabot entry.
+Revisit if GitHub Actions becomes noisy, too slow, unavailable for the repo's needs, or if verification moves to another required platform. Before retiring this workflow, verify a replacement for the required `Python tests` check on a PR. Keep the CI badge, action lockfile and Dependabot configuration aligned with the workflows still in use.

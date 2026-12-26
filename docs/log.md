@@ -2,6 +2,8 @@
 
 ## 2026-12-26
 
+- Audited ADRs 0001–0008 against the application, tests, workflows and live GitHub settings. Lila Brooks accepted the implemented recovery panel (0007) and CI and security controls (0008). Main now requires both Python tests and CodeQL. Clarified direct dependency pins, conditional request accounting, repository search, CI comparisons and dashboard guidance. ADR 0003 remains proposed and unimplemented. No application or goal changes.
+
 - Proposed ADR 0008 for CI and repository security. The OKF scaffold treated --help as a slug, so I removed the empty draft and regenerated it with the intended title. Locked both v7 actions with GitHub’s generator, verified the lockfile and disabled checkout credential persistence. Added a dependency stamp, pip check and a check that Git ignores .env. CI now checks the comparison base and map before calling the unchanged OKF helper. Manual runs use the first parent. Intermediate mapping checks flagged the Makefile and workflow before ADR 0008 was mapped. The final checks passed, including 54 offline tests, compilation and the mapping check. The existing Starlette warning remains. Verified offline reuse and retries after failed installs in a temporary environment. Enabled private vulnerability reporting and CodeQL. The first Python, JavaScript and Actions analyses reported zero findings.
 
 - Added the same post-merge cleanup rule to both agent playbooks and enabled automatic deletion of merged branches on GitHub. Verified five remote and four local branch tips against merged PRs and main before removing them. Pruned two obsolete Dependabot tracking refs. This changes repository maintenance only. No application spec or ADR changed.

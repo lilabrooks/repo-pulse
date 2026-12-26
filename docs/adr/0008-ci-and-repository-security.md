@@ -4,12 +4,12 @@ title: Harden CI and enable private security reporting
 description: Lock action revisions, check verification inputs, and use GitHub's security features.
 tags: [ci, security, github-actions]
 timestamp: 2026-12-26T22:22:58Z
-status: proposed
+status: accepted
 ---
 
 # Status
 
-Proposed for owner review.
+Accepted by Lila Brooks on 2026-12-26.
 
 # Context
 
@@ -28,7 +28,9 @@ The public repository needs a private channel for vulnerability reports.
 - Record successful installation with a stamp in the virtual environment. Check installed
   dependency compatibility with pip and verify that Git ignores the local environment file.
 - Use GitHub's default CodeQL setup for Python, JavaScript and Actions. Enable private
-  vulnerability reporting. Keep the existing required check on main.
+  vulnerability reporting. Require both `Python tests` from GitHub Actions and
+  `CodeQL` from GitHub Advanced Security on an up-to-date branch before merging
+  into `main`. These requirements also apply to administrators.
 
 # Alternatives considered
 
@@ -50,6 +52,8 @@ Python dependency or deployment step is required.
 
 # Rollback / revisit trigger
 
+GitHub’s [default setup](https://docs.github.com/en/code-security/concepts/code-scanning/setup-types)
+excludes fork pull requests. Revisit the scan trigger before relying on fork contributions.
 Revisit if an action update cannot be locked, comparisons fail for valid events or
 security scans consistently fail. Revert the affected CI changes independently of
 repository settings. If reporting moves, publish a replacement contact before turning

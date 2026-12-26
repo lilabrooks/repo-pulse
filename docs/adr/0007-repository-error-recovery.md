@@ -4,12 +4,12 @@ title: Guide users through failed repository lookups
 description: Distinguish missing repositories, denied access, and upstream failures while preserving the public-only 404.
 tags: [adr, github, api, frontend]
 timestamp: 2026-12-26T22:09:51Z
-status: proposed
+status: accepted
 ---
 
 # Status
 
-Proposed for owner review.
+Accepted by Lila Brooks on 2026-12-26.
 
 # Context
 
