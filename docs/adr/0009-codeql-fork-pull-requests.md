@@ -4,13 +4,12 @@ title: Run CodeQL on pull requests from forks
 description: Use GitHub's advanced CodeQL workflow to scan untrusted contributions with a read-only token.
 tags: [ci, security, github-actions]
 timestamp: 2026-12-26T22:33:33Z
-status: proposed
+status: accepted
 ---
 
 # Status
 
-Proposed for owner review. The owner authorized the switch from default to advanced
-setup on 2026-12-26. This changes only the CodeQL setup in
+Accepted by Lila Brooks on 2026-12-26. This changes only the CodeQL setup in
 [ADR 0008](0008-ci-and-repository-security.md).
 
 # Context

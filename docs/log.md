@@ -2,6 +2,8 @@
 
 ## 2026-12-26
 
+- Lila Brooks accepted ADR 0009 for read-only CodeQL scans on pull requests from forks. The workflow shipped in PR #12. Updated the decision index and both agent playbooks. ADR 0003 remains proposed and unimplemented.
+
 - Proposed ADR 0009 for the owner-authorized switch to advanced CodeQL setup. Added a locked workflow for pull requests into main, pushes to main and weekly scans. PR jobs use read-only permissions, including for forks. Only the trusted main jobs can write security events. The existing Python tests and CodeQL requirements stay in place. Actionlint and GitHub’s lockfile verifier passed. A same-repository PR can verify the read-only upload path. A contributor fork and its approval flow remain untested.
 
 - Audited ADRs 0001–0008 against the application, tests, workflows and live GitHub settings. Lila Brooks accepted the implemented recovery panel (0007) and CI and security controls (0008). Main now requires both Python tests and CodeQL. Clarified direct dependency pins, conditional request accounting, repository search, CI comparisons and dashboard guidance. ADR 0003 remains proposed and unimplemented. No application or goal changes.
