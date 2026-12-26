@@ -2,6 +2,8 @@
 
 ## 2026-12-26
 
+- Updated the pins in ADR 0001 for FastAPI 0.141.1 and uvicorn 0.52.0 in #4. The original PR failed the local stale-map check. After the same symlink restriction as #3, a fresh environment with a copied Python interpreter passed all 21 tests, compilation and the mapping check against the updated main.
+
 - Updated ADR 0004 for setup-python v7 in #3. Reproduced the stale mapping on the original PR. The initial local Makefile setup could not touch a symlink to system Python in the sandbox. With a copied interpreter, all 21 tests, compilation and the mapping check passed. Protected remote main with up-to-date PRs, the GitHub Actions Python tests check and resolved conversations, including for admins. No minimum reviewer count. Force pushes and deletion are disabled.
 
 ## 2026-07-19
