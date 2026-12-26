@@ -177,6 +177,14 @@ Needs my explicit go-ahead, every time:
 - Force pushes or history rewrites on shared branches; deleting or migrating stored data; deleting files beyond the task's scope.
 - Publishing, deploying, releasing, or calling external services with side effects.
 
+# After a successful merge
+
+- Before merging, check for open PRs that use the topic branch as their base. Resolve dependencies first because GitHub can automatically delete merged branches.
+- Confirm GitHub reports the PR merged into `main`. Record its head branch and full SHA. Run `git fetch --prune origin` and verify that `origin/main` contains that SHA.
+- Preserve local edits. When safe, switch back to `main` and fast-forward with `git merge --ff-only origin/main`. Never reset a diverged branch.
+- Clean up only this repository's merged topic branch. If GitHub left it on origin, recheck its SHA before deleting it. Remove the matching local branch with `git branch -d`. Skip default or protected branches, changed tips, branches in use by any worktree or open PR, and anything with unmerged work. Never force deletion.
+- Fetch with pruning again. Check live remote heads, local branches and tracking refs. Report any branch left behind and why.
+
 # Workflow for each task
 
 1. Impact analysis: name the specs and ADRs that govern the target files.
