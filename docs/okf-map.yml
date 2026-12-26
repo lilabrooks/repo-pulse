@@ -11,6 +11,12 @@ mappings:
       - "docs/specs/api.md"
       - "docs/adr/0001-python-web-stack.md"
       - "docs/adr/0002-in-memory-ttl-cache.md"
+      - "docs/adr/0005-github-recovery-guidance.md"
+
+  - source: "tests/test_repo_api.py"
+    docs:
+      - "docs/specs/api.md"
+      - "docs/adr/0005-github-recovery-guidance.md"
 
   - source: "static/**"
     docs:

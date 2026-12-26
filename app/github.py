@@ -20,7 +20,19 @@ class RepoNotFound(Exception):
 
 
 class RateLimited(Exception):
-    """GitHub rejected the request because the rate limit is exhausted."""
+    """Retry hints for a throttled request, without the credential or body."""
+
+    def __init__(self, response: httpx.Response, *, secondary: bool):
+        super().__init__(response.request.url.path)
+        self.secondary = secondary
+        self.authenticated = "Authorization" in response.request.headers
+        self.retry_after = _positive_seconds(response.headers.get("Retry-After"))
+        self.reset_at = None
+        # The reset header describes the primary quota, even on secondary limits.
+        if response.headers.get("X-RateLimit-Remaining") == "0":
+            reset = _positive_seconds(response.headers.get("X-RateLimit-Reset"))
+            if reset and reset > datetime.now(timezone.utc).timestamp():
+                self.reset_at = datetime.fromtimestamp(reset, timezone.utc)
 
 
 class BadCredentials(Exception):
@@ -41,16 +53,34 @@ def make_client(transport: httpx.BaseTransport | None = None) -> httpx.Client:
     )
 
 
+def _positive_seconds(value: str | None) -> int | None:
+    # Bound untrusted numbers before conversion, including UTC epoch seconds.
+    if value and re.fullmatch(r"[0-9]{1,10}", value):
+        return int(value) or None
+    return None
+
+
+def _secondary_limit_message(response: httpx.Response) -> bool:
+    try:
+        body = response.json()
+    except ValueError:
+        return False
+    message = body.get("message") if isinstance(body, dict) else None
+    return isinstance(message, str) and "secondary rate limit" in message.lower()
+
+
 def _checked(response: httpx.Response) -> httpx.Response:
     path = response.request.url.path
     if response.status_code == 404:
         raise RepoNotFound(path)
     if response.status_code == 401:
         raise BadCredentials(path)
-    if response.status_code in (403, 429) and response.headers.get(
-        "x-ratelimit-remaining"
-    ) == "0":
-        raise RateLimited(path)
+    if response.status_code in (403, 429):
+        exhausted = response.headers.get("X-RateLimit-Remaining") == "0"
+        secondary = _secondary_limit_message(response)
+        throttled = response.status_code == 429 or "Retry-After" in response.headers
+        if exhausted or secondary or throttled:
+            raise RateLimited(response, secondary=secondary or not exhausted)
     response.raise_for_status()
     return response
 
