@@ -108,12 +108,25 @@ def github_error(request: Request, error: github.GitHubError) -> JSONResponse:
             "repository URL or configure GITHUB_TOKEN and restart with `make run`.",
         )
     if isinstance(error, github.AccessDenied):
+        if error.sso_required:
+            return _error(
+                403,
+                "access_denied",
+                "GitHub requires single sign-on (SSO). Sign in to the organization and "
+                "check the token's SSO authorization in GitHub settings before retrying.",
+                authenticated=True,
+                sso_required=True,
+            )
+        temporary = (
+            " If you recently tried invalid credentials several times, GitHub may"
+            " temporarily block authentication. Wait before trying again."
+        )
         if verifying:
             return _error(
                 403,
                 "access_denied",
                 "GitHub denied verification. Check that GITHUB_TOKEN is a personal access "
-                "token and that your account can access the GitHub API.",
+                "token and that your account can access the GitHub API." + temporary,
                 authenticated=error.authenticated,
             )
         detail = (
@@ -123,8 +136,9 @@ def github_error(request: Request, error: github.GitHubError) -> JSONResponse:
         if error.permission:
             detail += (
                 f" Verify that GITHUB_TOKEN has read access to {error.permission}."
-                " To try without a token, remove it from .env or your shell "
+                " To try without a token, remove it from both .env and your shell "
                 "and restart with `make run`."
+                + temporary
             )
             return _error(
                 403,
@@ -146,6 +160,14 @@ def github_error(request: Request, error: github.GitHubError) -> JSONResponse:
             wait=error.retry_after,
         )
     if isinstance(error, github.GitHubTimeout):
+        if error.connecting:
+            return _error(
+                504,
+                "github_timeout",
+                "Connecting to api.github.com timed out. Check your network, VPN or "
+                "firewall and GitHub Status, then try again.",
+                phase="connect",
+            )
         return _error(
             504,
             "github_timeout",

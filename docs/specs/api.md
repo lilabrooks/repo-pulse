@@ -137,9 +137,27 @@ and valid types for optional display fields. Validate timestamps with time
 zones when present. Reject incomplete release records. These errors never
 populate the cache and a corrected response can succeed on a fresh lookup.
 
-Access denials include `authenticated`. A repository denial with credentials
-also identifies the relevant read `permission` (Metadata, Pull requests or
-Contents). Verification has no repository permission to recommend.
+Access denials include `authenticated`. When GitHub explicitly requires SSO
+for a credentialed request, return `sso_required: true` and omit the header
+URL. Otherwise a credentialed repository denial includes a read `permission`.
+Use a single recognized read hint (Metadata, Pull requests or Contents) from
+`X-Accepted-GitHub-Permissions`, falling back to the endpoint hint for other
+values. Verification has no repository permission to recommend. Repeated
+failed sign-ins are a possible reason for a temporary denial. Check rate
+signals first and keep the generic 404 unchanged.
+
+Connection timeouts add `phase: "connect"` to `github_timeout`. Include
+network and VPN troubleshooting alongside GitHub Status.
+
+### Repository redirects
+
+Allow up to three redirects per request to a repository name or numeric
+repository ID on HTTPS `api.github.com`. Rebuild the request from the trusted
+origin and the validated path. Keep original query filters. Validate public
+metadata before fetching related resources. Those resources must retain
+their endpoint and identify the verified repository by name or ID. Reject
+other destinations, loops and excess hops as `github_response`. A redirected
+private repository still receives the identical public-only 404.
 
 Never include token values, exception text or raw upstream error bodies.
 The app does not automatically retry. See [ADR 0005](../adr/0005-github-recovery-guidance.md),
