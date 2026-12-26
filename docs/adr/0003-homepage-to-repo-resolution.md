@@ -39,9 +39,9 @@ confirm**, never an automatic redirect to a guessed repo.
 
 Mechanism — three options, recommended first:
 
-1. **GitHub Search API (`GET /search/repositories`).** Query by the product name
-   (derived from the URL) and/or `homepage:` qualifier, show the top few matches
-   with stars/description, let the user pick. Stays closest to the current
+1. **GitHub Search API (`GET /search/repositories`).** Search for the product name
+   in [repository names, descriptions or README files](https://docs.github.com/en/search-github/searching-on-github/searching-for-repositories).
+   Compare candidate homepage URLs and let the user pick a match. Stays closest to the current
    constraint (Search is part of REST v3), needs no new dependency, and adds no
    outbound fetch to user-supplied hosts. Downsides: the Search API has its own
    stricter rate limit (10 req/min unauthenticated, 30 authenticated), and name

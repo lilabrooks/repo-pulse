@@ -19,8 +19,8 @@ HTTP 500. Suggesting a token also confused users who had already configured one.
 
 # Decision
 
-Keep the HTTP 502 and 503 responses in the API spec and the existing text-only
-dashboard. For a rejected token, explain how to replace or remove it and restart
+Keep the HTTP 502 and 503 responses in the API spec. Display the API detail as
+plain text in the [recovery panel](0007-repository-error-recovery.md). For a rejected token, explain how to replace or remove it and restart
 the server. For exhausted primary quotas, suggest a token only for anonymous
 requests. For secondary throttling, explain how long to wait. Use GitHub's retry
 and reset headers when valid and give a safe fallback when timing is unavailable.

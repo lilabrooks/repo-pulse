@@ -20,13 +20,13 @@ Unauthenticated GitHub REST calls are limited to 60 requests/hour per IP, and on
 # Decision
 
 - Cache normalized summaries in a process-local dict keyed by `owner/repo`, with a 300-second TTL and a small time-injection seam so tests control expiry. No size cap: a local single-user dashboard cannot realistically grow it beyond a handful of entries.
-- Support an optional `GITHUB_TOKEN` environment variable (5,000 requests/hour when set). The token is attached as a Bearer header at client construction, documented in a committed `.env.example`, and never tracked: `.env` and `.env.*` are git-ignored (with `!.env.example` kept trackable), per the security guardrail. `make run` sources `.env` when present, so the copy-and-fill flow documented in `.env.example` reaches the server environment; an invalid token maps to HTTP 502 with guidance instead of an unhandled 500.
+- Support an optional `GITHUB_TOKEN` environment variable (a personal access token shares the [user’s 5,000 requests per hour](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)). The token is attached as a Bearer header at client construction, documented in a committed `.env.example`, and never tracked: `.env` and `.env.*` are git-ignored (with `!.env.example` kept trackable), per the security guardrail. `make run` sources `.env` when present, so the copy-and-fill flow documented in `.env.example` reaches the server environment; an invalid token maps to HTTP 502 with guidance instead of an unhandled 500.
 
 Alternatives considered:
 
-- No cache, token only. Rejected: tokenless users hit the 60/hour wall after 15 dashboard queries.
+- No cache, token only. Rejected: 15 uncached four-request lookups would consume the entire hourly anonymous quota.
 - Disk cache (sqlite or JSON file). Rejected: persistence is a stated non-goal, and stale-on-restart semantics are fine for a local tool.
-- HTTP-level caching with ETag/If-None-Match. Rejected for now: conditional requests still spend a request on 304s under the primary (core) limit budget accounting only when validation fails; a TTL answers the common case with zero calls. Revisit trigger below.
+- HTTP-level caching with ETag/If-None-Match. GitHub [exempts correctly authenticated 304 responses from the primary quota](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests-if-appropriate). A TTL cache hit avoids the network request entirely.
 
 # Consequences
 

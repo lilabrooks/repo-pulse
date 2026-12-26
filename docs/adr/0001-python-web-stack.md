@@ -26,7 +26,7 @@ Four pinned dependencies, installed into a project-local `.venv` driven by `make
 - **httpx 0.28.1** — the HTTP client for GitHub calls. Its `MockTransport` lets the test suite exercise the real client code path with zero network, which the goal's offline-test criterion requires. Also used by FastAPI's `TestClient`.
 - **pytest 9.1.1** — test runner (dev dependency).
 
-`requirements.txt` pins exact versions so clean installs are repeatable and Dependabot can propose explicit version bump pull requests.
+`requirements.txt` pins the four direct dependencies so Dependabot can propose explicit version changes. Transitive dependencies are resolved at install time. [ADR 0008](0008-ci-and-repository-security.md) covers installation checks.
 
 The frontend stays hand-written HTML/CSS/JS under `static/`, served by the backend; no build step, per the goal constraints.
 
