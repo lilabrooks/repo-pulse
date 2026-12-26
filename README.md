@@ -68,8 +68,18 @@ make run                # loads .env when present
 
 Exporting `GITHUB_TOKEN` in your shell works too. Either way, repeat queries
 for the same repository are answered from the in-memory cache for 5 minutes
-and cost no GitHub calls. If the token is invalid, the API answers 502 with
-guidance — fix or unset it and restart.
+and cost no GitHub calls.
+
+## Recovering from GitHub API errors
+
+- **Rejected token (502).** Replace or remove `GITHUB_TOKEN` wherever you set
+  it. Check both `.env` and your shell, then restart with `make run`.
+- **Quota exhausted (503).** Wait until the displayed UTC reset time when
+  available. If you are using anonymous access, the dashboard also explains
+  how to set a token for a higher limit.
+- **Secondary rate limit (503).** Wait for the interval shown before trying
+  again. If GitHub gives no usable timing, wait at least one minute. If you
+  see two deadlines, use the later one.
 
 ## The pulse verdict
 
@@ -80,8 +90,7 @@ guidance — fix or unset it and restart.
 | `dormant` | no push in over 90 days, or never pushed (empty repository) |
 | `archived` | repository is archived and read-only — overrides the others |
 
-Unknown or private repositories return 404; an exhausted GitHub rate limit
-returns 503 with guidance. The dashboard shows both as inline errors.
+Unknown or private repositories return 404. The dashboard shows errors inline.
 
 ## Project layout
 

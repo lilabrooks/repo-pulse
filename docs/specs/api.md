@@ -56,8 +56,12 @@ Contract notes:
 Errors:
 
 - Unknown or private repository -> HTTP 404, `{"detail": "repository not found"}`.
-- GitHub rate limit exhausted (on any of the upstream calls) -> HTTP 503 with guidance naming `GITHUB_TOKEN`.
-- Invalid `GITHUB_TOKEN` (GitHub answers 401) -> HTTP 502 telling the operator to fix or unset the token.
+- Invalid `GITHUB_TOKEN` (GitHub 401) -> HTTP 502. Tell the operator to replace or remove the token in `.env` or the shell environment and restart with `make run`.
+- Rate limits on any upstream call -> HTTP 503. A 403 or 429 with zero remaining requests signals an exhausted primary quota. Suggest setting `GITHUB_TOKEN` and restarting only for anonymous primary exhaustion.
+- A secondary-limit message on 403 or 429, a 429 without a depleted quota, or a 403 with `Retry-After` and no depleted quota -> HTTP 503 with wait guidance. An unrelated 403 alone does not indicate throttling.
+- Show a positive `Retry-After` in seconds. When the primary quota is exhausted, show a future `X-RateLimit-Reset` timestamp in UTC. If both apply, wait for the later time. Without usable timing, wait at least one minute for secondary limits or retry later for primary exhaustion.
+
+The dashboard displays the JSON `detail` string. Never include the token value or raw upstream error body. See [ADR 0005](../adr/0005-github-recovery-guidance.md).
 
 ## GET /
 

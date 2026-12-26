@@ -2,6 +2,8 @@
 
 ## 2026-12-26
 
+- Proposed ADR 0005 for GitHub recovery guidance. The dashboard now explains how to replace or remove a rejected token and when to retry a primary or secondary rate limit. Only anonymous primary exhaustion suggests adding a token. Updated the API spec, README, mapping and pending decision summaries. All 29 offline tests, compilation and the mapping check passed with the new pins. In a local browser with mocked GitHub responses, verified a rejected token, primary exhaustion with and without a token, a secondary 429 with a 75-second delay and a secondary 403 with the one-minute fallback. The two secondary cases previously returned 500. The existing Starlette TestClient deprecation warning remains.
+
 - Updated the pins in ADR 0001 for FastAPI 0.141.1 and uvicorn 0.52.0 in #4. The original PR failed the local stale-map check. After the same symlink restriction as #3, a fresh environment with a copied Python interpreter passed all 21 tests, compilation and the mapping check against the updated main.
 
 - Updated ADR 0004 for setup-python v7 in #3. Reproduced the stale mapping on the original PR. The initial local Makefile setup could not touch a symlink to system Python in the sandbox. With a copied interpreter, all 21 tests, compilation and the mapping check passed. Protected remote main with up-to-date PRs, the GitHub Actions Python tests check and resolved conversations, including for admins. No minimum reviewer count. Force pushes and deletion are disabled.
