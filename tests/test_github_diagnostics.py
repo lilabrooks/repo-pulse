@@ -21,7 +21,10 @@ def test_connection_timeout_keeps_504_and_distinguishes_the_phase(monkeypatch):
     assert response.status_code == 504
     body = response.json()
     assert body["code"] == "github_timeout" and body["phase"] == "connect"
-    assert "api.github.com" in body["detail"] and "VPN" in body["detail"]
+    assert body["detail"] == (
+        "Connecting to api.github.com timed out. Check your network, VPN or "
+        "firewall and GitHub Status, then try again."
+    )
     assert "hidden-timeout" not in response.text and TEST_TOKEN not in response.text
 
 

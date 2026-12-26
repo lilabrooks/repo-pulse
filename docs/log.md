@@ -2,6 +2,8 @@
 
 ## 2026-12-26
 
+- The first CodeQL check on PR #19 flagged a hostname substring assertion in the new connection timeout test. Strengthened the assertion to compare the complete expected guidance. No scanner rule, production logic or branch protection changed.
+
 - Completed diagnostics under proposed ADR 0011. Distinguish connection timeouts from slow responses, handle explicit SSO requirements and safe permission hints, and explain possible temporary authentication restrictions. Follow bounded repository redirects only within the trusted GitHub API, checking public visibility and cooldowns. One new retry case initially failed because the mock repeated the timeout for every related endpoint. Limited the simulated failure to the first metadata call. All 137 core and 69 Chromium cases then passed with GitHub mocked, including mobile recovery, renamed repositories and rejected redirects. Compilation, changed-file Ruff and mapping checks passed. The existing Starlette warning remains. ADR 0010 stays accepted.
 
 - Implemented input and response validation under proposed ADR 0011. Reject invalid path segments before cache or network access, retain the public-only 404 and reject unusable summaries before caching. Separate display errors from disconnects. An initial regression case found a decoded trailing newline in a catch-all route, fixed by validating the two segments and rejecting unmatched paths. Chromium verified correction, fresh retries after bad metadata and rendering failures. All 111 core tests and 60 browser tests passed offline. Compilation, changed-file Ruff and mapping checks passed. The existing Starlette warning remains.
