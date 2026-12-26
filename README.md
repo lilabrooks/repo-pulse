@@ -44,7 +44,7 @@ FastAPI serves the HTML, CSS, and JavaScript directly. Press Ctrl+C to stop it.
 - **Repeat lookups** — A fresh summary normally takes four GitHub REST
   API calls. Following a redirect adds a call for each hop.
   Repo Pulse caches the summary in memory for five minutes. Repeating the
-  same query during that time uses no additional requests.
+  same query during that time uses no additional GitHub requests.
 
 ### Activity verdicts
 
@@ -74,12 +74,16 @@ the token for the account check. A repository can still require additional
 permissions. With no token, the dashboard shows **Anonymous** and verification
 uses no GitHub requests. After a successful lookup the dashboard checks the
 server's token configuration again. Even a cached lookup can refresh this
-badge, but only **Verify token** checks the token with GitHub.
+badge, but only **Verify token** checks the token with GitHub. If you try
+to verify during an active server cooldown, Repo Pulse returns the remaining
+wait without contacting GitHub. Wait for the countdown to end before retrying.
 
 [See the steps for fixing a rejected token](docs/images/invalid-token.jpg).
 
-Repo Pulse checks visibility on each fresh lookup, even with a token. A cached
-public summary can remain visible for up to five minutes after a visibility change.
+Repo Pulse checks visibility on each fresh lookup, even with a token.
+If a repository becomes private, the server can still return its earlier
+public summary until the five-minute cache entry expires. An open dashboard
+keeps showing its last result until you edit the address or run another lookup.
 
 ## Error recovery
 
@@ -102,8 +106,10 @@ public summary can remain visible for up to five minutes after a visibility chan
   then select **Check pulse** to repeat the lookup.
 - **Authentication required (502).** No token was sent. Check the public
   repository URL or configure a personal access token.
-- **Quota exhausted (503).** Wait until the displayed local reset time if
-  available. If you hit the limit while anonymous, you can set `GITHUB_TOKEN`
+- **Quota exhausted (503).** Wait until the countdown ends. The local time
+  shows when to retry. GitHub can specify a minimum wait without giving a
+  quota reset time. If there’s no countdown, try again later.
+  If you hit the limit while anonymous, you can set `GITHUB_TOKEN`
   for a higher limit. Restart with `make run`, then **reload the dashboard**
   to pick up the new configuration before checking the repository again.
 - **Secondary rate limit (503).** Pause other tools using GitHub and wait for
@@ -116,12 +122,14 @@ public summary can remain visible for up to five minutes after a visibility chan
   then select **Retry lookup** or **Retry verification**.
   If establishing the connection timed out, also check whether your network,
   VPN or firewall can reach `api.github.com`.
-- **Connection or response problem (502).** For connection errors, check that
-  your network can reach `api.github.com`. For an unexpected response, check
-  GitHub Status and confirm the public repository URL. Repo Pulse discards
-  unusable summaries so that a manual retry can fetch fresh data.
-  If the dashboard received data but couldn't display it, reload the page
-  and check the repository again.
+- **Connection problem (502).** Check that your network can reach
+  `api.github.com`, then retry.
+- **Unexpected GitHub response (502).** Check GitHub Status. For a lookup,
+  also confirm the public repository URL. Repo Pulse discards unusable
+  summaries so a manual retry can fetch fresh data. For a token check,
+  select **Retry verification** when GitHub recovers.
+- **Could not display this summary.** The dashboard received data it
+  couldn't display. Reload the page and check the repository again.
 
 **Retry lookup** and **Retry verification** repeat only the named action.
 The running server shares GitHub rate limits across tabs. Reloading the

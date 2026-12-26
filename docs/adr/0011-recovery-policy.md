@@ -4,13 +4,15 @@ title: Enforce GitHub cooldowns and validate recovery inputs
 description: Protect manual retries across pages and keep recovery advice specific to validated requests and responses.
 tags: [adr, api, frontend, security]
 timestamp: 2026-12-26T23:33:07Z
-status: proposed
+status: accepted
 ---
 
 # Status
 
-Proposed for owner review. Extends [ADR 0010](0010-guided-recovery.md).
-Delivery is phased across cooldowns, validation and diagnostics.
+Accepted by Lila Brooks on 2026-12-26. This extends [ADR 0010](0010-guided-recovery.md).
+The implementation shipped in [PR #17](https://github.com/lilabrooks/repo-pulse/pull/17)
+for cooldowns, [PR #18](https://github.com/lilabrooks/repo-pulse/pull/18) for
+validation and [PR #19](https://github.com/lilabrooks/repo-pulse/pull/19) for diagnostics.
 
 # Context
 
@@ -28,8 +30,9 @@ send the user toward the wrong remedy.
   seconds up. Cached summaries and local configuration checks can still work.
 - Respect the longest applicable upstream deadline. Keep the one-minute
   secondary fallback. On consecutive secondary failures, at least double
-  the preceding secondary delay up to a 15-minute local cap. After three manual retries fail, tell the
-  user to stop and investigate. Never shorten a GitHub deadline.
+  the preceding secondary delay up to a 15-minute local cap. After three
+  manual retries fail, tell the user to stop and investigate. Never shorten
+  a GitHub deadline.
   Reset after a fresh successful operation or 15 idle minutes after the
   cooldown, never on a cache hit. No usable primary timing means manual guidance only.
 - Preserve manual retries, explicit token verification and the page lock.
@@ -52,10 +55,13 @@ upstream messages could expose credentials or direct users to untrusted sites.
 
 # Consequences
 
-A shared cooldown can delay independent operations. It cannot coordinate
-multiple processes or other applications. Clients should use the returned
-wait and offer an explicit next action. Cover these cases in offline API
-tests and Chromium with controlled upstream responses.
+A shared cooldown can delay independent operations. During an active wait,
+the server blocks the verification request described in [ADR 0010](0010-guided-recovery.md)
+before it reaches GitHub. The client receives HTTP 503 and the remaining
+wait. Verification without a configured token still returns anonymous status
+locally. The cooldown cannot coordinate multiple processes or other applications.
+Clients should use the returned wait and offer an explicit next action.
+Cover these cases in offline API tests and Chromium with controlled upstream responses.
 
 # Rollback / revisit trigger
 

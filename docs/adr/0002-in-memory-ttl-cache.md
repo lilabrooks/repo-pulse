@@ -15,7 +15,7 @@ Accepted by Lila Brooks on 2026-07-11. Authored by Claude Code per the decision 
 
 # Context
 
-Unauthenticated GitHub REST calls are limited to 60 requests/hour per IP, and one dashboard query costs 4 upstream calls. Re-querying the same repository — the common case while someone inspects a project — burns the budget fast. The goal requires rate-limit friendliness with no database and no persistence beyond memory.
+Unauthenticated GitHub REST calls are limited to 60 requests/hour per IP. A fresh summary normally takes four calls, plus one per redirect under [ADR 0011](0011-recovery-policy.md). Repeated lookups of the same repository can quickly exhaust this budget. The goal requires rate-limit friendliness with no database and no persistence beyond memory.
 
 # Decision
 

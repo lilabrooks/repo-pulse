@@ -35,7 +35,9 @@ Authorization header. The dashboard never accepts a token. Invalid verification
 requests return HTTP 400 with code `invalid_verification_request`.
 
 Without a token, return `{"status":"anonymous"}` locally. With a well-formed
-token, make one request to [GitHub's authenticated user endpoint](https://docs.github.com/en/rest/users/users#get-the-authenticated-user).
+token, check the [shared cooldown](#shared-github-rate-limits) first. During
+an active wait, return HTTP 503 and the remaining delay without contacting
+GitHub. Otherwise, make one request to [GitHub's authenticated user endpoint](https://docs.github.com/en/rest/users/users#get-the-authenticated-user).
 Return only `{"status":"verified"}` on success. This confirms the personal
 token worked for this request, without testing repository permissions.
 Use the error codes below for rejected credentials, access failures, throttling
@@ -91,9 +93,11 @@ Errors:
 
 Both kinds of throttling return a `code` of `primary_rate_limit` or
 `secondary_rate_limit` and an `authenticated` boolean indicating whether
-credentials were sent. An explicit secondary message takes precedence even
-when the primary quota is also exhausted. For a known delay, include the same
-positive integer in `retry_after_seconds` and the HTTP `Retry-After` header.
+the request uses a configured credential. A request blocked locally sends
+nothing to GitHub, even when `authenticated` is true. An explicit secondary
+message takes precedence even when the primary quota is also exhausted.
+For a known delay, include the same positive integer in
+`retry_after_seconds` and the HTTP `Retry-After` header.
 This also applies to delayed GitHub service failures. Omit both when timing is
 unknown. The client never needs to parse a deadline from prose.
 
