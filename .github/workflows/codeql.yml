@@ -1,0 +1,48 @@
+name: CodeQL advanced
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 5 * * 2'
+
+permissions: {}
+
+jobs:
+  analyze-pr:
+    name: Analyze PR (${{ matrix.language }})
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # GitHub accepts scan uploads for the triggering PR with a read-only token.
+    permissions:
+      contents: read
+      security-events: read
+    strategy: &languages
+      fail-fast: false
+      matrix:
+        language: [actions, javascript-typescript, python]
+    steps: &scan
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}
+
+  analyze-main:
+    name: Analyze main (${{ matrix.language }})
+    if: github.event_name == 'push' || github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    strategy: *languages
+    steps: *scan

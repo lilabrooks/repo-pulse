@@ -11,6 +11,9 @@ status: accepted
 
 Accepted by Lila Brooks on 2026-12-26.
 
+[ADR 0009](0009-codeql-fork-pull-requests.md) replaces only the default CodeQL
+setup described here. The required checks and private reporting remain in force.
+
 # Context
 
 ADR 0004 fixes the CI platform and the two action versions. Major version tags can move.
