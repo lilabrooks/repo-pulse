@@ -21,6 +21,10 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify the local environment file is ignored
+        run: git check-ignore .env
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -39,14 +43,14 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           OKF_BASE: ${{ github.event.pull_request.base.sha }}
-        run: bash scripts/okf check-stale
+        run: bash scripts/check-ci-docs "$OKF_BASE"
 
       - name: Check OKF mappings for pushes
         if: github.event_name == 'push'
         env:
           OKF_BASE: ${{ github.event.before }}
-        run: bash scripts/okf check-stale
+        run: bash scripts/check-ci-docs "$OKF_BASE"
 
       - name: Check OKF mappings for manual runs
         if: github.event_name == 'workflow_dispatch'
-        run: bash scripts/okf check-stale
+        run: bash scripts/check-ci-docs HEAD^1

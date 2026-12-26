@@ -14,7 +14,7 @@ deciders: ["Lila Brooks"]
 
 # Master objective
 
-Current state: Repo Pulse v1 is built and its goal is met: every milestone in `docs/GOAL.md` is checked and the success criteria pass. ADRs 0003 (a scope change requiring a `docs/GOAL.md` amendment) and 0007 (repository lookup recovery) await owner review (`bash scripts/okf pending`).
+Current state: Repo Pulse v1 is built and its goal is met: every milestone in `docs/GOAL.md` is checked and the success criteria pass. ADRs 0003 (a scope change requiring a `docs/GOAL.md` amendment), 0007 (repository lookup recovery) and 0008 (CI and repository security) await owner review (`bash scripts/okf pending`).
 
 Target state: A Python backend serving a JSON API (`/api/health`, `/api/repo/{owner}/{repo}`) plus a static HTML/CSS/JS dashboard, consuming the GitHub REST API v3 with mocked-offline tests, an in-memory TTL cache, and optional `GITHUB_TOKEN` from the environment.
 

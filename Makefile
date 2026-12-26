@@ -3,12 +3,15 @@ PY := $(VENV)/bin/python
 
 .PHONY: test run venv
 
-venv: $(PY)
+venv: $(VENV)/.requirements-installed
 
-$(PY): requirements.txt
+$(PY):
 	python3 -m venv $(VENV)
-	$(VENV)/bin/pip install -q -r requirements.txt
-	@touch $(PY)
+
+$(VENV)/.requirements-installed: requirements.txt $(PY)
+	$(PY) -m pip install -q -r requirements.txt
+	$(PY) -m pip check
+	@touch $@
 
 test: venv
 	$(PY) -m pytest -q

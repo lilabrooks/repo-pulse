@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Run from the checkout root. CI must fail when the kit has nothing to check.
+set -euo pipefail
+
+if [[ $# != 1 || -z $1 ]]; then
+  echo "Expected one OKF comparison commit." >&2
+  exit 1
+fi
+base=$(git rev-parse --verify --end-of-options "${1}^{commit}")
+if [[ $base == "$(git rev-parse --verify HEAD)" ]]; then
+  echo "The OKF comparison commit must differ from HEAD." >&2
+  exit 1
+fi
+
+# The kit suppresses diff errors and treats missing mappings as non-blocking.
+git diff --name-only "$base" -- >/dev/null
+unset OKF_ROOT OKF_HOOK
+export OKF_MAP_FILE=docs/okf-map.yml
+# Require at least one active mapping in the kit's block-list format.
+if [[ ! -f $OKF_MAP_FILE ]] || ! awk '
+  { sub(/#.*/, ""); gsub(/["\047]/, "") }
+  /^[^[:space:]]/ { mappings = ($1 == "mappings:"); source = docs = 0 }
+  mappings && $1 == "-" && $2 == "source:" { source = (NF > 2); docs = 0; next }
+  source && $1 == "docs:" { docs = 1; next }
+  docs && $1 == "-" && NF > 1 { found = 1 }
+  END { exit !found }
+' "$OKF_MAP_FILE"; then
+  echo "Expected a source and document pair in $OKF_MAP_FILE." >&2
+  exit 1
+fi
+
+OKF_BASE="$base" bash scripts/okf check-stale
