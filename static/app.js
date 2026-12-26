@@ -11,47 +11,6 @@ function setText(id, value) {
   document.getElementById(id).textContent = value;
 }
 
-function showRecovery(title, detail, action) {
-  status.textContent = "";
-  setText("recovery-title", title);
-  setText("recovery-detail", detail);
-  editRepo.hidden = action !== "edit";
-  document.getElementById("github-status").hidden = action !== "status";
-  recovery.hidden = false;
-}
-
-const upstreamTitles = new Map([
-  ["github_unavailable", "GitHub service error"],
-  ["github_timeout", "Request timed out"],
-  ["github_connection", "Check your connection"],
-  ["github_response", "Check the repository URL"],
-]);
-
-function showApiError(httpStatus, body) {
-  const detail = typeof body?.detail === "string" ? body.detail : "";
-  if (httpStatus === 404) {
-    showRecovery(detail || "Repository not found",
-      "Check the owner and repository name. Make sure the repository is public, then enter owner/repo or paste its GitHub URL.", "edit");
-  } else if (!detail) {
-    showRecovery("Lookup failed", "Try again later. If the problem continues, check the Repo Pulse server logs.");
-  } else if (upstreamTitles.has(body.code)) {
-    showRecovery(upstreamTitles.get(body.code), detail, "status");
-  } else if (body.code === "access_denied") {
-    showRecovery("Check repository permissions", detail);
-  } else if (!body.code && httpStatus === 502) {
-    showRecovery("Check your GitHub token", detail);
-  } else if (!body.code && httpStatus === 503) {
-    showRecovery("When to retry", detail);
-  } else {
-    showRecovery("Lookup failed", detail);
-  }
-}
-
-editRepo.addEventListener("click", () => {
-  input.focus();
-  input.select();
-});
-
 // Extract owner/repo from bare "owner/repo", "github.com/owner/repo", or a full
 // https://github.com/owner/repo[/...] URL. Returns {owner, repo} or {error}.
 // Non-GitHub hosts are rejected rather than silently mis-parsed; owner/repo come
@@ -103,43 +62,257 @@ function render(data) {
   dashboard.hidden = false;
 }
 
-// Edits and new submissions invalidate any response still in flight.
-let lookupId = 0;
-function clearLookup() {
-  lookupId++;
-  dashboard.hidden = true;
-  recovery.hidden = true;
-  status.textContent = "";
+const auth = document.getElementById("auth-status");
+const verify = document.getElementById("verify-token");
+const retry = document.getElementById("retry");
+const cooldown = document.getElementById("cooldown");
+const submit = form.querySelector("button[type=submit]");
+let pending = false;
+let timer = null;
+let requestId = 0;
+let retryVerification = false;
+
+function setAuth(state) {
+  const labels = {
+    anonymous: "Anonymous",
+    configured: "Token configured",
+    verified: "Token verified",
+    invalid: "Token invalid",
+    unknown: "Token status unavailable",
+  };
+  auth.dataset.state = state;
+  auth.textContent = labels[state];
 }
 
-input.addEventListener("input", clearLookup);
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  clearLookup();
-  const id = lookupId;
-  const parsed = parseRepo(input.value);
-  if (parsed.error) {
-    showRecovery("Check the repository address", parsed.error, "edit");
-    return;
-  }
-  const slug = parsed.owner + "/" + parsed.repo;
-
-  status.textContent = "Checking pulse of " + slug + " …";
-
+async function loadAuth() {
+  let state = "unknown";
   try {
-    const response = await fetch(
-      "/api/repo/" + encodeURIComponent(parsed.owner) + "/" + encodeURIComponent(parsed.repo)
-    );
-    const body = await response.json().catch(() => null);
-    if (id !== lookupId) return;
-    if (!response.ok || !body) {
-      showApiError(response.status, body);
+    const response = await fetch("/api/auth/status");
+    const body = await response.json();
+    if (response.ok && ["anonymous", "configured"].includes(body.status)) state = body.status;
+  } catch {
+    // A lookup or manual verification can still work after a server restart.
+  }
+  // A late configuration response must never replace a verification result.
+  if (!auth.dataset.state) setAuth(state);
+}
+
+function updateControls() {
+  submit.disabled = verify.disabled = retry.disabled = pending || timer !== null;
+}
+
+// The server determines the wait. Count down against a deadline so background
+// tabs don't extend the wait, and never submit a request on the user's behalf.
+function startCooldown(seconds) {
+  const until = new Date(Date.now() + seconds * 1000);
+  const local = document.getElementById("retry-time");
+  local.dateTime = until.toISOString();
+  local.textContent = "Local time · " + until.toLocaleString(undefined, {
+    month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit",
+  });
+  cooldown.hidden = false;
+  function tick() {
+    const left = Math.ceil((until.getTime() - Date.now()) / 1000);
+    if (left <= 0) {
+      clearInterval(timer);
+      timer = null;
+      cooldown.hidden = true;
+      status.textContent = "You can retry now.";
+      updateControls();
       return;
     }
-    render(body);
-    status.textContent = "";
-  } catch (err) {
-    if (id !== lookupId) return;
-    showRecovery("Could not reach Repo Pulse", "Start the local server with `make run`, then check the repository again.");
+    const minutes = Math.floor(left / 60);
+    setText("countdown", minutes + ":" + String(left % 60).padStart(2, "0"));
   }
+  timer = setInterval(tick, 1000);
+  tick();
+}
+
+function guidance(httpStatus, body, verifying) {
+  if (httpStatus === 404 && !verifying) {
+    return ["Repository not found", [
+      "Check that the repository is public and opens while signed out of GitHub.",
+      "Edit the owner and repository name, or paste the public GitHub URL.",
+    ], ["edit-repo"]];
+  }
+  const wait = body?.retry_after_seconds;
+  const restart = "Stop the server with Ctrl+C, restart with make run, then select Verify token.";
+  switch (body?.code) {
+    case "invalid_token":
+      setAuth("invalid");
+      return ["Check your GitHub token", [
+        body.malformed
+          ? "Repo Pulse caught a formatting error before contacting GitHub. Copy the token again without spaces or extra characters."
+          : "GitHub rejected the token. Check whether it expired or was revoked.",
+        "Replace GITHUB_TOKEN in .env or your shell, or remove it to use anonymous access.",
+        restart,
+      ], ["token-settings", "token-docs"]];
+    case "authentication_required":
+      setAuth("anonymous");
+      return ["Authentication required", [
+        "GitHub requested authentication. No token was sent. Check that the repository is public.",
+        "If needed, set GITHUB_TOKEN in .env or your shell to a personal token with public read access.",
+        restart,
+      ], ["edit-repo", "token-docs", "token-settings"]];
+    case "primary_rate_limit":
+      return ["GitHub API rate limit reached", [
+        wait ? "Wait until the quota resets, then retry." : "GitHub gave no reset time. Wait before retrying.",
+        body.authenticated
+          ? "Pause other tools that share your GitHub quota."
+          : "For a higher limit, set GITHUB_TOKEN in .env or your shell and restart with make run.",
+      ], body.authenticated ? ["retry", "rate-docs"] : ["retry", "rate-docs", "token-docs"]];
+    case "secondary_rate_limit":
+      return ["GitHub secondary rate limit", [
+        "Pause GitHub requests and wait until the countdown ends before retrying.",
+        "If GitHub keeps throttling requests, double the wait each time and stop after a few attempts.",
+      ], ["retry", "rate-docs"]];
+    case "access_denied": {
+      if (verifying) {
+        return ["GitHub denied token verification", [
+          "Confirm that you configured a personal access token for your account.",
+          "Review the token’s access restrictions and update GITHUB_TOKEN in .env or your shell.",
+          restart,
+        ], ["token-settings", "token-docs"]];
+      }
+      const steps = ["Open the repository while signed out of GitHub to confirm it is public."];
+      if (body.authenticated) {
+        steps.push("Check that your token has read access to " + (body.permission || "this repository") + ".",
+          "To try anonymously, remove GITHUB_TOKEN from .env or your shell and restart with make run.");
+      } else {
+        steps.push("Check the repository URL. If access is still blocked, contact its owner.");
+      }
+      return ["Check repository permissions", steps,
+        body.authenticated ? ["retry", "token-settings", "token-docs"] : ["retry", "edit-repo"]];
+    }
+    case "github_unavailable":
+    case "github_timeout":
+      return [body.code === "github_timeout" ? "Request timed out" : "GitHub service error", [
+        "Check GitHub Status for an incident affecting API requests.",
+        wait ? "Wait until the countdown ends and the service recovers, then retry." : "Retry when the service recovers.",
+      ], ["retry", "github-status"]];
+    case "github_connection":
+      return ["Check your connection", [
+        "Confirm your internet connection and network access to api.github.com.",
+        "Retry once you can reach GitHub.",
+      ], ["retry"]];
+    case "github_response":
+      return [verifying ? "Unexpected GitHub response" : "Check the repository URL", [
+        verifying ? "Check GitHub Status for an API incident." : "Copy the public repository URL from GitHub.",
+        verifying ? "Try verifying your token again later." : "Edit the address, then check the repository again.",
+      ], verifying ? ["retry", "github-status"] : ["retry", "edit-repo"]];
+    default:
+      return ["Lookup failed", [
+        "Try again later.",
+        "If the problem continues, check the Repo Pulse server logs.",
+      ], ["retry"]];
+  }
+}
+
+function showRecovery([title, steps, controls], detail = "", wait = 0) {
+  status.textContent = "";
+  setText("recovery-title", title);
+  const list = document.getElementById("recovery-steps");
+  list.replaceChildren(...steps.map(step => {
+    const li = document.createElement("li");
+    // Format only known configuration terms. Never render HTML from an error.
+    const parts = step.split(/(GITHUB_TOKEN|\.env\b|make run|Ctrl\+C)/g);
+    parts.forEach((part, index) => {
+      const node = index % 2 ? document.createElement("code") : document.createTextNode("");
+      node.textContent = part;
+      li.append(node);
+    });
+    return li;
+  }));
+  for (const action of recovery.querySelectorAll(".actions > *")) {
+    action.hidden = !controls.includes(action.id);
+  }
+  // Keep the server's plain-text explanation available without repeating the steps.
+  const details = document.getElementById("api-details");
+  details.open = false;
+  details.hidden = !detail;
+  setText("recovery-detail", detail);
+  if (Number.isSafeInteger(wait) && wait > 0 && wait <= 9999999999) startCooldown(wait);
+  recovery.hidden = false;
+}
+
+function clearLookup() {
+  dashboard.hidden = true;
+  // Credential verification is independent of the repository input.
+  if (pending && retryVerification) return;
+  requestId++;
+  pending = false;
+  status.textContent = "";
+  // Editing a name cannot lift a shared GitHub limit.
+  if (timer === null) recovery.hidden = true;
+  else if (!retryVerification) retry.hidden = true;
+  updateControls();
+}
+
+async function request(verifying) {
+  if (pending || timer !== null) return;
+  const id = ++requestId;
+  retryVerification = verifying;
+  recovery.hidden = true;
+  let url = "/api/auth/verify";
+  let options;
+  if (verifying) {
+    status.textContent = "Verifying token…";
+    options = { method: "POST", headers: { "X-Repo-Pulse": "verify" } };
+  } else {
+    dashboard.hidden = true;
+    const repo = parseRepo(input.value);
+    if (repo.error) {
+      showRecovery(["Check the repository address", [repo.error, "Check the corrected address."], ["edit-repo"]]);
+      return;
+    }
+    status.textContent = "Checking pulse of " + repo.owner + "/" + repo.repo + " …";
+    url = "/api/repo/" + encodeURIComponent(repo.owner) + "/" + encodeURIComponent(repo.repo);
+  }
+  pending = true;
+  updateControls();
+  try {
+    const response = await fetch(url, options);
+    const body = await response.json().catch(() => null);
+    if (id !== requestId) return;
+    if (!response.ok || !body) {
+      if (verifying) setAuth("unknown");
+      showRecovery(guidance(response.status, body, verifying), body?.detail, body?.retry_after_seconds);
+    } else if (!verifying) {
+      render(body);
+      status.textContent = "";
+    } else if (body.status === "verified") {
+      setAuth("verified");
+      status.textContent = "GitHub accepted the token. Repository permissions may vary.";
+    } else if (body.status === "anonymous") {
+      setAuth("anonymous");
+      status.textContent = "No token configured. You can check public repositories anonymously.";
+    } else {
+      setAuth("unknown");
+      showRecovery(guidance(response.status, body, verifying));
+    }
+  } catch {
+    if (id !== requestId) return;
+    if (verifying) setAuth("unknown");
+    showRecovery(["Could not reach Repo Pulse", [
+      "Start the local server with make run.", "Retry once the server is running.",
+    ], ["retry"]]);
+  } finally {
+    if (id === requestId) {
+      pending = false;
+      updateControls();
+    }
+  }
+}
+
+editRepo.addEventListener("click", () => {
+  input.focus();
+  input.select();
 });
+verify.addEventListener("click", () => request(true));
+retry.addEventListener("click", () => request(retryVerification));
+input.addEventListener("input", clearLookup);
+form.addEventListener("submit", event => {
+  event.preventDefault();
+  request(false);
+});
+loadAuth();

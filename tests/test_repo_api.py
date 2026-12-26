@@ -1,6 +1,6 @@
 """Offline tests for /api/repo/{owner}/{repo}: GitHub is fully mocked."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from functools import partial
 
 import httpx
@@ -13,9 +13,9 @@ from app.main import app
 client = TestClient(app)
 TEST_TOKEN = "mock-token-never-display"
 
-RECENT_PUSH = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
-QUIET_PUSH = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
-OLD_PUSH = (datetime.now(timezone.utc) - timedelta(days=400)).isoformat()
+RECENT_PUSH = (datetime.now(UTC) - timedelta(days=2)).isoformat()
+QUIET_PUSH = (datetime.now(UTC) - timedelta(days=30)).isoformat()
+OLD_PUSH = (datetime.now(UTC) - timedelta(days=400)).isoformat()
 
 REPO_INFO = {
     "full_name": "octo/hello",
@@ -171,7 +171,10 @@ def test_rate_limit_maps_to_503_with_guidance(monkeypatch):
     use_fake_github(monkeypatch)
     response = client.get("/api/repo/octo/limited")
     assert response.status_code == 503
-    assert "code" not in response.json()
+    assert response.json()["code"] == "primary_rate_limit"
+    assert response.json()["authenticated"] is False
+    assert "retry_after_seconds" not in response.json()
+    assert "retry-after" not in response.headers
     detail = response.json()["detail"]
     assert "rate limit" in detail and "try again later" in detail.lower()
     assert "set GITHUB_TOKEN" in detail and ".env" in detail and "make run" in detail
@@ -189,6 +192,9 @@ def test_primary_limit_guidance_depends_on_auth(monkeypatch, authenticated):
     use_fake_github(monkeypatch, limited, authenticated=authenticated)
     response = client.get("/api/repo/octo/limited")
     assert response.status_code == 503
+    assert response.json()["code"] == "primary_rate_limit"
+    assert response.json()["authenticated"] is authenticated
+    assert response.json()["retry_after_seconds"] == int(response.headers["retry-after"]) > 0
     detail = response.json()["detail"]
     assert "try again" in detail.lower() and "2100-01-01 00:00:00 UTC" in detail
     assert ("GITHUB_TOKEN" in detail) == (not authenticated)
@@ -213,8 +219,12 @@ def test_secondary_limit_explains_wait(monkeypatch, status, headers, message, wa
     use_fake_github(monkeypatch, throttled)
     response = client.get("/api/repo/octo/limited")
     assert response.status_code == 503
+    assert response.json()["code"] == "secondary_rate_limit"
+    seconds = 60 if wait == "1 minute" else 75
+    assert response.json()["retry_after_seconds"] == int(response.headers["retry-after"]) == seconds
     detail = response.json()["detail"]
     assert "secondary rate limit" in detail and f"wait at least {wait}" in detail.lower()
+    assert "double" in detail.lower()
     assert "GITHUB_TOKEN" not in detail and "private detail" not in detail
 
 
@@ -233,9 +243,31 @@ def test_secondary_limit_with_exhausted_quota_respects_both_waits(monkeypatch):
     use_fake_github(monkeypatch, throttled)
     response = client.get("/api/repo/octo/limited")
     assert response.status_code == 503
+    assert response.json()["code"] == "secondary_rate_limit"
+    assert response.json()["retry_after_seconds"] == int(response.headers["retry-after"]) > 75
     detail = response.json()["detail"]
     assert "75 seconds" in detail and "2100-01-01 00:00:00 UTC" in detail
     assert "whichever is later" in detail and "GITHUB_TOKEN" not in detail
+
+
+def test_retry_after_can_outlast_primary_reset(monkeypatch):
+    def limited(request):
+        reset = int(datetime.now(UTC).timestamp()) + 30
+        return httpx.Response(
+            429,
+            headers={
+                "X-RateLimit-Remaining": "0",
+                "X-RateLimit-Reset": str(reset),
+                "Retry-After": "90",
+            },
+        )
+
+    use_fake_github(monkeypatch, limited)
+    response = client.get("/api/repo/octo/limited")
+    assert response.status_code == 503
+    assert response.json()["code"] == "primary_rate_limit"
+    assert response.json()["retry_after_seconds"] == 90
+    assert response.headers["retry-after"] == "90"
 
 
 @pytest.mark.parametrize(
@@ -260,6 +292,8 @@ def test_permission_denial_is_not_a_rate_limit(monkeypatch, suffix, permission):
     assert response.is_error and response.status_code != 503
     assert "rate limit" not in response.text.lower()
     assert response.status_code == 403 and response.json()["code"] == "access_denied"
+    assert response.json()["authenticated"] is (permission is not None)
+    assert response.json().get("permission") == permission
     detail = response.json()["detail"]
     assert "public" in detail and "signed out" in detail
     assert "Resource not accessible" not in response.text and TEST_TOKEN not in response.text
@@ -288,6 +322,11 @@ def test_github_outage_can_be_retried_manually(monkeypatch, status, suffix):
     use_fake_github(monkeypatch, outage, authenticated=True)
     response = client.get("/api/repo/octo/hello")
     assert response.status_code == 502 and response.json()["code"] == "github_unavailable"
+    if status == 503:
+        assert response.json()["retry_after_seconds"] == int(response.headers["retry-after"]) == 45
+    else:
+        assert "retry_after_seconds" not in response.json()
+        assert "retry-after" not in response.headers
     detail = response.json()["detail"]
     assert "GitHub Status" in detail
     assert ("45 seconds" if status == 503 else "try again") in detail.lower()
@@ -364,12 +403,21 @@ def test_bad_token_maps_to_502_with_guidance(monkeypatch):
     use_fake_github(monkeypatch, authenticated=True)
     response = client.get("/api/repo/octo/badtoken")
     assert response.status_code == 502
-    assert "code" not in response.json()  # Distinct from an upstream 502.
+    assert response.json()["code"] == "invalid_token"
     detail = response.json()["detail"]
     assert "GITHUB_TOKEN" in detail and "replace or remove" in detail.lower()
     assert ".env" in detail and "shell" in detail
     assert "restart" in detail and "make run" in detail
     assert "rate limit" not in detail and TEST_TOKEN not in response.text
+
+
+def test_401_without_credentials_does_not_blame_token(monkeypatch):
+    use_fake_github(monkeypatch)
+    response = client.get("/api/repo/octo/badtoken")
+    assert response.status_code == 502
+    assert response.json()["code"] == "authentication_required"
+    assert "anonymous" in response.json()["detail"].lower()
+    assert "rejected" not in response.text.lower()
 
 
 def test_pulse_quiet_when_push_within_90_days():

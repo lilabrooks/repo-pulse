@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -41,7 +41,9 @@ def _rate_limit_guidance(error: github.RateLimited) -> str:
         detail += " Wait at least 1 minute before retrying."
     else:
         detail += " Try again later."
-    if not error.secondary and not error.authenticated:
+    if error.secondary:
+        detail += " If throttling continues, double the wait between retries."
+    elif not error.authenticated:
         detail += (
             " For a higher limit, set GITHUB_TOKEN in .env or your shell environment"
             " and restart Repo Pulse with `make run`."
@@ -49,32 +51,62 @@ def _rate_limit_guidance(error: github.RateLimited) -> str:
     return detail
 
 
-def _error(status: int, code: str, detail: str) -> JSONResponse:
-    return JSONResponse(status_code=status, content={"code": code, "detail": detail})
+def _error(
+    status: int, code: str, detail: str, *, wait: int | None = None, **fields
+) -> JSONResponse:
+    headers = {"Cache-Control": "no-store"}
+    if wait is not None:
+        fields["retry_after_seconds"] = wait
+        headers["Retry-After"] = str(wait)
+    return JSONResponse(
+        status_code=status,
+        content={"code": code, "detail": detail, **fields},
+        headers=headers,
+    )
 
 
-@app.get("/api/repo/{owner}/{repo}", response_model=dict)
-def repo_summary(owner: str, repo: str) -> dict | JSONResponse:
-    """Normalized repository summary per docs/specs/api.md (cached, ADR 0002)."""
-    key = f"{owner}/{repo}"
-    cached = cache.get(key)
-    if cached is not None:
-        return cached
-    try:
-        summary = github.fetch_summary(owner, repo)
-    except github.RepoNotFound:
-        raise HTTPException(status_code=404, detail="repository not found")
-    except github.RateLimited as error:
-        raise HTTPException(status_code=503, detail=_rate_limit_guidance(error))
-    except github.BadCredentials:
-        raise HTTPException(
-            status_code=502,
-            detail=(
-                "GitHub rejected GITHUB_TOKEN. Replace or remove it in .env or "
-                "your shell environment, then restart Repo Pulse with `make run`."
-            ),
+@app.exception_handler(github.GitHubError)
+def github_error(request: Request, error: github.GitHubError) -> JSONResponse:
+    """Give verification and repository lookups the same public error contract."""
+    verifying = request.url.path == "/api/auth/verify"
+    if isinstance(error, github.RepoNotFound):
+        return JSONResponse(status_code=404, content={"detail": "repository not found"})
+    if isinstance(error, github.RateLimited):
+        return _error(
+            503,
+            "secondary_rate_limit" if error.secondary else "primary_rate_limit",
+            _rate_limit_guidance(error),
+            wait=error.wait_seconds,
+            authenticated=error.authenticated,
         )
-    except github.AccessDenied as error:
+    if isinstance(error, github.BadCredentials):
+        malformed = isinstance(error, github.MalformedToken)
+        reason = "GitHub rejected GITHUB_TOKEN."
+        if malformed:
+            reason = "GITHUB_TOKEN contains whitespace or invalid characters."
+        return _error(
+            502,
+            "invalid_token",
+            f"{reason} Replace or remove it in .env or your shell environment, "
+            "then restart Repo Pulse with `make run`.",
+            malformed=malformed,
+        )
+    if isinstance(error, github.AuthenticationRequired):
+        return _error(
+            502,
+            "authentication_required",
+            "GitHub requires authentication for this anonymous request. Check the public "
+            "repository URL or configure GITHUB_TOKEN and restart with `make run`.",
+        )
+    if isinstance(error, github.AccessDenied):
+        if verifying:
+            return _error(
+                403,
+                "access_denied",
+                "GitHub denied verification. Check that GITHUB_TOKEN is a personal access "
+                "token and that your account can access the GitHub API.",
+                authenticated=error.authenticated,
+            )
         detail = (
             "GitHub denied access. Open the repository while signed out "
             "to confirm it is public."
@@ -85,10 +117,16 @@ def repo_summary(owner: str, repo: str) -> dict | JSONResponse:
                 " To try without a token, remove it from .env or your shell "
                 "and restart with `make run`."
             )
-        else:
-            detail += " If access is still blocked, contact the repository owner."
-        return _error(403, "access_denied", detail)
-    except github.GitHubUnavailable as error:
+            return _error(
+                403,
+                "access_denied",
+                detail,
+                authenticated=True,
+                permission=error.permission,
+            )
+        detail += " If access is still blocked, contact the repository owner."
+        return _error(403, "access_denied", detail, authenticated=False)
+    if isinstance(error, github.GitHubUnavailable):
         action = "try again later"
         if error.retry_after:
             action = f"wait at least {_delay(error.retry_after)} before retrying"
@@ -96,27 +134,67 @@ def repo_summary(owner: str, repo: str) -> dict | JSONResponse:
             502,
             "github_unavailable",
             f"GitHub returned a server error. Check GitHub Status and {action}.",
+            wait=error.retry_after,
         )
-    except github.GitHubTimeout:
+    if isinstance(error, github.GitHubTimeout):
         return _error(
             504,
             "github_timeout",
             "GitHub took too long to respond. Check GitHub Status and try again later.",
         )
-    except github.ConnectionFailed:
+    if isinstance(error, github.ConnectionFailed):
         return _error(
             502,
             "github_connection",
             "Could not reach GitHub. Check your internet connection and access to "
             "api.github.com, then try again.",
         )
-    except github.UnexpectedResponse:
+    action = "Check GitHub Status" if verifying else "Check the public repository URL"
+    return _error(
+        502,
+        "github_response",
+        f"GitHub returned an unexpected response. {action} and try again.",
+    )
+
+
+def _auth_state(status: str) -> JSONResponse:
+    return JSONResponse({"status": status}, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/auth/status")
+def auth_status() -> JSONResponse:
+    return _auth_state("configured" if github.token_configured() else "anonymous")
+
+
+@app.post("/api/auth/verify")
+def verify_auth(request: Request) -> JSONResponse:
+    # Reject simple cross-origin form posts and any client-supplied credentials.
+    if (
+        request.headers.get("X-Repo-Pulse") != "verify"
+        or "authorization" in request.headers
+        or request.query_params
+        or request.headers.get("content-length", "0") != "0"
+        or "transfer-encoding" in request.headers
+    ):
         return _error(
-            502,
-            "github_response",
-            "GitHub returned an unexpected response. Check the public repository "
-            "URL and try again.",
+            400,
+            "invalid_verification_request",
+            "Use Verify in Repo Pulse. Configure GITHUB_TOKEN only on the server.",
         )
+    if not github.token_configured():
+        return _auth_state("anonymous")
+    github.verify_token()
+    return _auth_state("verified")
+
+
+@app.get("/api/repo/{owner}/{repo}", response_model=dict)
+def repo_summary(owner: str, repo: str) -> dict:
+    """Normalized repository summary per docs/specs/api.md (cached, ADR 0002)."""
+    key = f"{owner}/{repo}"
+    cached = cache.get(key)
+    if cached is not None:
+        return cached
+    summary = github.fetch_summary(owner, repo)
     summary["pulse"] = pulse.verdict(summary)
     cache.put(key, summary)
     return summary

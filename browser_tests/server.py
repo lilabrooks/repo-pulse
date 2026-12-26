@@ -1,0 +1,97 @@
+"""Run the real FastAPI app with a local GitHub double for browser checks."""
+
+import argparse
+import time
+from collections import Counter
+from contextlib import contextmanager
+from functools import partial
+
+import httpx
+import pytest
+import uvicorn
+
+from app import cache, github
+from app.main import app
+
+
+class FakeGitHub:
+    """Repository names select scenarios. No production route selects a mock."""
+
+    def __init__(self):
+        self.calls = Counter()
+        self.verification = 200
+
+    def __call__(self, request):
+        path = request.url.path
+        self.calls[path] += 1
+        if path == "/user":
+            return httpx.Response(self.verification, json={"id": 1, "login": "hidden-login"})
+
+        _, _, owner, name, *tail = path.split("/")
+        if name == "token":
+            return httpx.Response(401)
+        if name == "denied" and tail == ["pulls"]:
+            return httpx.Response(403, json={"message": "hidden-denial"})
+        if name == "missing":
+            return httpx.Response(404)
+        if name == "offline":
+            raise httpx.ConnectError("hidden-failure")
+        if name == "timeout":
+            raise httpx.ReadTimeout("hidden-failure")
+        if name == "malformed":
+            return httpx.Response(200, text="<html>hidden-response</html>")
+        if name == "badstatus":
+            return httpx.Response(422)
+        if name == "outage":
+            return httpx.Response(503, headers={"Retry-After": "45"})
+        if name == "unavailable":
+            return httpx.Response(502)
+        if name in ("primary", "no-reset", "combined"):
+            headers = {"X-RateLimit-Remaining": "0"}
+            if name != "no-reset":
+                headers["X-RateLimit-Reset"] = str(int(time.time()) + 120)
+            if name == "combined":
+                headers["Retry-After"] = "75"
+                return httpx.Response(403, headers=headers, json={"message": "Secondary rate limit"})
+            return httpx.Response(403, headers=headers)
+        if name == "fallback":
+            return httpx.Response(429)
+        if name == "secondary" or (name == "retry" and not tail and self.calls[path] == 1):
+            return httpx.Response(429, headers={"Retry-After": "75"})
+
+        if tail == ["releases", "latest"]:
+            return httpx.Response(404)
+        if tail:
+            return httpx.Response(200, json=[])
+        private = name == "private"
+        return httpx.Response(200, json={
+            "full_name": f"{owner}/{name}",
+            "private": private,
+            "visibility": "private" if private else "public",
+            "html_url": f"https://github.com/{owner}/{name}",
+            "description": "A sample public repository.",
+        })
+
+
+@contextmanager
+def mock_github(mode="anonymous"):
+    fake = FakeGitHub()
+    fake.verification = {"invalid": 401, "denied": 403}.get(mode, 200)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.delenv("GITHUB_TOKEN", raising=False)
+        if mode != "anonymous":
+            patch.setenv("GITHUB_TOKEN", "invalid…paste" if mode == "malformed" else "mock-only")
+        client = partial(github.make_client, transport=httpx.MockTransport(fake))
+        patch.setattr(github, "make_client", client)
+        cache.clear()
+        yield fake
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", nargs="?", default="anonymous",
+                        choices=("anonymous", "valid", "invalid", "malformed", "denied"))
+    parser.add_argument("--port", type=int, default=18490)
+    args = parser.parse_args()
+    with mock_github(args.mode):
+        uvicorn.run(app, host="127.0.0.1", port=args.port)

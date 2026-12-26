@@ -8,6 +8,7 @@
 mappings:
   - source: "app/**"
     docs:
+      - "docs/adr/0010-guided-recovery.md"
       - "docs/specs/api.md"
       - "docs/adr/0001-python-web-stack.md"
       - "docs/adr/0002-in-memory-ttl-cache.md"
@@ -17,6 +18,7 @@ mappings:
 
   - source: "tests/test_repo_api.py"
     docs:
+      - "docs/adr/0010-guided-recovery.md"
       - "docs/specs/api.md"
       - "docs/adr/0005-github-recovery-guidance.md"
       - "docs/adr/0006-public-repository-visibility.md"
@@ -24,6 +26,7 @@ mappings:
 
   - source: "static/**"
     docs:
+      - "docs/adr/0010-guided-recovery.md"
       - "docs/specs/frontend.md"
       - "docs/adr/0007-repository-error-recovery.md"
 
@@ -32,12 +35,27 @@ mappings:
       - "docs/specs/frontend.md"
       - "docs/adr/0007-repository-error-recovery.md"
 
+  - source: "tests/test_auth.py"
+    docs:
+      - "docs/specs/api.md"
+      - "docs/adr/0010-guided-recovery.md"
+
+  - source: "browser_tests/**"
+    docs:
+      - "docs/specs/frontend.md"
+      - "docs/adr/0010-guided-recovery.md"
+
+  - source: "requirements-browser.txt"
+    docs:
+      - "docs/adr/0010-guided-recovery.md"
+
   - source: "requirements.txt"
     docs:
       - "docs/adr/0001-python-web-stack.md"
 
   - source: "Makefile"
     docs:
+      - "docs/adr/0010-guided-recovery.md"
       - "docs/adr/0001-python-web-stack.md"
       - "docs/adr/0002-in-memory-ttl-cache.md"
       - "docs/adr/0008-ci-and-repository-security.md"
@@ -49,6 +67,7 @@ mappings:
 
   - source: ".github/workflows/**"
     docs:
+      - "docs/adr/0010-guided-recovery.md"
       - "docs/adr/0004-github-actions-ci.md"
       - "docs/adr/0008-ci-and-repository-security.md"
       - "docs/adr/0009-codeql-fork-pull-requests.md"

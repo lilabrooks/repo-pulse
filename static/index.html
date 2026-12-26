@@ -8,7 +8,20 @@
 </head>
 <body>
 <main>
-  <h1>Repo Pulse</h1>
+  <header>
+    <h1>
+      <svg viewBox="0 0 32 32" width="34" height="34" aria-hidden="true">
+        <rect width="32" height="32" rx="9" fill="#5d3fd3"/>
+        <path d="M4 17h6l3-9 5 16 3-9 2 2h5" stroke="white" stroke-width="2.3"
+              fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      Repo Pulse
+    </h1>
+    <div class="auth">
+      <span id="auth-status" role="status">Checking settings…</span>
+      <button id="verify-token" class="outline" type="button">Verify token</button>
+    </div>
+  </header>
   <p class="sub">Vital signs for any public GitHub repository.</p>
 
   <form id="repo-form" autocomplete="off">
@@ -17,16 +30,33 @@
     <button type="submit">Check pulse</button>
   </form>
 
-  <div role="status" aria-atomic="true">
-    <p id="status"></p>
-    <section id="recovery" hidden>
+  <p id="status" role="status"></p>
+  <section id="recovery" aria-labelledby="recovery-title" hidden>
+    <div role="status" aria-atomic="true">
       <h2 id="recovery-title"></h2>
-      <p id="recovery-detail"></p>
-      <button type="button" id="edit-repo" hidden>Edit repository</button>
+      <ol id="recovery-steps"></ol>
+    </div>
+    <div id="cooldown" hidden>
+      <span>Retry in <strong id="countdown" role="timer"></strong></span>
+      <time id="retry-time"></time>
+    </div>
+    <div class="actions">
+      <button type="button" id="retry" hidden>Retry</button>
+      <button type="button" id="edit-repo" class="outline" hidden>Edit repository</button>
       <a id="github-status" href="https://www.githubstatus.com/" target="_blank"
          rel="noopener noreferrer" hidden>View GitHub Status</a>
-    </section>
-  </div>
+      <a id="token-settings" href="https://github.com/settings/tokens" target="_blank"
+         rel="noopener noreferrer" hidden>Manage tokens</a>
+      <a id="token-docs" href="https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens"
+         target="_blank" rel="noopener noreferrer" hidden>Token setup guide</a>
+      <a id="rate-docs" href="https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#exceeding-the-rate-limit"
+         target="_blank" rel="noopener noreferrer" hidden>Rate limit guide</a>
+    </div>
+    <details id="api-details" hidden>
+      <summary>API details</summary>
+      <p id="recovery-detail"></p>
+    </details>
+  </section>
 
   <section id="dashboard" hidden>
     <div id="pulse-banner" class="banner"></div>
