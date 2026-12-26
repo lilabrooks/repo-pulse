@@ -514,3 +514,66 @@ def test_primary_limit_with_no_usable_future_reset(browser, name, guidance):
             expect(page.locator("#countdown")).to_be_hidden()
         expect(page.locator("#retry")).to_be_enabled()
         assert fake.calls == {f"/repos/octo/{name}": 1}
+
+
+@pytest.mark.parametrize("address", [
+    "octo/" + "r" * 256, "octo/..", "../user", "octo/%2e%2e", "octo/a b", "https://github.com/octo//name",
+    "https://localhost/octo/name", "https://github.com.evil.example/octo/name",
+])
+def test_invalid_repository_stays_local_until_corrected(browser, address):
+    with dashboard(browser) as (page, fake):
+        page.locator("#repo-input").fill(address)
+        page.get_by_role("button", name="Check pulse").click()
+        recovery(page, "repository address", "owner/repo")
+        assert not fake.calls
+        page.locator("#edit-repo").click()
+        page.keyboard.insert_text("https://github.com/octo-team/.github.git/tree/main?ref=1#top")
+        page.keyboard.press("Enter")
+        expect(page.locator("#repo-name")).to_have_text("octo-team/.github")
+        assert fake.calls.total() == 4
+
+
+@pytest.mark.parametrize("name", ["null-stars", "null-issues", "invalid-date", "invalid-link"])
+def test_bad_metadata_needs_fresh_data_not_a_server_restart(browser, name):
+    with dashboard(browser) as (page, fake):
+        lookup(page, name)
+        recovery(page, "Unexpected response", "GitHub Status")
+        expect(page.locator("#github-status")).to_be_visible()
+        expect(page.locator("#recovery-steps")).not_to_contain_text("make run")
+        assert fake.calls.total() == 1
+        page.locator("#retry").click()
+        expect(page.locator("#repo-name")).to_have_text("octo/" + name)
+        expect(page.locator("#recovery")).to_be_hidden()
+        assert fake.calls.total() == 5
+
+
+def test_display_error_is_distinct_from_disconnect(browser):
+    with dashboard(browser) as (page, fake):
+        page.route("**/api/repo/**", lambda route: route.fulfill(json={"repo": {}}), times=1)
+        lookup(page, "hello")
+        recovery(page, "Could not display", "Reload")
+        expect(page.locator("#recovery-steps")).not_to_contain_text("make run")
+        assert not fake.calls
+        page.locator("#retry").click()
+        expect(page.locator("#repo-name")).to_have_text("octo/hello")
+        assert fake.calls.total() == 4
+
+
+def test_server_rejects_invalid_repository_before_github(browser):
+    with dashboard(browser) as (page, fake):
+        # Exercise the server boundary even though the form rejects spaces locally.
+        page.route(
+            "**/api/repo/**",
+            lambda route: route.continue_(url=page.url + "api/repo/octo/invalid%20name"),
+            times=1,
+        )
+        with page.expect_response("**/api/repo/**") as result:
+            lookup(page, "hello")
+        assert result.value.status == 400 and result.value.json()["code"] == "invalid_repository"
+        recovery(page, "repository address", "owner/repo")
+        assert not fake.calls
+        page.locator("#edit-repo").click()
+        page.keyboard.insert_text("octo/hello")
+        page.keyboard.press("Enter")
+        expect(page.locator("#repo-name")).to_have_text("octo/hello")
+        assert fake.calls.total() == 4

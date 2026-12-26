@@ -445,3 +445,66 @@ def test_pulse_dormant_when_push_is_old():
     result = pulse.verdict(summary)
     assert result["verdict"] == "dormant"
     assert any("last push" in reason for reason in result["reasons"])
+
+
+@pytest.mark.parametrize("address", [
+    "octo/" + "r" * 256, "o" * 256 + "/name",
+    "octo/r%0a", "%2e%2e/user", "octo/%2e", "o%2Fbad/name", "octo/r%3Fquery",
+    "octo/%252e%252e", "octo/r%5Cpath", "octo/has%20space", "octo/", "octo//bad",
+])
+def test_invalid_repository_never_reads_cache_or_calls_github(monkeypatch, address):
+    from app import cache
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Invalid input must stop before cache access and upstream calls")
+
+    monkeypatch.setattr(cache, "get", unexpected)
+    monkeypatch.setattr(github, "make_client", unexpected)
+    response = client.get("/api/repo/" + address)
+    assert response.status_code == 400
+    assert response.json() == {
+        "code": "invalid_repository",
+        "detail": "Check the owner and repository name. Use owner/repo.",
+    }
+
+
+@pytest.mark.parametrize("suffix, changes", [
+    ("", {"stargazers_count": None}),
+    ("", {"forks_count": -1}),
+    ("", {"subscribers_count": True}),
+    ("", {"open_issues_count": None}),
+    ("", {"archived": "no"}),
+    ("", {"pushed_at": "2026-01-05"}),
+    ("", {"pushed_at": "not-a-date"}),
+    ("", {"full_name": "octo/.."}),
+    ("", {"html_url": "https://github.com.example.org/octo/hello"}),
+    ("", {"html_url": "javascript:void(0)"}),
+    ("", {"license": ["private upstream data"]}),
+    ("", {"license": {"spdx_id": 123}}),
+    ("", {"description": {"text": "private upstream data"}}),
+    ("/releases/latest", {"tag_name": None}),
+    ("/releases/latest", {"name": False}),
+    ("/releases/latest", {"published_at": 123}),
+])
+def test_unusable_summary_is_not_cached(monkeypatch, suffix, changes):
+    calls = []
+    repaired = False
+
+    def malformed(request):
+        calls.append(request.url.path)
+        if not repaired and request.url.path == "/repos/octo/hello" + suffix:
+            fields = RELEASE if suffix else REPO_INFO
+            return httpx.Response(200, json={**fields, **changes})
+        return fake_github(request)
+
+    use_fake_github(monkeypatch, malformed)
+    failed = client.get("/api/repo/octo/hello")
+    assert failed.status_code == 502 and failed.json()["code"] == "github_response"
+    assert "GitHub Status" in failed.json()["detail"]
+    assert "private upstream data" not in failed.text
+    assert len(calls) == (3 if suffix else 1)
+    repaired = True
+    calls.clear()
+    recovered = client.get("/api/repo/octo/hello")
+    assert recovered.status_code == 200 and recovered.json()["repo"]["stars"] == 420
+    assert len(calls) == 4

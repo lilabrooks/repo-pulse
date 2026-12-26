@@ -108,6 +108,51 @@ class UnexpectedResponse(GitHubError):
     """Unexpected HTTP status or unusable response from GitHub."""
 
 
+def valid_repository(owner: str, repo: str) -> bool:
+    """Both path segments must survive URL parsing unchanged."""
+    return (
+        re.fullmatch(r"[A-Za-z0-9_-]{1,255}", owner) is not None
+        and re.fullmatch(r"[A-Za-z0-9._-]{1,255}", repo) is not None
+        and repo not in {".", ".."}
+    )
+
+
+def _validate_timestamp(value: object) -> None:
+    if value is None:
+        return
+    try:
+        stamp = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        raise UnexpectedResponse() from None
+    if stamp.tzinfo is None:
+        raise UnexpectedResponse()
+
+
+def _validate_metadata(info: dict) -> None:
+    """Check fields used by the verdict, cache and dashboard before more requests."""
+    full_name, url = info.get("full_name"), info.get("html_url")
+    if not isinstance(full_name, str) or not isinstance(url, str) or not url.startswith("https://github.com/"):
+        raise UnexpectedResponse()
+    for name in (full_name, url.removeprefix("https://github.com/")):
+        owner, _, repo = name.partition("/")
+        if not valid_repository(owner, repo):
+            raise UnexpectedResponse()
+    for field in ("stargazers_count", "forks_count", "subscribers_count", "open_issues_count"):
+        count = info.get(field)
+        if type(count) is not int or not 0 <= count < 2**53:
+            raise UnexpectedResponse()
+    if not isinstance(info.get("archived", False), bool):
+        raise UnexpectedResponse()
+    if info.get("description") is not None and not isinstance(info["description"], str):
+        raise UnexpectedResponse()
+    license_info = info.get("license")
+    if license_info is not None and (
+        not isinstance(license_info, dict) or not isinstance(license_info.get("spdx_id"), str | None)
+    ):
+        raise UnexpectedResponse()
+    _validate_timestamp(info.get("pushed_at"))
+
+
 def token_configured() -> bool:
     return bool(os.environ.get("GITHUB_TOKEN"))
 
@@ -193,6 +238,8 @@ def _open_pr_count(client: httpx.Client, owner: str, repo: str) -> int:
     link = response.headers.get("link", "")
     match = re.search(r'[?&]page=(\d+)>; rel="last"', link)
     if match:
+        if len(match.group(1)) > 15:
+            raise UnexpectedResponse()
         return int(match.group(1))
     return page_count
 
@@ -206,6 +253,11 @@ def _latest_release(client: httpx.Client, owner: str, repo: str) -> dict | None:
         return None  # repo exists but has no releases
     if not isinstance(data, dict):
         raise UnexpectedResponse()
+    if not isinstance(data.get("tag_name"), str) or not data["tag_name"].strip():
+        raise UnexpectedResponse()
+    if data.get("name") is not None and not isinstance(data["name"], str):
+        raise UnexpectedResponse()
+    _validate_timestamp(data.get("published_at"))
     return {
         "tag": data.get("tag_name"),
         "name": data.get("name"),
@@ -268,19 +320,20 @@ def fetch_summary(owner: str, repo: str, client: httpx.Client | None = None) -> 
             or info.get("private") is not False
         ):
             raise RepoNotFound(path)
+        _validate_metadata(info)
         open_prs = _open_pr_count(api, owner, repo)
         release = _latest_release(api, owner, repo)
         commits = _commits_last_window(api, owner, repo)
-    open_issues = max(0, info.get("open_issues_count", 0) - open_prs)
+    open_issues = max(0, info["open_issues_count"] - open_prs)
     license_info = info.get("license") or {}
     return {
         "repo": {
-            "full_name": info.get("full_name"),
+            "full_name": info["full_name"],
             "description": info.get("description"),
-            "html_url": info.get("html_url"),
-            "stars": info.get("stargazers_count", 0),
-            "forks": info.get("forks_count", 0),
-            "watchers": info.get("subscribers_count", 0),
+            "html_url": info["html_url"],
+            "stars": info["stargazers_count"],
+            "forks": info["forks_count"],
+            "watchers": info["subscribers_count"],
             "archived": bool(info.get("archived", False)),
             "license": license_info.get("spdx_id"),
         },

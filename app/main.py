@@ -158,7 +158,7 @@ def github_error(request: Request, error: github.GitHubError) -> JSONResponse:
             "Could not reach GitHub. Check your internet connection and access to "
             "api.github.com, then try again.",
         )
-    action = "Check GitHub Status" if verifying else "Check the public repository URL"
+    action = "Check GitHub Status" if verifying else "Check GitHub Status and the public repository URL"
     return _error(
         502,
         "github_response",
@@ -199,8 +199,10 @@ def verify_auth(request: Request) -> JSONResponse:
 
 
 @app.get("/api/repo/{owner}/{repo}", response_model=dict)
-def repo_summary(owner: str, repo: str) -> dict:
+def repo_summary(owner: str, repo: str) -> dict | JSONResponse:
     """Normalized repository summary per docs/specs/api.md (cached, ADR 0002)."""
+    if not github.valid_repository(owner, repo):
+        return invalid_repository()
     key = f"{owner}/{repo}"
     cached = cache.get(key)
     if cached is not None:
@@ -211,6 +213,12 @@ def repo_summary(owner: str, repo: str) -> dict:
     cooldown.succeeded(started)
     cache.put(key, summary)
     return summary
+
+
+@app.get("/api/repo/{invalid_path:path}", include_in_schema=False)
+def invalid_repository() -> JSONResponse:
+    """Handle missing segments or extra separators, including encoded slashes."""
+    return _error(400, "invalid_repository", "Check the owner and repository name. Use owner/repo.")
 
 
 @app.get("/", include_in_schema=False)
