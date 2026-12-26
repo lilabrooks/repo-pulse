@@ -21,7 +21,7 @@ The repo is Python-only and has no Node toolchain, no deployment target, and no 
 
 Use GitHub Actions for CI in `.github/workflows/ci.yml`.
 
-The workflow runs on pushes to `main`, pull requests, and manual dispatch. It uses Ubuntu, Python 3.12, `actions/checkout@v7`, and `actions/setup-python@v6` with pip caching. It runs:
+The workflow runs on pushes to `main`, pull requests, and manual dispatch. It uses Ubuntu, Python 3.12, `actions/checkout@v7`, and `actions/setup-python@v7` with pip caching. It runs:
 
 - `make test`
 - `.venv/bin/python -m compileall -q app tests`
