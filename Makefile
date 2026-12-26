@@ -1,7 +1,7 @@
 VENV := .venv
 PY := $(VENV)/bin/python
 
-.PHONY: test run venv
+.PHONY: test browser-install browser-test run venv
 
 venv: $(VENV)/.requirements-installed
 
@@ -15,6 +15,15 @@ $(VENV)/.requirements-installed: requirements.txt $(PY)
 
 test: venv
 	$(PY) -m pytest -q
+
+# Optional development tools. Keep downloads out of the test commands.
+browser-install: venv
+	$(PY) -m pip install -q -r requirements-browser.txt
+	$(PY) -m pip check
+	$(PY) -m playwright install --only-shell chromium
+
+browser-test: venv
+	$(PY) -m pytest -q browser_tests/recovery.py
 
 run: venv
 	set -a; [ -f .env ] && . ./.env; set +a; \

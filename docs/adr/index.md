@@ -9,3 +9,4 @@
 - [0007 Guide users through failed repository lookups](0007-repository-error-recovery.md): Explain missing repositories, denied access and upstream failures. Status: accepted.
 - [0008 Harden CI and enable private security reporting](0008-ci-and-repository-security.md): Lock action revisions, validate CI inputs and enable GitHub security features. Status: accepted.
 - [0009 Run CodeQL on pull requests from forks](0009-codeql-fork-pull-requests.md): Scan fork contributions using a read-only pull request job. Status: accepted.
+- [0010 Guide recovery with structured errors and credential checks](0010-guided-recovery.md): Use structured errors, local retry timing and server-side token verification. Status: proposed.

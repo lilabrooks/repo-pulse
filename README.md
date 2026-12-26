@@ -15,7 +15,7 @@ address, check access, fix a rejected token, or decide when to retry.
 
 ![Sample dashboard for northstar-labs/trailmap showing an active verdict, 47 recent commits, 31 open issues and 8 open pull requests](docs/images/dashboard.jpg)
 
-*Both screenshots show the running app with fictional GitHub data.*
+*Screenshots show the running app with fictional GitHub data.*
 
 ## Quickstart
 
@@ -61,14 +61,24 @@ and does not affect the verdict.
 
 For a higher primary request limit, export `GITHUB_TOKEN` in your shell or
 copy `.env.example` to `.env` if you don't already have one. Set `GITHUB_TOKEN`
-there, then restart with `make run`. Keep the token out of Git.
+there, then stop the server with Ctrl+C and restart with `make run`. Keep the
+token out of Git and the browser. [GitHub's token guide](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
+explains how to create or replace a personal access token.
+
+**Token configured** means the server found a value. Select **Verify token**
+to check it with GitHub. **Token verified** confirms that GitHub accepted
+the token for the account check. A repository can still require additional
+permissions. With no token, the dashboard shows **Anonymous** and verification
+uses no GitHub requests.
+
+[See the steps for fixing a rejected token](docs/images/invalid-token.jpg).
 
 Repo Pulse checks visibility on each fresh lookup, even with a token. A cached
 public summary can remain visible for up to five minutes after a visibility change.
 
 ## Error recovery
 
-![Sample secondary rate limit error advising the user to wait at least 75 seconds before retrying](docs/images/rate-limit.jpg)
+![Secondary rate limit guidance with a countdown, local retry time and disabled Retry button](docs/images/rate-limit.jpg)
 
 - **Repository not found (404).** Select **Edit repository** and paste the
   public GitHub URL. Missing, private, and internal repositories get the same
@@ -76,9 +86,12 @@ public summary can remain visible for up to five minutes after a visibility chan
 - **Access denied (403).** Check that you can open the repository while
   signed out. If you use a token, check the read permission named in the
   message or remove the token and restart with `make run` for anonymous access.
-- **Rejected token (502).** Replace or remove `GITHUB_TOKEN` in `.env` or your
-  shell, then restart with `make run`.
-- **Quota exhausted (503).** Wait until the displayed UTC reset time if
+- **Invalid token (502).** Check for extra spaces, a bad paste, expiration or
+  revocation. Replace or remove `GITHUB_TOKEN` in `.env` or your shell, restart
+  with `make run`, then select **Verify token**.
+- **Authentication required (502).** No token was sent. Check the public
+  repository URL or configure a personal access token.
+- **Quota exhausted (503).** Wait until the displayed local reset time if
   available. For anonymous requests, you can also set a token for a higher limit.
 - **Secondary rate limit (503).** Wait for the interval shown. If GitHub omits
   timing information, wait at least one minute. If two deadlines apply, use
@@ -89,7 +102,9 @@ public summary can remain visible for up to five minutes after a visibility chan
   your network can reach `api.github.com`. For an unexpected response, verify
   the public repository URL and try again.
 
-Retries are manual. Repo Pulse only caches successful lookups.
+When GitHub provides a delay, the dashboard shows the local deadline and a
+countdown. Once it ends, select **Retry**. Nothing is sent automatically.
+Repo Pulse only caches successful lookups.
 
 ## API and tests
 
@@ -97,6 +112,7 @@ With the server running, try these commands in another terminal.
 
 ```sh
 curl http://localhost:8000/api/health
+curl http://localhost:8000/api/auth/status
 curl http://localhost:8000/api/repo/psf/requests
 ```
 
@@ -108,6 +124,17 @@ the tests run offline using `httpx.MockTransport`. On pull requests and pushes
 to `main`, GitHub Actions checks dependency compatibility, verifies that Git
 ignores `.env`, runs the tests, compiles the Python sources and checks the
 documentation mappings. Manual runs compare the selected commit with its first parent.
+
+The required test job also runs browser tests against the local dashboard
+with simulated GitHub responses. To run them locally, install Python Playwright
+and headless Chromium once, then run the suite.
+
+```sh
+make browser-install
+make browser-test
+```
+
+The application and `make test` do not need a browser installation.
 
 Pull requests into `main` require both `Python tests` and `CodeQL`. The
 [CodeQL workflow](.github/workflows/codeql.yml) scans Python, JavaScript and

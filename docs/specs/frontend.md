@@ -15,13 +15,30 @@ The dashboard is hand-written static HTML/CSS/JS under `static/`, served by the 
 # Behavior
 
 - A single form accepts a repository as bare `owner/repo`, `github.com/owner/repo`, or a full `https://github.com/owner/repo[/...]` URL. Client-side parsing strips the scheme, a leading `www.`, any `github.com` host, a trailing `.git`, and any path/query/fragment beyond `owner/repo`, then fetches `GET /api/repo/{owner}/{repo}` with both segments URL-encoded. A non-GitHub host (e.g. `example.com/a/b`) is rejected with a clear message rather than mis-parsed, since repository data comes from the GitHub REST API only. Fewer than two segments is rejected as `owner/repo`.
-- States: idle (form only), loading (status line), error (recovery panel), rendered (dashboard visible). A new lookup clears the prior error and hides old results.
-- Display the API `detail` as text in an accessible status region. Every repository 404 gets the same correction steps and an **Edit repository** action that focuses and selects the input. Do not distinguish missing from non-public repositories.
+- A new lookup clears the prior error and hides old results. Discard stale lookup responses after edits. Use a status region for loading, step-by-step recovery and the result of token verification.
+- Choose the recovery title and numbered instructions from the API error code. Display `detail` as plain text under **API details**. Every repository 404 gets the same correction steps and an **Edit repository** action that focuses and selects the input. Do not distinguish missing from non-public repositories.
 - Use the API error code and HTTP status for recovery actions. Link to [GitHub Status](https://www.githubstatus.com/) for service failures and timeouts. Keep token and rate-limit guidance distinct. A failure to reach the local backend gets a `make run` hint. Never retry automatically.
 - Rendered view: a pulse banner colored by verdict (`active` green, `quiet` amber, `dormant` red, `archived` gray) with the verdict reasons, stat cards (stars, forks, watchers, open issues, open PRs, commits in 30 days, latest release or "none", license or "none detected"), and a link to the repository on GitHub.
 - Dark and light color schemes follow `prefers-color-scheme`.
 
+# Recovery controls
+
+On load, read `/api/auth/status` without contacting GitHub. **Token configured**
+only indicates presence. **Verify token** posts to `/api/auth/verify` with the
+`X-Repo-Pulse: verify` header. Show **Token verified** only on explicit success.
+Keep token entry and storage out of the page. Link to fixed GitHub settings
+and documentation pages. Distinguish an anonymous request that needs authentication
+from malformed or rejected credentials.
+
+Only anonymous primary exhaustion suggests adding a token for a higher quota.
+Secondary throttling suggests increasing the delay on repeated failures.
+For a positive `retry_after_seconds`, show a live countdown and local deadline.
+Prevent early submission, verification and retries during the wait, including
+after an edit. Re-enable the controls at expiry without making a request.
+**Retry** repeats the failed action only on demand. When a primary reset is
+unknown, explain that timing is unavailable. See [ADR 0010](../adr/0010-guided-recovery.md).
+
 # Verification
 
 - Automated: backend tests assert `/` serves the form and script hooks, and that `/static/app.js` and `/static/style.css` respond 200 (`make test`).
-- Manual: JavaScript behavior has no automated harness (no Node toolchain, per goal constraints). The check is: `make run`, open `http://localhost:8000`, query a real repository, and confirm the rendered states — recorded in `docs/log.md` when performed.
+- Browser tests use Python Playwright, Chromium and a local FastAPI server with a mocked GitHub transport. Run `make browser-install` once, then `make browser-test`. Check that the panel offers the right action, a wait cannot trigger an automatic request, and a corrected lookup renders the summary.

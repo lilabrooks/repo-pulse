@@ -14,9 +14,9 @@ deciders: ["Lila Brooks"]
 
 # Master objective
 
-Current state: Repo Pulse v1 is built and its goal is met: every milestone in `docs/GOAL.md` is checked and the success criteria pass. Only ADR 0003 (homepage resolution) awaits owner review (`bash scripts/okf pending`).
+Current state: Repo Pulse v1 is built and its goal is met: every milestone in `docs/GOAL.md` is checked and the success criteria pass. ADRs 0003 (homepage resolution) and 0010 (guided recovery) await owner review (`bash scripts/okf pending`).
 
-Target state: A Python backend serving a JSON API (`/api/health`, `/api/repo/{owner}/{repo}`) plus a static HTML/CSS/JS dashboard, consuming the GitHub REST API v3 with mocked-offline tests, an in-memory TTL cache, and optional `GITHUB_TOKEN` from the environment.
+Target state: A Python backend serving a JSON API (`/api/health`, `/api/repo/{owner}/{repo}`, `/api/auth/status`, `/api/auth/verify`) plus a static HTML/CSS/JS dashboard, consuming the GitHub REST API v3 with mocked-offline tests, an in-memory TTL cache, and optional `GITHUB_TOKEN` from the environment.
 
 Constraints: Follow `docs/GOAL.md`, the specs in `docs/specs/` (API contract in `docs/specs/api.md`, frontend contract in `docs/specs/frontend.md`), and all accepted ADRs in `docs/adr/`. Python 3.12+, no Node toolchain, no database, secrets only via environment.
 
@@ -194,6 +194,7 @@ Needs my explicit go-ahead, every time:
 # Verification commands
 
 - Tests: `make test` (pytest via the project venv; fully offline, GitHub API mocked)
+- Browser recovery tests: `make browser-install` once, then `make browser-test` (headless Chromium and mocked GitHub)
 - Lint/typecheck: `.venv/bin/python -m compileall -q app tests`
 - Run locally: `make run` (serves `http://localhost:8000`)
 - OKF stale map: `bash scripts/okf check-stale`

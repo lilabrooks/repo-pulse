@@ -6,7 +6,9 @@ tests inject an httpx.MockTransport and the suite runs fully offline.
 
 import os
 import re
-from datetime import datetime, timedelta, timezone
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from json import JSONDecodeError
 
 import httpx
@@ -16,11 +18,15 @@ USER_AGENT = "repo-pulse (local dashboard)"
 ACTIVITY_WINDOW_DAYS = 30
 
 
-class RepoNotFound(Exception):
+class GitHubError(Exception):
+    """A GitHub failure with a safe recovery path in the API."""
+
+
+class RepoNotFound(GitHubError):
     """The repository does not exist or is not public."""
 
 
-class RateLimited(Exception):
+class RateLimited(GitHubError):
     """Retry hints for a throttled request, without the credential or body."""
 
     def __init__(self, response: httpx.Response, *, secondary: bool):
@@ -29,26 +35,39 @@ class RateLimited(Exception):
         self.authenticated = "Authorization" in response.request.headers
         self.retry_after = _positive_seconds(response.headers.get("Retry-After"))
         self.reset_at = None
+        reset_delay = 0
         # The reset header describes the primary quota, even on secondary limits.
         if response.headers.get("X-RateLimit-Remaining") == "0":
             reset = _positive_seconds(response.headers.get("X-RateLimit-Reset"))
-            if reset and reset > datetime.now(timezone.utc).timestamp():
-                self.reset_at = datetime.fromtimestamp(reset, timezone.utc)
+            now = int(datetime.now(UTC).timestamp())
+            if reset and reset > now:
+                self.reset_at = datetime.fromtimestamp(reset, UTC)
+                reset_delay = reset - now
+        self.wait_seconds = max(reset_delay, self.retry_after or 0) or (60 if secondary else None)
 
 
-class BadCredentials(Exception):
+class BadCredentials(GitHubError):
     """GitHub rejected the configured GITHUB_TOKEN (401)."""
 
 
-class AccessDenied(Exception):
+class MalformedToken(BadCredentials):
+    """The configured token cannot be sent safely."""
+
+
+class AuthenticationRequired(GitHubError):
+    """GitHub declined a request that had no Authorization header."""
+
+
+class AccessDenied(GitHubError):
     """A non-throttling 403, with a read permission hint for token users."""
 
-    def __init__(self, permission: str | None):
+    def __init__(self, authenticated: bool, permission: str | None):
         super().__init__(permission)
-        self.permission = permission
+        self.authenticated = authenticated
+        self.permission = permission if authenticated else None
 
 
-class GitHubUnavailable(Exception):
+class GitHubUnavailable(GitHubError):
     """GitHub reported a server error."""
 
     def __init__(self, retry_after: int | None):
@@ -56,16 +75,20 @@ class GitHubUnavailable(Exception):
         self.retry_after = retry_after
 
 
-class GitHubTimeout(Exception):
+class GitHubTimeout(GitHubError):
     """The request to GitHub timed out."""
 
 
-class ConnectionFailed(Exception):
+class ConnectionFailed(GitHubError):
     """The request could not reach GitHub."""
 
 
-class UnexpectedResponse(Exception):
+class UnexpectedResponse(GitHubError):
     """Unexpected HTTP status or unusable response from GitHub."""
+
+
+def token_configured() -> bool:
+    return bool(os.environ.get("GITHUB_TOKEN"))
 
 
 def make_client(transport: httpx.BaseTransport | None = None) -> httpx.Client:
@@ -75,6 +98,9 @@ def make_client(transport: httpx.BaseTransport | None = None) -> httpx.Client:
     }
     token = os.environ.get("GITHUB_TOKEN")
     if token:
+        # Reject copy/paste mistakes before httpx encodes the Authorization header.
+        if not re.fullmatch(r"[!-~]+", token):
+            raise MalformedToken()
         # Optional: raises the GitHub rate limit (ADR 0002). Env-only, never tracked.
         headers["Authorization"] = f"Bearer {token}"
     return httpx.Client(
@@ -98,11 +124,13 @@ def _secondary_limit_message(response: httpx.Response) -> bool:
     return isinstance(message, str) and "secondary rate limit" in message.lower()
 
 
-def _checked(response: httpx.Response, permission: str) -> httpx.Response:
+def _checked(response: httpx.Response, permission: str | None) -> httpx.Response:
     path = response.request.url.path
     if response.status_code == 404:
         raise RepoNotFound(path)
     if response.status_code == 401:
+        if "Authorization" not in response.request.headers:
+            raise AuthenticationRequired(path)
         raise BadCredentials(path)
     if response.status_code in (403, 429):
         exhausted = response.headers.get("X-RateLimit-Remaining") == "0"
@@ -111,7 +139,7 @@ def _checked(response: httpx.Response, permission: str) -> httpx.Response:
         if exhausted or secondary or throttled:
             raise RateLimited(response, secondary=secondary or not exhausted)
         authenticated = "Authorization" in response.request.headers
-        raise AccessDenied(permission if authenticated else None)
+        raise AccessDenied(authenticated, permission)
     if response.is_server_error:
         raise GitHubUnavailable(_positive_seconds(response.headers.get("Retry-After")))
     if not response.is_success:
@@ -164,7 +192,7 @@ def _latest_release(client: httpx.Client, owner: str, repo: str) -> dict | None:
 
 
 def _commits_last_window(client: httpx.Client, owner: str, repo: str) -> int:
-    since = datetime.now(timezone.utc) - timedelta(days=ACTIVITY_WINDOW_DAYS)
+    since = datetime.now(UTC) - timedelta(days=ACTIVITY_WINDOW_DAYS)
     response = client.get(
         f"/repos/{owner}/{repo}/commits",
         params={"since": since.isoformat(), "per_page": 100},
@@ -174,23 +202,12 @@ def _commits_last_window(client: httpx.Client, owner: str, repo: str) -> int:
     return _item_count(_checked(response, "Contents"))
 
 
-def fetch_summary(owner: str, repo: str, client: httpx.Client | None = None) -> dict:
-    """Return the normalized summary defined in docs/specs/api.md."""
+@contextmanager
+def _client(client: httpx.Client | None = None) -> Iterator[httpx.Client]:
     own_client = client is None
     client = client or make_client()
     try:
-        path = f"/repos/{owner}/{repo}"
-        info = _get(client, path, permission="Metadata").json()
-        # A configured token can read non-public repositories (ADR 0006).
-        if (
-            not isinstance(info, dict)
-            or info.get("visibility") != "public"
-            or info.get("private") is not False
-        ):
-            raise RepoNotFound(path)
-        open_prs = _open_pr_count(client, owner, repo)
-        release = _latest_release(client, owner, repo)
-        commits = _commits_last_window(client, owner, repo)
+        yield client
     except httpx.TimeoutException:
         raise GitHubTimeout() from None
     except httpx.RequestError:
@@ -201,6 +218,37 @@ def fetch_summary(owner: str, repo: str, client: httpx.Client | None = None) -> 
         if own_client:
             client.close()
 
+
+def verify_token() -> None:
+    """Check a personal token without returning or storing user data."""
+    with _client() as client:
+        response = client.get("/user")
+        if response.status_code == 404:
+            raise UnexpectedResponse()
+        _checked(response, None)
+        if response.status_code != 200:
+            raise UnexpectedResponse()
+        data = response.json()
+        user_id = data.get("id") if isinstance(data, dict) else None
+        if type(user_id) is not int or user_id <= 0:
+            raise UnexpectedResponse()
+
+
+def fetch_summary(owner: str, repo: str, client: httpx.Client | None = None) -> dict:
+    """Return the normalized summary defined in docs/specs/api.md."""
+    with _client(client) as api:
+        path = f"/repos/{owner}/{repo}"
+        info = _get(api, path, permission="Metadata").json()
+        # A configured token can read non-public repositories (ADR 0006).
+        if (
+            not isinstance(info, dict)
+            or info.get("visibility") != "public"
+            or info.get("private") is not False
+        ):
+            raise RepoNotFound(path)
+        open_prs = _open_pr_count(api, owner, repo)
+        release = _latest_release(api, owner, repo)
+        commits = _commits_last_window(api, owner, repo)
     open_issues = max(0, info.get("open_issues_count", 0) - open_prs)
     license_info = info.get("license") or {}
     return {

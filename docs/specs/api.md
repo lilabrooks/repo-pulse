@@ -22,6 +22,27 @@ Liveness check. Always returns HTTP 200 with:
 {"status": "ok"}
 ```
 
+## GET /api/auth/status
+
+Return `{"status":"configured"}` when the server has a nonempty `GITHUB_TOKEN`,
+or `{"status":"anonymous"}` otherwise. This is a local configuration check.
+It never contacts GitHub or asserts that a token is valid.
+
+## POST /api/auth/verify
+
+Send the header `X-Repo-Pulse: verify` with no request body, query string or
+Authorization header. The dashboard never accepts a token. Invalid verification
+requests return HTTP 400 with code `invalid_verification_request`.
+
+Without a token, return `{"status":"anonymous"}` locally. With a well-formed
+token, make one request to [GitHub's authenticated user endpoint](https://docs.github.com/en/rest/users/users#get-the-authenticated-user).
+Return only `{"status":"verified"}` on success. This confirms the personal
+token worked for this request, without testing repository permissions.
+Use the error codes below for rejected credentials, access failures, throttling
+and upstream failures. A verification failure must never imply that a particular
+repository is missing. Both auth endpoints use `Cache-Control: no-store` and
+return no user or credential data.
+
 ## GET /api/repo/{owner}/{repo}
 
 Fetches the repository from the GitHub REST API v3 and returns a normalized summary:
@@ -56,10 +77,19 @@ Contract notes:
 Errors:
 
 - Unknown repository, private or internal repository, or missing or inconsistent visibility fields -> HTTP 404, `{"detail": "repository not found"}`.
-- Invalid `GITHUB_TOKEN` (GitHub 401) -> HTTP 502. Tell the operator to replace or remove the token in `.env` or the shell environment and restart with `make run`.
+- Malformed local token or GitHub 401 with credentials → HTTP 502, `invalid_token`. Set `malformed` to true for a local error (non-ASCII, whitespace or control characters) and false for a rejection by GitHub. Reject malformed tokens before sending a request. Replace or remove the token in `.env` or the shell and restart with `make run`.
+- GitHub 401 without credentials → HTTP 502, `authentication_required`. Explain that the request was anonymous.
 - Rate limits on any upstream call -> HTTP 503. A 403 or 429 with zero remaining requests signals an exhausted primary quota. Suggest setting `GITHUB_TOKEN` and restarting only for anonymous primary exhaustion.
 - A secondary-limit message on 403 or 429, a 429 without a depleted quota, or a 403 with `Retry-After` and no depleted quota -> HTTP 503 with wait guidance. An unrelated 403 alone does not indicate throttling.
 - Show a positive `Retry-After` in seconds. When the primary quota is exhausted, show a future `X-RateLimit-Reset` timestamp in UTC. If both apply, wait for the later time. Without usable timing, wait at least one minute for secondary limits or retry later for primary exhaustion.
+
+Both kinds of throttling return a `code` of `primary_rate_limit` or
+`secondary_rate_limit` and an `authenticated` boolean indicating whether
+credentials were sent. An explicit secondary message takes precedence even
+when the primary quota is also exhausted. For a known delay, include the same
+positive integer in `retry_after_seconds` and the HTTP `Retry-After` header.
+This also applies to delayed GitHub service failures. Omit both when timing is
+unknown. The client never needs to parse a deadline from prose.
 
 The responses above retain their existing `detail` field. The dashboard adds
 the same editing instructions to every repository 404. A missing latest
@@ -79,9 +109,13 @@ from an invalid token without matching message text.
 | Other transport error reaching GitHub | 502 | `github_connection` | Check the network connection to `api.github.com` and try again. |
 | Unexpected HTTP response or invalid JSON | 502 | `github_response` | Verify the public repository URL and try again. |
 
+Access denials include `authenticated`. A repository denial with credentials
+also identifies the relevant read `permission` (Metadata, Pull requests or
+Contents). Verification has no repository permission to recommend.
+
 Never include token values, exception text or raw upstream error bodies.
-The app does not automatically retry. See [ADR 0005](../adr/0005-github-recovery-guidance.md)
-and [ADR 0007](../adr/0007-repository-error-recovery.md).
+The app does not automatically retry. See [ADR 0005](../adr/0005-github-recovery-guidance.md),
+[ADR 0007](../adr/0007-repository-error-recovery.md) and [ADR 0010](../adr/0010-guided-recovery.md).
 
 ## GET /
 
