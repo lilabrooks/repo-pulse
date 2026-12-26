@@ -84,6 +84,8 @@ public summary can remain visible for up to five minutes after a visibility chan
 
 ![Secondary rate limit guidance with a countdown, local retry time and disabled Retry button](docs/images/rate-limit.jpg)
 
+- **Invalid repository (400).** Check the owner and repository name. Use
+  `owner/repo` or paste the public GitHub URL, then select **Check pulse**.
 - **Repository not found (404).** Select **Edit repository** and paste the
   public GitHub URL. Missing, private, and internal repositories get the same
   message.
@@ -111,7 +113,10 @@ public summary can remain visible for up to five minutes after a visibility chan
   then select **Retry lookup** or **Retry verification**.
 - **Connection or response problem (502).** For connection errors, check that
   your network can reach `api.github.com`. For an unexpected response, check
-  the public repository URL for a lookup or GitHub Status for token verification.
+  GitHub Status and confirm the public repository URL. Repo Pulse discards
+  unusable summaries so that a manual retry can fetch fresh data.
+  If the dashboard received data but couldn't display it, reload the page
+  and check the repository again.
 
 **Retry lookup** and **Retry verification** repeat only the named action.
 The running server shares GitHub rate limits across tabs. Reloading the

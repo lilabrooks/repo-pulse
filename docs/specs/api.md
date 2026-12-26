@@ -45,6 +45,12 @@ return no user or credential data.
 
 ## GET /api/repo/{owner}/{repo}
 
+Validate decoded path segments before cache access or GitHub requests.
+Each segment must contain 1–255 ASCII letters, digits, underscores or
+hyphens. Repository names also allow periods, except for the complete
+names `.` and `..`. Return HTTP 400 with code `invalid_repository` and a
+safe correction for unusable names, control characters and extra separators.
+
 Fetches the repository from the GitHub REST API v3 and returns a normalized summary:
 
 ```json
@@ -123,7 +129,13 @@ from an invalid token without matching message text.
 | GitHub 5xx | 502 | `github_unavailable` | Check GitHub Status and retry later. Respect a valid delay in seconds from `Retry-After`. |
 | Request to GitHub timed out | 504 | `github_timeout` | Check GitHub Status and try again later. |
 | Other transport error reaching GitHub | 502 | `github_connection` | Check the network connection to `api.github.com` and try again. |
-| Unexpected HTTP response or invalid JSON | 502 | `github_response` | Verify the public repository URL and try again. |
+| Unexpected HTTP response, invalid JSON or unusable summary | 502 | `github_response` | Check GitHub Status, confirm the public repository URL for a lookup and try again. |
+
+Apply the public visibility check first. Before caching, require usable
+repository names, a GitHub HTTPS repository link, nonnegative integer counts
+and valid types for optional display fields. Validate timestamps with time
+zones when present. Reject incomplete release records. These errors never
+populate the cache and a corrected response can succeed on a fresh lookup.
 
 Access denials include `authenticated`. A repository denial with credentials
 also identifies the relevant read `permission` (Metadata, Pull requests or

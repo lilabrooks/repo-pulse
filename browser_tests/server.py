@@ -85,13 +85,27 @@ class FakeGitHub:
         if tail:
             return httpx.Response(200, json=[])
         private = name == "private"
-        return httpx.Response(200, json={
+        metadata = {
             "full_name": f"{owner}/{name}",
             "private": private,
             "visibility": "private" if private else "public",
             "html_url": f"https://github.com/{owner}/{name}",
             "description": "A sample public repository.",
-        })
+            "stargazers_count": 12,
+            "forks_count": 2,
+            "subscribers_count": 1,
+            "open_issues_count": 3,
+        }
+        if self.calls[path] == 1:
+            if name == "null-stars":
+                metadata["stargazers_count"] = None
+            elif name == "null-issues":
+                metadata["open_issues_count"] = None
+            elif name == "invalid-date":
+                metadata["pushed_at"] = "hidden-date"
+            elif name == "invalid-link":
+                metadata["html_url"] = "https://example.com/hidden-link"
+        return httpx.Response(200, json=metadata)
 
 
 @contextmanager

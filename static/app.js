@@ -16,26 +16,21 @@ function setText(id, value) {
 // Non-GitHub hosts are rejected rather than silently mis-parsed; owner/repo come
 // from the GitHub REST API only (docs/specs/frontend.md).
 function parseRepo(raw) {
-  let value = raw.trim()
-    .replace(/^https?:\/\//i, "")
-    .replace(/^www\./i, "")
-    .split(/[?#]/)[0];
-
-  const gh = value.match(/^github\.com\/(.+)$/i);
+  const invalid = { error: "Check the owner and repository name. Use owner/repo." };
+  if (/[\x00-\x1F\x7F]/.test(raw)) return invalid;
+  let value = raw.trim().split(/[?#]/)[0];
+  const gh = value.match(/^(?:https?:\/\/)?(?:www\.)?github\.com\/(.+)$/i);
   if (gh) {
     value = gh[1];
-  } else if (/^[^/\s]+\.[^/\s]+\//.test(value)) {
+  } else if (value.includes("://") || /^[^/\s]+\.[^/\s]+\//.test(value)) {
     return { error: "That looks like a non-GitHub URL. Enter owner/repo or a github.com URL." };
   }
 
-  const parts = value.split("/").filter(Boolean);
-  if (parts.length < 2) {
-    return { error: "Enter a repository as owner/repo." };
-  }
-  const owner = parts[0];
-  const repo = parts[1].replace(/\.git$/i, "");
-  if (!owner || !repo) {
-    return { error: "Enter a repository as owner/repo." };
+  const [owner, name] = value.split("/");
+  const repo = (name || "").replace(/\.git$/i, "");
+  if (!/^[A-Za-z0-9_-]{1,255}$/.test(owner) || !/^[A-Za-z0-9._-]{1,255}$/.test(repo) ||
+      repo === "." || repo === "..") {
+    return invalid;
   }
   return { owner, repo };
 }
@@ -151,6 +146,10 @@ function guidance(httpStatus, body, verifying) {
   const wait = body?.retry_after_seconds;
   const restart = "Stop the server with Ctrl+C, restart with make run, then select Verify token.";
   switch (body?.code) {
+    case "invalid_repository":
+      return ["Check the repository address", [
+        "Use owner/repo or a public GitHub repository URL.", "Edit the address and check it again.",
+      ], ["edit-repo"]];
     case "invalid_token":
       setAuth("invalid");
       return ["Check your GitHub token", [
@@ -218,10 +217,10 @@ function guidance(httpStatus, body, verifying) {
         "Retry once you can reach GitHub.",
       ], ["retry"]];
     case "github_response":
-      return [verifying ? "Unexpected GitHub response" : "Check the repository URL", [
-        verifying ? "Check GitHub Status for an API incident." : "Copy the public repository URL from GitHub.",
-        verifying ? "Try verifying your token again later." : "Edit the address, then check the repository again.",
-      ], verifying ? ["retry", "github-status"] : ["retry", "edit-repo"]];
+      return [verifying ? "Unexpected GitHub response" : "Unexpected response for this repository URL", [
+        "Check GitHub Status for an API incident.",
+        verifying ? "Try verifying your token again later." : "Confirm the public repository URL and try again later.",
+      ], verifying ? ["retry", "github-status"] : ["retry", "edit-repo", "github-status"]];
     default:
       return ["Lookup failed", [
         "Try again later.",
@@ -317,7 +316,15 @@ async function request(verifying) {
       if (verifying) setAuth("unknown");
       showRecovery(guidance(response.status, body, verifying), body?.detail, body?.retry_after_seconds, body?.stop);
     } else if (!verifying) {
-      render(body);
+      try {
+        render(body);
+      } catch {
+        showRecovery(["Could not display this summary", [
+          "Repo Pulse returned data the dashboard could not display.",
+          "Reload the page and check the repository again.",
+        ], ["retry"]]);
+        return;
+      }
       status.textContent = "";
       loadAuth(id);
     } else if (body.status === "verified") {
