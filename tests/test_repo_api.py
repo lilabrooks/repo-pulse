@@ -135,7 +135,7 @@ def test_unknown_repo_maps_to_404(monkeypatch):
     use_fake_github(monkeypatch)
     response = client.get("/api/repo/octo/missing")
     assert response.status_code == 404
-    assert response.json()["detail"] == "repository not found"
+    assert response.json() == {"detail": "repository not found"}
 
 
 @pytest.mark.parametrize(
@@ -171,6 +171,7 @@ def test_rate_limit_maps_to_503_with_guidance(monkeypatch):
     use_fake_github(monkeypatch)
     response = client.get("/api/repo/octo/limited")
     assert response.status_code == 503
+    assert "code" not in response.json()
     detail = response.json()["detail"]
     assert "rate limit" in detail and "try again later" in detail.lower()
     assert "set GITHUB_TOKEN" in detail and ".env" in detail and "make run" in detail
@@ -237,15 +238,97 @@ def test_secondary_limit_with_exhausted_quota_respects_both_waits(monkeypatch):
     assert "whichever is later" in detail and "GITHUB_TOKEN" not in detail
 
 
-def test_permission_denial_is_not_a_rate_limit(monkeypatch):
+@pytest.mark.parametrize(
+    "suffix, permission",
+    [
+        ("", None),
+        ("", "Metadata"),
+        ("/pulls", "Pull requests"),
+        ("/releases/latest", "Contents"),
+        ("/commits", "Contents"),
+    ],
+)
+def test_permission_denial_is_not_a_rate_limit(monkeypatch, suffix, permission):
     def denied(request):
+        if request.url.path != "/repos/octo/hello" + suffix:
+            return fake_github(request)
         return httpx.Response(403, json={"message": "Resource not accessible by integration"})
 
-    use_fake_github(monkeypatch, denied)
+    use_fake_github(monkeypatch, denied, authenticated=permission is not None)
     with TestClient(app, raise_server_exceptions=False) as api:
-        response = api.get("/api/repo/octo/denied")
+        response = api.get("/api/repo/octo/hello")
     assert response.is_error and response.status_code != 503
     assert "rate limit" not in response.text.lower()
+    assert response.status_code == 403 and response.json()["code"] == "access_denied"
+    detail = response.json()["detail"]
+    assert "public" in detail and "signed out" in detail
+    assert "Resource not accessible" not in response.text and TEST_TOKEN not in response.text
+    if permission:
+        assert "GITHUB_TOKEN" in detail and f"read access to {permission}" in detail
+        assert "remove" in detail and "make run" in detail
+    else:
+        assert "GITHUB_TOKEN" not in detail and "contact" in detail
+
+
+@pytest.mark.parametrize(
+    "status, suffix",
+    [(500, ""), (502, "/pulls"), (503, "/releases/latest"), (504, "/commits")],
+)
+def test_github_outage_can_be_retried_manually(monkeypatch, status, suffix):
+    failed = False
+
+    def outage(request):
+        nonlocal failed
+        if request.url.path == "/repos/octo/hello" + suffix and not failed:
+            failed = True
+            headers = {"Retry-After": "45"} if status == 503 else {}
+            return httpx.Response(status, headers=headers, text="private upstream data")
+        return fake_github(request)
+
+    use_fake_github(monkeypatch, outage, authenticated=True)
+    response = client.get("/api/repo/octo/hello")
+    assert response.status_code == 502 and response.json()["code"] == "github_unavailable"
+    detail = response.json()["detail"]
+    assert "GitHub Status" in detail
+    assert ("45 seconds" if status == 503 else "try again") in detail.lower()
+    assert "private upstream data" not in response.text and TEST_TOKEN not in response.text
+    assert "GITHUB_TOKEN" not in detail
+    # The original request surfaced the error. Only this fresh lookup recovers.
+    assert client.get("/api/repo/octo/hello").status_code == 200
+
+
+@pytest.mark.parametrize(
+    "error, status, code, remedy",
+    [
+        (httpx.ReadTimeout, 504, "github_timeout", "GitHub Status"),
+        (httpx.ConnectError, 502, "github_connection", "api.github.com"),
+    ],
+)
+def test_transport_failures_give_safe_guidance(monkeypatch, error, status, code, remedy):
+    def interrupted(request):
+        if request.url.path.endswith("/commits"):
+            raise error("private transport detail", request=request)
+        return fake_github(request)
+
+    use_fake_github(monkeypatch, interrupted, authenticated=True)
+    response = client.get("/api/repo/octo/hello")
+    assert response.status_code == status and response.json()["code"] == code
+    detail = response.json()["detail"]
+    assert remedy in detail and "try again" in detail.lower()
+    assert "private transport detail" not in response.text and TEST_TOKEN not in response.text
+
+
+@pytest.mark.parametrize("status", [200, 422])
+def test_unexpected_github_response_suggests_checking_url(monkeypatch, status):
+    def unexpected(request):
+        return httpx.Response(status, text="private non-JSON content")
+
+    use_fake_github(monkeypatch, unexpected)
+    response = client.get("/api/repo/octo/hello")
+    assert response.status_code == 502 and response.json()["code"] == "github_response"
+    detail = response.json()["detail"]
+    assert "URL" in detail and "try again" in detail.lower()
+    assert "private non-JSON content" not in response.text
 
 
 def test_empty_repo_is_dormant_with_no_pushes(monkeypatch):
@@ -281,6 +364,7 @@ def test_bad_token_maps_to_502_with_guidance(monkeypatch):
     use_fake_github(monkeypatch, authenticated=True)
     response = client.get("/api/repo/octo/badtoken")
     assert response.status_code == 502
+    assert "code" not in response.json()  # Distinct from an upstream 502.
     detail = response.json()["detail"]
     assert "GITHUB_TOKEN" in detail and "replace or remove" in detail.lower()
     assert ".env" in detail and "shell" in detail

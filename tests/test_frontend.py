@@ -15,6 +15,16 @@ def test_index_contains_form_and_script():
     assert "/static/style.css" in response.text
 
 
+def test_recovery_panel_and_actions_are_wired():
+    page = client.get("/").text
+    script = client.get("/static/app.js").text
+    for hook in ("recovery", "recovery-title", "recovery-detail", "edit-repo", "github-status"):
+        assert f'id="{hook}"' in page
+        assert hook in script
+    assert 'role="status"' in page
+    assert 'href="https://www.githubstatus.com/"' in page
+
+
 def test_static_assets_are_served():
     js = client.get("/static/app.js")
     assert js.status_code == 200

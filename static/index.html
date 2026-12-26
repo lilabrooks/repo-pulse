@@ -17,7 +17,16 @@
     <button type="submit">Check pulse</button>
   </form>
 
-  <p id="status" role="status" hidden></p>
+  <div role="status" aria-atomic="true">
+    <p id="status"></p>
+    <section id="recovery" hidden>
+      <h2 id="recovery-title"></h2>
+      <p id="recovery-detail"></p>
+      <button type="button" id="edit-repo" hidden>Edit repository</button>
+      <a id="github-status" href="https://www.githubstatus.com/" target="_blank"
+         rel="noopener noreferrer" hidden>View GitHub Status</a>
+    </section>
+  </div>
 
   <section id="dashboard" hidden>
     <div id="pulse-banner" class="banner"></div>
