@@ -19,7 +19,7 @@ Repo Pulse needs a Python backend that serves a JSON API and static files, an HT
 
 # Decision
 
-Four pinned dependencies, installed into a project-local `.venv` driven by `make`:
+The application and core tests use four direct dependencies. `make` installs them in the project’s `.venv`.
 
 - **FastAPI 0.141.1** — the web framework. Declarative routes, automatic request validation for the `owner`/`repo` path params, and a built-in static-files mount cover everything the goal needs.
 - **uvicorn 0.52.0** — the ASGI server behind `make run`.
@@ -37,4 +37,6 @@ Alternatives considered:
 
 # Consequences
 
-Four runtime/dev dependencies to keep current; `requirements.txt` is the single pinned manifest. Tests and the app share the httpx client abstraction, so GitHub API behavior is testable offline. Dependabot version updates should be reviewed as ordinary dependency changes and verified with the offline suite. Rollback trigger: if the dependency surface causes install or maintenance pain, collapse to the stdlib fallback — the API contract in `docs/specs/api.md` is framework-neutral, so the swap stays contained.
+The browser tests have a separate Playwright pin in `requirements-browser.txt`. As described in [ADR 0010](0010-guided-recovery.md), `make browser-install` adds Playwright to the same virtual environment and installs headless Chromium. Neither `make run` nor `make test` requires it.
+
+Tests and the app share the httpx client abstraction, so GitHub API behavior is testable offline. Dependabot version updates should be reviewed as ordinary dependency changes and verified with the offline suite. Rollback trigger: if the dependency surface causes install or maintenance pain, collapse to the stdlib fallback — the API contract in `docs/specs/api.md` is framework-neutral, so the swap stays contained.

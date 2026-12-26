@@ -59,10 +59,12 @@ and does not affect the verdict.
 
 ## Optional GitHub token
 
-For a higher primary request limit, export `GITHUB_TOKEN` in your shell or
-copy `.env.example` to `.env` if you don't already have one. Set `GITHUB_TOKEN`
-there, then stop the server with Ctrl+C and restart with `make run`. Keep the
-token out of Git and the browser. [GitHub's token guide](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
+For a higher primary request limit, export `GITHUB_TOKEN` in your shell or set
+it in `.env`. If you don't have a local file, copy `.env.example` to `.env`.
+An assignment in `.env` overrides a shell export when you start the server
+with `make run`. After a change, stop the server with Ctrl+C and restart it
+with `make run`. Keep the token out of Git and the browser.
+[GitHub's token guide](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
 explains how to create or replace a personal access token.
 
 **Token configured** means the server found a value. Select **Verify token**
@@ -83,9 +85,10 @@ public summary can remain visible for up to five minutes after a visibility chan
 - **Repository not found (404).** Select **Edit repository** and paste the
   public GitHub URL. Missing, private, and internal repositories get the same
   message.
-- **Access denied (403).** Check that you can open the repository while
-  signed out. If you use a token, check the read permission named in the
-  message or remove the token and restart with `make run` for anonymous access.
+- **Access denied (403).** For a lookup, open the repository while signed
+  out and check any read permission named in the message. If GitHub denied
+  token verification, confirm you used a personal access token and review
+  its access restrictions.
 - **Invalid token (502).** Check for extra spaces, a bad paste, expiration or
   revocation. Replace or remove `GITHUB_TOKEN` in `.env` or your shell, restart
   with `make run`, then select **Verify token**.
@@ -97,13 +100,16 @@ public summary can remain visible for up to five minutes after a visibility chan
   timing information, wait at least one minute. If two deadlines apply, use
   the later one.
 - **GitHub service error or timeout (502 or 504).** Check [GitHub Status](https://www.githubstatus.com/)
-  for an incident. Wait for any delay shown, then select **Check pulse** again.
+  for an incident. Wait for the service to recover and any countdown to end,
+  then select **Retry**.
 - **Connection or response problem (502).** For connection errors, check that
-  your network can reach `api.github.com`. For an unexpected response, verify
-  the public repository URL and try again.
+  your network can reach `api.github.com`. For an unexpected response, check
+  the public repository URL for a lookup or GitHub Status for token verification.
 
-When GitHub provides a delay, the dashboard shows the local deadline and a
-countdown. Once it ends, select **Retry**. Nothing is sent automatically.
+**Retry** repeats the failed action, either a lookup or token verification.
+When a wait applies, the dashboard shows a countdown and a local deadline.
+If you edit the address during a lookup countdown, select **Check pulse**
+when the countdown ends to check the new address. Retries are always manual.
 Repo Pulse only caches successful lookups.
 
 ## API and tests
@@ -116,8 +122,9 @@ curl http://localhost:8000/api/auth/status
 curl http://localhost:8000/api/repo/psf/requests
 ```
 
-The health endpoint returns `{"status":"ok"}`. The summary endpoint returns
-the [JSON used by the dashboard](docs/specs/api.md).
+The health endpoint returns `{"status":"ok"}`. The auth status endpoint
+reports `configured` or `anonymous` without contacting GitHub. The summary
+endpoint returns the [JSON used by the dashboard](docs/specs/api.md).
 
 Run `make test` from the repository root. After dependencies are installed,
 the tests run offline using `httpx.MockTransport`. On pull requests and pushes
@@ -126,8 +133,9 @@ ignores `.env`, runs the tests, compiles the Python sources and checks the
 documentation mappings. Manual runs compare the selected commit with its first parent.
 
 The required test job also runs browser tests against the local dashboard
-with simulated GitHub responses. To run them locally, install Python Playwright
-and headless Chromium once, then run the suite.
+with simulated GitHub responses. Run `make browser-install` for the first
+setup and whenever [the Playwright pin](requirements-browser.txt) changes.
+It installs Python Playwright and headless Chromium.
 
 ```sh
 make browser-install

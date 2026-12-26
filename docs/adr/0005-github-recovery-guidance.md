@@ -31,8 +31,9 @@ automatically. Leave the optional token and cache policy in ADR 0002 intact.
 # Alternatives considered
 
 - Classifying every forbidden response as throttling would mislabel access failures.
-- Implementing timers in the browser would duplicate server logic and leave API
-  clients without guidance.
+- Computing retry policy in the browser would leave API clients without guidance.
+  Under [ADR 0010](0010-guided-recovery.md), FastAPI supplies the wait duration
+  and the browser displays a countdown and local deadline.
 - Automatic retries could spend more quota and hold a request open for minutes.
 
 # Consequences

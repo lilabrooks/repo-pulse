@@ -3,10 +3,10 @@
 - [0001 Python web stack](0001-python-web-stack.md): FastAPI + uvicorn + httpx + pytest, static no-build frontend. Status: accepted.
 - [0002 In-memory TTL cache](0002-in-memory-ttl-cache.md): 5-minute per-repo summary cache plus optional GITHUB_TOKEN from env. Status: accepted.
 - [0003 Homepage-to-repo resolution](0003-homepage-to-repo-resolution.md): proposed scope change to resolve non-GitHub URLs to a repo; needs a GOAL.md constraint change. Status: proposed, not implemented.
-- [0004 GitHub Actions CI](0004-github-actions-ci.md): Run the offline test, compile, and OKF mapping checks in GitHub Actions. Status: accepted.
+- [0004 GitHub Actions CI](0004-github-actions-ci.md): Run core and browser tests, compile Python and check documentation mappings in GitHub Actions. Status: accepted.
 - [0005 GitHub API recovery guidance](0005-github-recovery-guidance.md): Distinguish rejected tokens, exhausted quotas and secondary throttling. Status: accepted.
 - [0006 Require public repository metadata](0006-public-repository-visibility.md): Check visibility before fetching more data or caching a summary. Status: accepted.
 - [0007 Guide users through failed repository lookups](0007-repository-error-recovery.md): Explain missing repositories, denied access and upstream failures. Status: accepted.
 - [0008 Harden CI and enable private security reporting](0008-ci-and-repository-security.md): Lock action revisions, validate CI inputs and enable GitHub security features. Status: accepted.
 - [0009 Run CodeQL on pull requests from forks](0009-codeql-fork-pull-requests.md): Scan fork contributions using a read-only pull request job. Status: accepted.
-- [0010 Guide recovery with structured errors and credential checks](0010-guided-recovery.md): Use structured errors, local retry timing and server-side token verification. Status: proposed.
+- [0010 Guide recovery with structured errors and credential checks](0010-guided-recovery.md): Use structured errors, local retry timing and server-side token verification. Status: accepted.
