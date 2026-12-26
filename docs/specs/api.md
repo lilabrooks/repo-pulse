@@ -55,7 +55,7 @@ Contract notes:
 
 Errors:
 
-- Unknown or private repository -> HTTP 404, `{"detail": "repository not found"}`.
+- Unknown repository, private or internal repository, or missing or inconsistent visibility fields -> HTTP 404, `{"detail": "repository not found"}`.
 - Invalid `GITHUB_TOKEN` (GitHub 401) -> HTTP 502. Tell the operator to replace or remove the token in `.env` or the shell environment and restart with `make run`.
 - Rate limits on any upstream call -> HTTP 503. A 403 or 429 with zero remaining requests signals an exhausted primary quota. Suggest setting `GITHUB_TOKEN` and restarting only for anonymous primary exhaustion.
 - A secondary-limit message on 403 or 429, a 429 without a depleted quota, or a 403 with `Retry-After` and no depleted quota -> HTTP 503 with wait guidance. An unrelated 403 alone does not indicate throttling.
@@ -68,6 +68,8 @@ The dashboard displays the JSON `detail` string. Never include the token value o
 Serves the dashboard `static/index.html`. Static assets are mounted under `/static/`.
 
 # Caching and rate limits
+
+On a cache miss, require GitHub repository metadata with both `visibility: "public"` and `private: false` before fetching pull requests, releases or commits, even with an authenticated request. Reject other responses using the generic 404 above. Cached public summaries can remain available until expiry if visibility changes. See [ADR 0006](../adr/0006-public-repository-visibility.md).
 
 Successful summaries are cached in process memory for 300 seconds per `owner/repo` (ADR 0002), so repeated queries cost zero GitHub calls and responses may be up to 5 minutes stale. Errors are never cached. An optional `GITHUB_TOKEN` environment variable (see `.env.example`) raises the upstream rate limit; it is attached as a Bearer header and must never appear in tracked files.
 

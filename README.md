@@ -1,129 +1,109 @@
 # Repo Pulse
 
 [![CI](https://github.com/lilabrooks/repo-pulse/actions/workflows/ci.yml/badge.svg)](https://github.com/lilabrooks/repo-pulse/actions/workflows/ci.yml)
-[![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](#requirements)
-[![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white)](docs/adr/0001-python-web-stack.md)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](#quickstart)
+[![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)](docs/adr/0001-python-web-stack.md)
+[![MIT license](https://img.shields.io/badge/MIT-green)](LICENSE)
 
-[![Claude Code](https://img.shields.io/badge/built%20with-Claude%20Code-5D3FD3)](CLAUDE.md)
-[![OKF](https://img.shields.io/badge/docs-OKF%200.1-blue)](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md)
-[![Specs + ADRs](https://img.shields.io/badge/specs%20%2B%20ADRs-included-00AA77)](docs/)
+Repo Pulse is a local Python and FastAPI dashboard for checking activity in public
+GitHub repositories. Enter `owner/repo` or a GitHub URL to see when someone last
+pushed code, how many issues and pull requests are open, and what shipped most
+recently. If GitHub rejects a token or limits requests, the dashboard tells you
+what to change or when to retry.
 
-Vital signs for any public GitHub repository. Enter `owner/repo` and get stars,
-open issues vs. open pull requests, the latest release, 30-day commit activity,
-and a computed pulse verdict — one page instead of six GitHub tabs.
+[Quickstart](#quickstart) · [Activity verdicts](#activity-verdicts) · [Error recovery](#error-recovery) · [API reference](docs/specs/api.md)
 
-Local-only by design: a FastAPI backend consuming the GitHub REST API v3, a
-hand-written static dashboard, a 5-minute in-memory cache. No database, no
-accounts, no Node toolchain.
+![Sample dashboard for northstar-labs/trailmap showing an active verdict, 47 recent commits, 31 open issues and 8 open pull requests](docs/images/dashboard.jpg)
 
-## Requirements
-
-- Python 3.12+ (invoked as `python3`)
-- `make`
-- Internet access to reach `api.github.com` (the test suite needs none)
+*Both screenshots show the running app with fictional GitHub data.*
 
 ## Quickstart
 
-```console
-git clone <url-of-this-repo> repo-pulse
+You'll need Git, Python 3.12 or later (`python3`), `make`, and internet access
+for installation and GitHub lookups. You can start without a token.
+
+```sh
+git clone https://github.com/lilabrooks/repo-pulse.git
 cd repo-pulse
 make run
 ```
 
-The first run creates `.venv/` and installs the four dependencies (FastAPI,
-uvicorn, httpx, pytest), then serves the app on port 8000:
+Open [localhost:8000](http://localhost:8000), enter `psf/requests`, and select
+**Check pulse**. You can also paste `github.com/psf/requests` or a full GitHub
+URL such as `https://github.com/psf/requests/issues`.
 
-- Dashboard: open <http://localhost:8000> and enter a repository. The form
-  accepts `owner/repo`, `github.com/owner/repo`, or a full
-  `https://github.com/owner/repo` URL (extra path, query, and a trailing `.git`
-  are stripped). A non-GitHub URL is rejected with a hint, since repository data
-  comes from the GitHub REST API only.
-- Health check: `curl http://localhost:8000/api/health` returns
-  `{"status":"ok"}`.
-- Summary API: `curl http://localhost:8000/api/repo/psf/requests` returns the
-  JSON the dashboard renders (contract in [docs/specs/api.md](docs/specs/api.md)).
+The first run creates a virtual environment and installs the pinned dependencies.
+FastAPI serves the HTML, CSS, and JavaScript directly. Press Ctrl+C to stop it.
 
-## Tests
+## What you can check
 
-```console
-make test
-```
+- **Activity** — See the last push, up to 100 commits on the default branch
+  from the past 30 days, and the latest release.
+- **Maintenance** — Compare open issues and open pull requests separately,
+  alongside stars, forks, watchers, and the license.
+- **Repeat lookups** — Each new summary takes four GitHub REST API calls.
+  Repo Pulse caches the summary in memory for five minutes. Repeating the
+  same query during that time uses no additional requests.
 
-The suite is fully offline: every GitHub interaction is mocked through
-`httpx.MockTransport`, so it passes with no network and no token.
-The same test, compile, and OKF mapping checks run in GitHub Actions on pushes
-to `main` and pull requests.
+### Activity verdicts
 
-## Higher rate limits (optional)
-
-Anonymous GitHub API access allows 60 requests/hour per IP, and one uncached
-dashboard query costs four. A token raises the limit to 5,000/hour:
-
-```console
-cp .env.example .env    # git-ignored; never commit a real token
-# edit .env and set GITHUB_TOKEN=<your token>
-make run                # loads .env when present
-```
-
-Exporting `GITHUB_TOKEN` in your shell works too. Either way, repeat queries
-for the same repository are answered from the in-memory cache for 5 minutes
-and cost no GitHub calls.
-
-## Recovering from GitHub API errors
-
-- **Rejected token (502).** Replace or remove `GITHUB_TOKEN` wherever you set
-  it. Check both `.env` and your shell, then restart with `make run`.
-- **Quota exhausted (503).** Wait until the displayed UTC reset time when
-  available. If you are using anonymous access, the dashboard also explains
-  how to set a token for a higher limit.
-- **Secondary rate limit (503).** Wait for the interval shown before trying
-  again. If GitHub gives no usable timing, wait at least one minute. If you
-  see two deadlines, use the later one.
-
-## The pulse verdict
+The verdict uses whole days since the last push. The commit count adds context
+and does not affect the verdict.
 
 | Verdict | Meaning |
-|---|---|
-| `active` | pushed within the last 7 days |
-| `quiet` | pushed within the last 90 days |
-| `dormant` | no push in over 90 days, or never pushed (empty repository) |
-| `archived` | repository is archived and read-only — overrides the others |
+| --- | --- |
+| Active | Last push was 0–7 days ago. |
+| Quiet | Last push was 8–90 days ago. |
+| Dormant | Last push was over 90 days ago, or no push was recorded. |
+| Archived | GitHub marks the repository as archived. This overrides the other verdicts. |
 
-Unknown or private repositories return 404. The dashboard shows errors inline.
+## Optional GitHub token
 
-## Project layout
+For a higher primary request limit, export `GITHUB_TOKEN` in your shell or
+copy `.env.example` to `.env` if you don't already have one. Set `GITHUB_TOKEN`
+there, then restart with `make run`. Keep the token out of Git.
 
-| Path | Contents |
-|---|---|
-| `app/` | FastAPI backend: routes, GitHub client, TTL cache, pulse verdict |
-| `static/` | the dashboard — hand-written HTML/CSS/JS, no build step |
-| `tests/` | offline pytest suite |
-| `docs/GOAL.md` | goal, success criteria, milestone backlog |
-| `docs/specs/` | API and frontend contracts |
-| `docs/adr/` | architecture decision records |
+Repo Pulse checks visibility on each fresh lookup, even with a token. A cached
+public summary can remain visible for up to five minutes after a visibility change.
 
-## License
+## Error recovery
 
-MIT. See [LICENSE](LICENSE).
+![Sample secondary rate limit error advising the user to wait at least 75 seconds before retrying](docs/images/rate-limit.jpg)
 
-## Origins
+- **Repository not found (404).** Check the owner and repository name. Repo
+  Pulse returns the same message for missing, private, and internal repositories.
+- **Rejected token (502).** Replace or remove `GITHUB_TOKEN` in `.env` or your
+  shell, then restart with `make run`.
+- **Quota exhausted (503).** Wait until the displayed UTC reset time if
+  available. For anonymous requests, you can also set a token for a higher limit.
+- **Secondary rate limit (503).** Wait for the interval shown. If GitHub omits
+  timing information, wait at least one minute. If two deadlines apply, use
+  the later one.
 
-This repository was scaffolded from the
-[claude-okf-repo-kit](https://github.com/lilabrooks/claude-okf-repo-kit) — the
-OKF workflow starter that provides `CLAUDE.md`, the `docs/` knowledge bundle
-(goal, specs, ADRs, log), and the `.claude/` hooks. Everything under `app/`,
-`static/`, and `tests/` was built on top of that scaffold.
+## API and tests
 
-One notable enhancement beyond the original milestones: the dashboard input
-parser (`static/app.js`) was widened to accept full GitHub URLs and
-`github.com/owner/repo`, not just a bare `owner/repo` slug — it strips the
-scheme, a leading `www.`, the `github.com` host, a trailing `.git`, and any
-extra path/query/fragment before calling the API, and rejects non-GitHub hosts
-with a clear message. Extending that to resolve arbitrary project homepages
-(e.g. a product landing page) to their repository is captured as a proposed,
-unimplemented scope change in
-[docs/adr/0003](docs/adr/0003-homepage-to-repo-resolution.md).
+With the server running, try these commands in another terminal.
 
-Repo Pulse was built primarily with Claude Code. Codex assisted with licensing,
-dependency pinning, Dependabot, CI, badges, and repository metadata.
+```sh
+curl http://localhost:8000/api/health
+curl http://localhost:8000/api/repo/psf/requests
+```
+
+The health endpoint returns `{"status":"ok"}`. The summary endpoint returns
+the [JSON used by the dashboard](docs/specs/api.md).
+
+Run `make test` from the repository root. After dependencies are installed,
+the tests run offline using `httpx.MockTransport`. GitHub Actions runs the
+tests, compiles the Python sources, and checks documentation mappings on
+pull requests and pushes to `main`.
+
+## Documentation and origins
+
+The [OKF 0.1 documentation](docs/index.md) links the [project goal](docs/GOAL.md),
+[API and frontend specs](docs/specs/index.md), and [architecture decisions](docs/adr/index.md).
+
+Repo Pulse started with [claude-okf-repo-kit](https://github.com/lilabrooks/claude-okf-repo-kit)
+and was built primarily with Claude Code. Codex contributed to the GitHub client,
+error recovery, visibility checks, tests, CI, and documentation.
+
+[MIT license](LICENSE).

@@ -129,7 +129,15 @@ def fetch_summary(owner: str, repo: str, client: httpx.Client | None = None) -> 
     own_client = client is None
     client = client or make_client()
     try:
-        info = _get(client, f"/repos/{owner}/{repo}").json()
+        path = f"/repos/{owner}/{repo}"
+        info = _get(client, path).json()
+        # A configured token can read non-public repositories (ADR 0006).
+        if (
+            not isinstance(info, dict)
+            or info.get("visibility") != "public"
+            or info.get("private") is not False
+        ):
+            raise RepoNotFound(path)
         open_prs = _open_pr_count(client, owner, repo)
         release = _latest_release(client, owner, repo)
         commits = _commits_last_window(client, owner, repo)
