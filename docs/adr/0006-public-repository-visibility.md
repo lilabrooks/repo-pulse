@@ -1,0 +1,48 @@
+---
+type: ADR
+title: Require public repository metadata
+description: Check GitHub visibility before requesting or caching any additional repository data.
+tags: [adr, github, privacy]
+timestamp: 2026-12-26T21:59:47Z
+status: proposed
+---
+
+# Status
+
+Proposed for owner review.
+
+# Context
+
+Repo Pulse supports public repositories only. An optional token can grant access
+to private repositories. In an offline reproduction, GitHub returned private
+metadata with HTTP 200 and Repo Pulse showed a summary. Depending on an upstream
+404 alone did not enforce the [API contract](../specs/api.md).
+
+# Decision
+
+On a cache miss, check the initial GitHub repository response before fetching
+pull requests, releases or commits. Require both `visibility: "public"` and
+`private: false`. Treat missing, contradictory or non-public visibility data
+the same as a missing repository. Return the existing generic 404 and cache
+nothing. A configured token never relaxes this check.
+
+# Alternatives considered
+
+- Trusting the token's permissions would allow a user's private repository
+  metadata to appear in the dashboard.
+- A separate anonymous lookup would use another request and consume the more
+  limited anonymous quota.
+- Checking after building the summary would fetch unnecessary non-public data.
+
+# Consequences
+
+Public lookups still use four GitHub requests on a cache miss. A formerly public
+summary can remain visible until its five-minute cache entry expires under
+[ADR 0002](0002-in-memory-ttl-cache.md). The app does not poll for changes in
+visibility. If GitHub stops returning either field, lookups will fail closed.
+
+# Rollback / revisit trigger
+
+Revisit if GitHub changes the metadata contract or the owner changes the
+public-only scope. If a field becomes unreliable, replace the check with
+another explicit public visibility signal and retain the rejection tests.

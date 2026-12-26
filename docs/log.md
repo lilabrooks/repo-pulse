@@ -2,6 +2,8 @@
 
 ## 2026-12-26
 
+- Enforced public-only lookups before fetching related data, including when a token can read private or internal repositories. Proposed ADR 0006 for owner review. A cached public summary still expires after five minutes. Added eight regression cases and aligned the API spec. Rewrote the README with a copyable quickstart, four badges, corrected activity ranges and two browser captures using fictional data. Updated the GitHub description and verified all 12 topics. Checked the README links and badges, confirmed both visibility fields on psf/requests, and passed 37 offline tests, compilation and the mapping check. The Starlette TestClient deprecation warning remains.
+
 - Proposed ADR 0005 for GitHub recovery guidance. The dashboard now explains how to replace or remove a rejected token and when to retry a primary or secondary rate limit. Only anonymous primary exhaustion suggests adding a token. Updated the API spec, README, mapping and pending decision summaries. All 29 offline tests, compilation and the mapping check passed with the new pins. In a local browser with mocked GitHub responses, verified a rejected token, primary exhaustion with and without a token, a secondary 429 with a 75-second delay and a secondary 403 with the one-minute fallback. The two secondary cases previously returned 500. The existing Starlette TestClient deprecation warning remains.
 
 - Updated the pins in ADR 0001 for FastAPI 0.141.1 and uvicorn 0.52.0 in #4. The original PR failed the local stale-map check. After the same symlink restriction as #3, a fresh environment with a copied Python interpreter passed all 21 tests, compilation and the mapping check against the updated main.

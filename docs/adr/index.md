@@ -5,3 +5,4 @@
 - [0003 Homepage-to-repo resolution](0003-homepage-to-repo-resolution.md): proposed scope change to resolve non-GitHub URLs to a repo; needs a GOAL.md constraint change. Status: proposed, not implemented.
 - [0004 GitHub Actions CI](0004-github-actions-ci.md): Run the offline test, compile, and OKF mapping checks in GitHub Actions. Status: accepted.
 - [0005 GitHub API recovery guidance](0005-github-recovery-guidance.md): Distinguish rejected tokens, exhausted quotas and secondary throttling. Status: proposed.
+- [0006 Require public repository metadata](0006-public-repository-visibility.md): Check visibility before fetching more data or caching a summary. Status: proposed.

@@ -19,6 +19,8 @@ OLD_PUSH = (datetime.now(timezone.utc) - timedelta(days=400)).isoformat()
 
 REPO_INFO = {
     "full_name": "octo/hello",
+    "visibility": "public",
+    "private": False,
     "description": "A test repository",
     "html_url": "https://github.com/octo/hello",
     "stargazers_count": 420,
@@ -107,8 +109,9 @@ def use_fake_github(monkeypatch, handler=fake_github, *, authenticated=False):
     monkeypatch.setattr(github, "make_client", make_client)
 
 
-def test_repo_summary_happy_path(monkeypatch):
-    use_fake_github(monkeypatch)
+@pytest.mark.parametrize("authenticated", [False, True])
+def test_repo_summary_happy_path(monkeypatch, authenticated):
+    use_fake_github(monkeypatch, authenticated=authenticated)
     response = client.get("/api/repo/octo/hello")
     assert response.status_code == 200
     data = response.json()
@@ -133,6 +136,35 @@ def test_unknown_repo_maps_to_404(monkeypatch):
     response = client.get("/api/repo/octo/missing")
     assert response.status_code == 404
     assert response.json()["detail"] == "repository not found"
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {**REPO_INFO, "visibility": "private", "private": True},
+        {**REPO_INFO, "visibility": "internal"},
+        {**REPO_INFO, "private": True},
+        {"visibility": "public"},
+        {"private": False},
+        {"visibility": "public", "private": 0},
+        [],
+    ],
+)
+def test_authenticated_lookup_requires_explicit_public_metadata(monkeypatch, metadata):
+    calls = []
+
+    def accessible(request):
+        assert "authorization" in request.headers
+        calls.append(request.url.path)
+        return httpx.Response(200, json=metadata)
+
+    use_fake_github(monkeypatch, accessible, authenticated=True)
+    for _ in range(2):
+        response = client.get("/api/repo/octo/hello")
+        assert response.status_code == 404
+        assert response.json() == {"detail": "repository not found"}
+    # No calls for pulls, releases or commits, and no cached error on retry.
+    assert calls == ["/repos/octo/hello", "/repos/octo/hello"]
 
 
 def test_rate_limit_maps_to_503_with_guidance(monkeypatch):
