@@ -30,15 +30,16 @@ The public repository needs a private channel for vulnerability reports.
   Use the PR base, the pre-push commit or the first parent for a manual run.
 - Record successful installation with a stamp in the virtual environment. Check installed
   dependency compatibility with pip and verify that Git ignores the local environment file.
-- Use GitHub's default CodeQL setup for Python, JavaScript and Actions. Enable private
-  vulnerability reporting. Require both `Python tests` from GitHub Actions and
+- Scan Python, JavaScript and Actions with CodeQL. The initial default setup
+  was replaced by the [advanced workflow](0009-codeql-fork-pull-requests.md)
+  to cover fork contributions. Enable private vulnerability reporting. Require both `Python tests` from GitHub Actions and
   `CodeQL` from GitHub Advanced Security on an up-to-date branch before merging
   into `main`. These requirements also apply to administrators.
 
 # Alternatives considered
 
-Inline full commit references would replace the major tags in ADR 0004. A separate
-analysis workflow would require maintaining its triggers and permissions. Public issues
+Inline full commit references would replace the major tags in ADR 0004. The original
+default setup avoided maintaining a separate analysis workflow. Public issues
 could expose sensitive reports before a fix is ready.
 
 # Consequences
@@ -46,7 +47,7 @@ could expose sensitive reports before a fix is ready.
 Review `.github/workflows/actions.lock` alongside action changes. With GitHub's
 [actions-lock extension](https://github.com/github/gh-actions-lock), run
 `gh actions-lock --no-narrow .github/workflows/ci.yml` to keep the v7 tags and
-`gh actions-lock --verify .github/workflows/ci.yml` to check the result.
+`gh actions-lock --verify` to check both CI and CodeQL.
 
 The CI wrapper rejects missing or self comparisons and requires at least one source
 and document pair in the map. It does not validate the full YAML schema. GitHub runs
@@ -56,7 +57,7 @@ Python dependency or deployment step is required.
 # Rollback / revisit trigger
 
 GitHub’s [default setup](https://docs.github.com/en/code-security/concepts/code-scanning/setup-types)
-excludes fork pull requests. Revisit the scan trigger before relying on fork contributions.
+excludes fork pull requests. This triggered the switch recorded in [ADR 0009](0009-codeql-fork-pull-requests.md).
 Revisit if an action update cannot be locked, comparisons fail for valid events or
 security scans consistently fail. Revert the affected CI changes independently of
 repository settings. If reporting moves, publish a replacement contact before turning

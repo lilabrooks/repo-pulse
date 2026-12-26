@@ -2,6 +2,8 @@
 
 ## 2026-12-26
 
+- Lila Brooks accepted ADR 0010 for guided recovery, implemented in PR #14. Audited all ten decisions and the README. Updated the index and both agent playbooks, clarified browser dependencies and CI coverage, and reconciled retry guidance and the switch to advanced CodeQL. ADR 0003 remains proposed and unimplemented. No application, workflow or project goal changes.
+
 - Proposed ADR 0010 for guided recovery. Added structured errors, numbered remedies, local retry deadlines, a manual retry action and server-side verification of a configured personal token. Malformed tokens fail locally. A 401 with no credentials now explains anonymous access. Updated the specs and README screenshots. CI runs the new Python Playwright suite against local FastAPI with mocked GitHub responses. An intermediate run had 16 failures while the API was changing. The first browser run exposed ambiguous verification-denied wording, now fixed. The macOS sandbox blocked Chromium startup, so browser checks ran outside it. Corrected lint findings. All 80 core tests and 31 Chromium tests passed, including mobile layouts, local server failure, retry timing, token verification and recovery after correcting an input. Compilation, mapping, actionlint, Ruff, lockfile and diff checks passed. The existing Starlette deprecation warning remains. No live credentials were used.
 
 - Lila Brooks accepted ADR 0009 for read-only CodeQL scans on pull requests from forks. The workflow shipped in PR #12. Updated the decision index and both agent playbooks. ADR 0003 remains proposed and unimplemented.

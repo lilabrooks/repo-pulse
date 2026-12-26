@@ -4,13 +4,14 @@ title: Guide recovery with structured errors and credential checks
 description: Give the local dashboard explicit error categories, retry timing and a safe way to verify a configured personal token.
 tags: [api, frontend, security, testing]
 timestamp: 2026-12-26T22:45:52Z
-status: proposed
+status: accepted
 ---
 
 # Status
 
-Proposed for owner review. Extends [ADR 0005](0005-github-recovery-guidance.md)
-and [ADR 0007](0007-repository-error-recovery.md).
+Accepted by Lila Brooks on 2026-12-26. This extends
+[ADR 0005](0005-github-recovery-guidance.md) and
+[ADR 0007](0007-repository-error-recovery.md).
 
 # Context
 

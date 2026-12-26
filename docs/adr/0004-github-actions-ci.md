@@ -24,8 +24,9 @@ Use GitHub Actions for CI in `.github/workflows/ci.yml`.
 The workflow runs on pushes to `main`, pull requests, and manual dispatch. It uses Ubuntu, Python 3.12, `actions/checkout@v7`, and `actions/setup-python@v7` with pip caching. It runs:
 
 - `make test`
-- `.venv/bin/python -m compileall -q app tests`
+- `.venv/bin/python -m compileall -q app tests browser_tests`
 - `bash scripts/check-ci-docs` with the PR base SHA, previous push SHA or first parent for manual runs. The wrapper validates the comparison and mapping file before invoking `bash scripts/okf check-stale`.
+- `make browser-install` and `make browser-test` in the same required `Python tests` job. The [browser suite](0010-guided-recovery.md) exercises the dashboard in Chromium with mocked GitHub responses.
 
 [ADR 0008](0008-ci-and-repository-security.md) covers locked actions, dependency checks, the environment-file check and required checks on `main`.
 
