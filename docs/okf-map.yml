@@ -100,6 +100,7 @@ mappings:
   - source: "requirements.txt"
     docs:
       - "docs/adr/0001-python-web-stack.md"
+      - "docs/adr/0016-testclient-httpx2.md"
 
   - source: "Makefile"
     docs:

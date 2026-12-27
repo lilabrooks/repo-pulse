@@ -19,14 +19,18 @@ Repo Pulse needs a Python backend that serves a JSON API and static files, an HT
 
 # Decision
 
-The application and core tests use four direct dependencies. `make` installs them in the project’s `.venv`.
+`make` installs the application and core test dependencies in the project’s
+`.venv`. [ADR 0016](0016-testclient-httpx2.md) covers the test client and
+the explicit Starlette pin.
 
 - **FastAPI 0.141.1** provides routing and serves static files. Repo Pulse explicitly validates the `owner` and `repo` path segments before checking the cache or calling GitHub. A fallback route handles missing or extra segments.
 - **uvicorn 0.52.0** — the ASGI server behind `make run`.
-- **httpx 0.28.1** — the HTTP client for GitHub calls. Its `MockTransport` lets the test suite exercise the real client code path with zero network, which the goal's offline-test criterion requires. Also used by FastAPI's `TestClient`.
+- **Starlette 1.11.2** provides the web framework components and `TestClient` used by FastAPI.
+- **httpx 0.28.1** handles GitHub calls. Tests use its `MockTransport` to exercise the same client offline.
+- **httpx2 2.18.2** supports FastAPI’s in-process `TestClient` for API tests.
 - **pytest 9.1.1** — test runner (dev dependency).
 
-`requirements.txt` pins the four direct dependencies so Dependabot can propose explicit version changes. Transitive dependencies are resolved at install time. [ADR 0008](0008-ci-and-repository-security.md) covers installation checks.
+`requirements.txt` pins these dependencies so Dependabot can propose explicit version changes. Other transitive dependencies are resolved at install time. [ADR 0008](0008-ci-and-repository-security.md) covers installation checks.
 
 The frontend stays hand-written HTML/CSS/JS under `static/`, served by the backend; no build step, per the goal constraints.
 
@@ -39,4 +43,12 @@ Alternatives considered:
 
 The browser tests have a separate Playwright pin in `requirements-browser.txt`. As described in [ADR 0010](0010-guided-recovery.md), `make browser-install` adds Playwright to the same virtual environment and installs headless Chromium. Neither `make run` nor `make test` requires it.
 
-Tests and the app share the httpx client abstraction, so GitHub API behavior is testable offline. Dependabot version updates should be reviewed as ordinary dependency changes and verified with the offline suite. Rollback trigger: if the dependency surface causes install or maintenance pain, collapse to the stdlib fallback — the API contract in `docs/specs/api.md` is framework-neutral, so the swap stays contained.
+API tests send requests to FastAPI through HTTPX2 and simulate GitHub
+responses through HTTPX. Both steps run offline. Review Dependabot updates
+as ordinary dependency changes and verify them with the offline suite.
+
+# Rollback / revisit trigger
+
+If the dependencies become difficult to install or maintain, switch to
+the standard library fallback. The [API contract](../specs/api.md)
+is framework-neutral.

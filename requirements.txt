@@ -1,4 +1,8 @@
 fastapi==0.141.1
+starlette==1.11.2
 uvicorn==0.52.0
 httpx==0.28.1
+
+# FastAPI's in-process TestClient uses HTTPX2. GitHub requests use HTTPX.
+httpx2==2.18.2
 pytest==9.1.1
