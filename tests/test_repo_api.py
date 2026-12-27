@@ -311,9 +311,102 @@ def test_future_push_and_merge_have_no_claim_on_current_activity(monkeypatch, ar
     }
 
 
+def test_disabled_pull_requests_skip_both_lists_and_cache_public_summary(monkeypatch):
+    calls = []
+
+    def upstream(request):
+        calls.append(request.url.path)
+        if request.url.path == "/repos/octo/hello":
+            return httpx.Response(200, json={**REPO_INFO, "has_pull_requests": False})
+        return fake_github(request)
+
+    use_fake_github(monkeypatch, upstream)
+    data = client.get("/api/repo/octo/hello").json()
+    assert data["pull_requests"] == {"enabled": False}
+    assert data["issues"] == {"open_prs": None, "open_issues": None, "longest_inactivity_days": None}
+    assert data["release"]["tag"] == "v1.2.3" and data["pulse"]["verdict"] == "active"
+    assert client.get("/api/repo/octo/hello").json() == data
+    assert calls == ["/repos/octo/hello", "/repos/octo/hello/releases/latest", "/repos/octo/hello/commits"]
+
+
+@pytest.mark.parametrize("flag", [0, None, "false"])
+def test_invalid_pull_request_setting_is_not_a_disabled_feature(monkeypatch, flag):
+    use_fake_github(monkeypatch, lambda _: httpx.Response(200, json={**REPO_INFO, "has_pull_requests": flag}))
+    assert client.get("/api/repo/octo/hello").json()["code"] == "github_response"
+
+
+@pytest.mark.parametrize("failure, code", [
+    (502, "github_unavailable"), (httpx.ReadTimeout, "github_timeout"),
+    (httpx.ConnectError, "github_connection"),
+])
+def test_closed_pr_outage_preserves_summary_and_recovers_without_a_cache_hit(monkeypatch, failure, code):
+    attempts = 0
+
+    def upstream(request):
+        nonlocal attempts
+        if request.url.params.get("state") == "closed":
+            attempts += 1
+            if attempts == 1:
+                if failure == 502:
+                    return httpx.Response(502, headers={"Retry-After": "35"})
+                raise failure("hidden-transport-detail")
+        return fake_github(request)
+
+    use_fake_github(monkeypatch, upstream)
+    result = client.get("/api/repo/octo/hello")
+    assert result.status_code == 200 and result.headers["Cache-Control"] == "no-store"
+    data = result.json()
+    assert data["issues"]["open_prs"] == 4 and data["issues"]["open_issues"] == 8
+    assert data["pulse"]["verdict"] == "active" and data["release"]["tag"] == "v1.2.3"
+    expected = {"error": code}
+    if failure == 502:
+        assert result.headers["Retry-After"] == "35"
+        expected["retry_after_seconds"] = 35
+    assert data["pull_requests"] == expected
+    assert cache.get("octo/hello") is None
+    repaired = client.get("/api/repo/octo/hello").json()
+    assert repaired["pull_requests"]["sample_size"] == 0
+    assert cache.get("octo/hello") == repaired and attempts == 2
+
+
+@pytest.mark.parametrize("status, expected", [(401, 502), (403, 403), (404, 404), (429, 503)])
+def test_closed_pr_access_and_quota_failures_still_block(monkeypatch, status, expected):
+    def upstream(request):
+        if request.url.params.get("state") == "closed":
+            return httpx.Response(status)
+        return fake_github(request)
+
+    use_fake_github(monkeypatch, upstream, authenticated=True)
+    response = client.get("/api/repo/octo/hello")
+    assert response.status_code == expected and cache.get("octo/hello") is None
+    if status == 401:
+        assert response.json()["code"] == "invalid_token"
+    if status == 404:
+        assert response.json() == {"detail": "repository not found"}
+
+
+@pytest.mark.parametrize("other_rows", [[], [{"created_at": QUIET_PUSH, "merged_at": RECENT_PUSH}]])
+def test_inverted_merge_excluded_from_sample_and_median(monkeypatch, other_rows):
+    def upstream(request):
+        if request.url.params.get("state") == "closed":
+            return httpx.Response(200, json=[
+                {"merged_at": QUIET_PUSH, "created_at": RECENT_PUSH}, *other_rows,
+            ])
+        return fake_github(request)
+
+    use_fake_github(monkeypatch, upstream)
+    response = client.get("/api/repo/octo/hello")
+    assert response.status_code == 200 and cache.get("octo/hello") is None
+    sample = response.json()["pull_requests"]
+    assert sample["partial"] and sample["excluded"] == sample["inverted"] == 1
+    assert sample["sample_size"] == sample["merged"] == len(other_rows)
+    assert sample["closed_unmerged"] == 0
+    elapsed = datetime.fromisoformat(RECENT_PUSH) - datetime.fromisoformat(QUIET_PUSH)
+    assert sample["median_merge_seconds"] == (elapsed.total_seconds() if other_rows else None)
+
+
 @pytest.mark.parametrize("rows", [
     [{}], [None], [{"merged_at": RECENT_PUSH}], [{"merged_at": None}] * 51,
-    [{"merged_at": QUIET_PUSH, "created_at": RECENT_PUSH}],
     [{"merged_at": "2026-01-01T00:00:00", "created_at": QUIET_PUSH}],
 ])
 def test_malformed_closed_prs_recover_on_a_fresh_lookup(monkeypatch, rows):

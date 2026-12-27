@@ -14,6 +14,7 @@ mappings:
 
   - source: "tests/test_cache.py"
     docs:
+      - "docs/adr/0018-partial-merge-samples.md"
       - "docs/adr/0015-concurrent-lookups.md"
       - "docs/specs/api.md"
       - "docs/adr/0002-in-memory-ttl-cache.md"
@@ -35,6 +36,8 @@ mappings:
 
   - source: "app/**"
     docs:
+      - "docs/adr/0018-partial-merge-samples.md"
+      - "docs/adr/0017-disabled-pull-requests.md"
       - "docs/adr/0015-concurrent-lookups.md"
       - "docs/adr/0014-analytics-evidence.md"
       - "docs/adr/0013-optional-maintenance-details.md"
@@ -50,6 +53,8 @@ mappings:
 
   - source: "tests/test_repo_api.py"
     docs:
+      - "docs/adr/0018-partial-merge-samples.md"
+      - "docs/adr/0017-disabled-pull-requests.md"
       - "docs/adr/0015-concurrent-lookups.md"
       - "docs/adr/0014-analytics-evidence.md"
       - "docs/adr/0013-optional-maintenance-details.md"
@@ -62,6 +67,8 @@ mappings:
 
   - source: "static/**"
     docs:
+      - "docs/adr/0018-partial-merge-samples.md"
+      - "docs/adr/0017-disabled-pull-requests.md"
       - "docs/adr/0014-analytics-evidence.md"
       - "docs/adr/0013-optional-maintenance-details.md"
       - "docs/adr/0012-maintenance-analytics.md"
@@ -85,6 +92,8 @@ mappings:
 
   - source: "browser_tests/**"
     docs:
+      - "docs/adr/0018-partial-merge-samples.md"
+      - "docs/adr/0017-disabled-pull-requests.md"
       - "docs/adr/0015-concurrent-lookups.md"
       - "docs/adr/0014-analytics-evidence.md"
       - "docs/adr/0013-optional-maintenance-details.md"

@@ -56,8 +56,8 @@ def test_cleanup_bounds_work_but_never_serves_an_expired_key():
     assert list(cache._store) == ["renewed", "fresh"]
 
 
-@pytest.mark.parametrize("fails", [False, True])
-def test_overlapping_loads_share_one_outcome_without_blocking_other_keys(monkeypatch, fails):
+@pytest.mark.parametrize("fails, store", [(False, True), (True, True), (False, False)])
+def test_overlapping_loads_share_one_outcome_without_blocking_other_keys(monkeypatch, fails, store):
     started, release = Event(), Event()
     joined = Barrier(3, timeout=5)
 
@@ -72,7 +72,7 @@ def test_overlapping_loads_share_one_outcome_without_blocking_other_keys(monkeyp
         pytest.fail("duplicate load")
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        leader = pool.submit(cache.get_or_load, "k", load)
+        leader = pool.submit(cache.get_or_load, "k", load, cacheable=lambda result: store)
         try:
             assert started.wait(5)
             # Hold the leader until both followers have joined this exact lookup.
@@ -98,7 +98,7 @@ def test_overlapping_loads_share_one_outcome_without_blocking_other_keys(monkeyp
                 assert caller.result(timeout=5) == {"v": 1}
 
     assert not cache._inflight
-    if fails:
+    if fails or not store:
         assert cache.get("k") is None
         assert cache.get_or_load("k", lambda: {"v": 1}) == {"v": 1}
     assert cache.get_or_load("k", unexpected_load) == {"v": 1}

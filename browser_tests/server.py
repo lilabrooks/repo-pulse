@@ -109,6 +109,8 @@ def _evidence_response(name, tail, request):
                 headers = {"Link": f'<{request.url}&page=4>; rel="last"'}
             return httpx.Response(200, json=[{"updated_at": "2022-04-12T00:00:00Z"}], headers=headers)
         merged = {"created_at": "2022-04-10T00:00:00Z", "merged_at": "2022-04-11T00:00:00Z"}
+        if name == "evidence-inverted":
+            return httpx.Response(200, json=[merged, {**merged, "merged_at": "2022-04-09T00:00:00Z"}])
         if name == "evidence-small":
             return httpx.Response(200, json=[merged] + [{"merged_at": None}] * 49, headers=more)
         if name in ("evidence-future", "evidence-filtered"):
@@ -234,6 +236,9 @@ class FakeGitHub:
         if name == "secondary" or (name == "retry" and not tail and self.calls[path] == 1):
             return httpx.Response(429, headers={"Retry-After": "75"})
 
+        if (name == "evidence-outage" and tail == ["pulls"]
+                and request.url.params["state"] == "closed" and self.calls[path] == 2):
+            return httpx.Response(502, headers={"Retry-After": "35"})
         if name.startswith("evidence-") and tail:
             return _evidence_response(name, tail, request)
         if tail in (["issues"], ["releases"]) and (
@@ -273,6 +278,7 @@ class FakeGitHub:
             "subscribers_count": 1,
             "open_issues_count": 0 if name == "disabled" else 3,
             "has_issues": name != "disabled",
+            "has_pull_requests": name != "evidence-disabled",
         }
         if name in ("evidence-future", "evidence-archived"):
             metadata["pushed_at"] = (datetime.now(UTC) + timedelta(days=1)).isoformat()

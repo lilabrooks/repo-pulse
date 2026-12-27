@@ -304,6 +304,11 @@ def verify_auth(request: Request) -> JSONResponse:
     return _auth_state("verified")
 
 
+def _cacheable(result: dict) -> bool:
+    sample = result.get("pull_requests", {})
+    return not (sample.get("error") or sample.get("inverted"))
+
+
 def _repository_data(owner: str, repo: str, section: str | None = None) -> dict | JSONResponse:
     """Cache each successful public summary or maintenance section independently."""
     if not github.valid_repository(owner, repo):
@@ -317,17 +322,29 @@ def _repository_data(owner: str, repo: str, section: str | None = None) -> dict 
         if section is None:
             result = github.fetch_summary(owner, repo)
             result["pulse"] = pulse.verdict(result)
+            if result["pull_requests"].get("error"):
+                return result
         else:
             result = github.fetch_maintenance(owner, repo, section)
         cooldown.succeeded(started)
         return result
 
-    return cache.get_or_load(key, load)
+    result = cache.get_or_load(key, load, cacheable=_cacheable)
+    if not _cacheable(result):
+        headers = {"Cache-Control": "no-store"}
+        wait = result["pull_requests"].get("retry_after_seconds")
+        if wait:
+            headers["Retry-After"] = str(wait)
+        return JSONResponse(result, headers=headers)
+    return result
 
 
 @app.get(
     "/api/repo/{owner}/{repo}", response_model=dict, responses=_REPOSITORY_ERRORS,
-    response_description="Public summary. Open counts can be null and the pulse can be unknown.",
+    response_description=(
+        "Public summary. Open counts can be null and the pulse can be unknown. "
+        "Check pull_requests.enabled and pull_requests.error before reading merge statistics."
+    ),
 )
 def repo_summary(owner: str, repo: str) -> dict | JSONResponse:
     """Normalized repository summary per docs/specs/api.md (cached, ADR 0002)."""

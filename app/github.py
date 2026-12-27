@@ -357,6 +357,7 @@ def _closed_prs(
     durations = []
     dates = []
     excluded = 0
+    inverted = 0
     for row in rows:
         if "merged_at" not in row:
             raise UnexpectedResponse()
@@ -364,10 +365,11 @@ def _closed_prs(
         if merged is None:
             continue
         created = _timestamp(row.get("created_at"))
-        if created is None or merged < created:
+        if created is None:
             raise UnexpectedResponse()
-        if merged > now:
+        if merged < created or merged > now:
             excluded += 1
+            inverted += int(merged < created)
             continue
         dates.append(merged)
         durations.append((merged - created).total_seconds())
@@ -377,6 +379,7 @@ def _closed_prs(
         "sample_size": sample_size,
         "partial": "next" in response.links or excluded > 0,
         "excluded": excluded,
+        **({"inverted": inverted} if inverted else {}),
         "merged": len(durations),
         "closed_unmerged": sample_size - len(durations),
         "median_merge_seconds": median(durations) if durations else None,
@@ -611,15 +614,33 @@ def fetch_maintenance(owner: str, repo: str, section: str) -> dict:
     return {"full_name": info["full_name"], "fetched_at": now.isoformat(), **metrics}
 
 
+def _merge_sample(api: httpx.Client, path: str, aliases: tuple[str, ...], now: datetime) -> dict:
+    """Degrade only this sample on transient failures. Keep access and quota errors blocking."""
+    try:
+        return _closed_prs(api, path, aliases, now)
+    except GitHubUnavailable as error:
+        result = {"error": "github_unavailable"}
+        if error.retry_after:
+            result["retry_after_seconds"] = error.retry_after
+        return result
+    except httpx.TimeoutException:
+        return {"error": "github_timeout"}
+    except httpx.RequestError:
+        return {"error": "github_connection"}
+
+
 def fetch_summary(owner: str, repo: str, client: httpx.Client | None = None) -> dict:
     """Return the normalized summary defined in docs/specs/api.md."""
     with _client(client) as api:
         info, path, aliases = _public_repository(api, owner, repo)
         now = datetime.now(UTC)
-        open_prs, inactivity = _open_prs(api, path, aliases, now)
+        enabled = info.get("has_pull_requests", True)
+        if not isinstance(enabled, bool):
+            raise UnexpectedResponse()
+        open_prs, inactivity = _open_prs(api, path, aliases, now) if enabled else (None, None)
         release = _latest_release(api, path, aliases, now)
         commits = _commits_last_window(api, path, aliases, now)
-        pull_requests = _closed_prs(api, path, aliases, now)
+        pull_requests = _merge_sample(api, path, aliases, now) if enabled else {"enabled": False}
     # Separate requests can disagree if a PR opened between snapshots.
     total = info["open_issues_count"]
     open_issues = total - open_prs if open_prs is not None and open_prs <= total else None
@@ -639,7 +660,7 @@ def fetch_summary(owner: str, repo: str, client: httpx.Client | None = None) -> 
         "issues": {
             "open_issues": open_issues,
             "open_prs": open_prs,
-            **({"open_prs_min": 2} if open_prs is None else {}),
+            **({"open_prs_min": 2} if enabled and open_prs is None else {}),
             "longest_inactivity_days": inactivity,
         },
         "pull_requests": pull_requests,

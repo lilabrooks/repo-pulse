@@ -2,8 +2,28 @@
 
 ## 2026-12-26
 
-- Prepared the [v2.0.0 release notes](releases/v2.0.0.md) and
-  [migration guide](migration-v2.md) for nullable counts and the new
+- Removed the standalone upgrade guide at Lila's request. The release
+  notes summarize the API changes.
+- Rechecked the release review after PR #35. The stop guidance and
+  rename handling were already in place. Restored keyboard
+  focus after verification, retries and section loads, including when an
+  action disappears. Initial keyboard probes pressed hidden buttons or
+  matched the timer. Waiting for visible controls confirmed the bug on
+  the previous build and verified the fix in Chromium.
+- Proposed [ADR 0017](adr/0017-disabled-pull-requests.md) after confirming
+  that three public repositories with PRs disabled returned 404 for both
+  lists. An anonymous lookup of `torvalds/linux` now returned a summary
+  with that setting. Ordinary 404 responses remain private.
+- With Lila's approval, proposed [ADR 0018](adr/0018-partial-merge-samples.md)
+  for the exception to ADR 0012. A transient closed-list failure preserves
+  the other results. Merges dated before creation are counted and excluded.
+  Overlapping callers share these responses without caching them.
+  ADR 0003 remains proposed.
+- All 222 offline tests and 121 Chromium tests passed. Compile and
+  documentation mapping checks passed.
+
+- Prepared the [v2.0.0 release notes](releases/v2.0.0.md) and an
+  upgrade guide for nullable counts and the new
   verdict in [ADR 0014](adr/0014-analytics-evidence.md). Updated OpenAPI
   to 2.0.0 and documented the verification header and error responses.
   The existing API validation, credential policy, cache and storage

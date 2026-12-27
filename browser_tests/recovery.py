@@ -1328,3 +1328,107 @@ def test_detail_display_and_connection_errors_preserve_results(browser, problem)
         button.click()
         expect(page.locator("#close-time")).to_have_text("6 days")
         assert fake.calls.total() == 9
+
+
+def test_disabled_prs_and_inverted_merges_do_not_erase_the_summary(browser):
+    with dashboard(browser) as (page, fake):
+        lookup(page, "analytics")
+        expect(page.locator("#closed-metrics")).to_be_visible()
+        lookup(page, "evidence-disabled")
+        expect(page.locator("#prs-disabled")).to_be_visible()
+        expect(page.locator("#pr-summary")).to_be_hidden()
+        expect(page.locator("#stat-issues")).to_have_text("Unavailable")
+        expect(page.locator("#merge-time")).to_have_text("Disabled")
+        assert fake.calls["/repos/octo/evidence-disabled/pulls"] == 0
+        page.locator("#load-issues").click()
+        expect(page.locator("#issues-details")).to_be_visible()
+        lookup(page, "evidence-inverted")
+        expect(page.locator("#prs-disabled")).to_be_hidden()
+        expect(page.locator("#pr-excluded")).to_contain_text("Excluded 1 PR with a merge date before creation")
+        expect(page.locator("#merge-basis")).to_contain_text("1 merge from 1 closed PR")
+        expect(page.locator("#merge-time")).to_have_text("1 day")
+        expect(page.locator("#stat-prs")).to_have_text("1")
+
+
+def test_closed_pr_outage_keeps_open_counts_and_allows_manual_refresh(browser):
+    with dashboard(browser) as (page, fake):
+        freeze_clock(page)
+        page.set_viewport_size({"width": 375, "height": 740})
+        lookup(page, "evidence-outage")
+        expect(page.locator("#pr-recovery")).to_contain_text("Check pulse")
+        expect(page.locator("#pr-recovery #countdown")).to_have_text("0:35")
+        expect(page.locator("#stat-prs")).to_have_text("1")
+        expect(page.locator("#stat-issues")).to_have_text("2")
+        expect(page.locator("#merge-time")).to_have_text("Unavailable")
+        expect(page.locator("#closed-metrics")).to_be_hidden()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        check = page.get_by_role("button", name="Check pulse")
+        expect(check).to_be_disabled()
+        advance(page, fake, 35)
+        expect(check).to_be_enabled()
+        assert fake.calls.total() == 5
+        check.click()
+        expect(page.locator("#closed-metrics")).to_be_visible()
+        expect(page.locator("#pr-recovery")).to_be_hidden()
+        assert fake.calls.total() == 10
+
+
+def activate(button):
+    expect(button).to_be_visible()
+    expect(button).to_be_enabled()
+    button.press("Enter")
+
+
+def test_keyboard_verify_and_section_load_keep_focus_after_failure_and_success(browser):
+    with dashboard(browser, "denied") as (page, fake):
+        verify = page.locator("#verify-token")
+        activate(verify)
+        expect(page.locator("#recovery-title")).to_contain_text("denied")
+        expect(verify).to_be_focused()
+        fake.verification = 200
+        page.keyboard.press("Enter")
+        expect(page.locator("#auth-status")).to_have_text("Token verified")
+        expect(verify).to_be_focused()
+        lookup(page, "details-outage")
+        load = page.locator("#load-issues")
+        activate(load)
+        expect(load).to_have_text("Retry issue details")
+        expect(load).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(page.locator("#issues-details")).to_be_visible()
+        expect(load).to_be_focused()
+
+
+def test_keyboard_retry_tracks_the_visible_action_or_result(browser):
+    with dashboard(browser) as (page, fake):
+        lookup(page, "unavailable")
+        retry = page.locator("#retry")
+        with page.expect_response("**/api/repo/octo/unavailable"):
+            activate(retry)
+        expect(retry).to_be_focused()
+        assert fake.calls["/repos/octo/unavailable"] == 2
+        lookup(page, "timeout")
+        activate(retry)
+        expect(page.locator("#repo-name")).to_be_focused()
+        expect(page.locator("#repo-name")).to_have_text("octo/timeout")
+        lookup(page, "details-moved")
+        activate(page.locator("#load-issues"))
+        expect(page.locator("#issues-error button")).to_be_focused()
+
+
+def test_keyboard_cooldown_and_deliberate_focus_move(browser):
+    with dashboard(browser) as (page, fake):
+        lookup(page, "details-late")
+        try:
+            activate(page.locator("#load-issues"))
+            assert fake.late_started.wait(timeout=5)
+            address = page.locator("#repo-input")
+            address.focus()
+        finally:
+            fake.release_late.set()
+        expect(page.locator("#issues-details")).to_be_visible()
+        expect(address).to_be_focused()
+        lookup(page, "details-limit")
+        activate(page.locator("#load-issues"))
+        expect(page.locator("#issues-error > strong")).to_be_focused()
+        expect(page.locator("#load-issues")).to_be_disabled()
