@@ -30,6 +30,8 @@ def test_dashboard_includes_maintenance_metrics_and_accessible_chart():
     for hook in (
         "active-days", "author-share", "author-exclusions", "release-age",
         "pr-inactivity", "pr-sample", "pr-merged", "pr-unmerged", "merge-time",
+        "summary-fetched", "counts-note", "author-basis", "merge-basis", "merge-rate",
+        "merge-range", "pr-excluded", "issue-range", "issue-coverage", "release-range",
     ):
         assert f'id="{hook}"' in page
     assert 'id="commit-chart" role="img" hidden' in page
@@ -52,3 +54,5 @@ def test_maintenance_details_are_separate_optional_sections():
         assert f'id="load-{key}" aria-controls="{key}-details"' in page
         assert f'id="{key}-details" hidden' in page
         assert f'id="{key}-error" class="detail-error" hidden' in page
+        assert f'id="{key}-fetched"' in page
+        assert f'id="{key}-coverage-note"' in page

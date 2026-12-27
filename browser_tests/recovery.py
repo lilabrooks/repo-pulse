@@ -5,6 +5,7 @@ import socket
 import threading
 import time
 from contextlib import ExitStack, contextmanager
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import uvicorn
@@ -791,6 +792,7 @@ def test_maintenance_analytics_on_mobile(browser):
         expect(page.locator("#stat-release")).to_have_text("v2.8.4")
         expect(page.locator("#release-age")).to_contain_text("12 days ago")
         expect(page.locator("#author-count")).to_have_text("5 linked authors")
+        expect(page.locator("#author-basis")).to_contain_text("64 of 80 commits linked to users")
         expect(page.locator("#author-share")).to_have_text("50%")
         expect(page.locator("#author-detail")).to_contain_text("32 of 64 linked commits")
         expect(page.locator("#author-exclusions")).to_contain_text("8 bot")
@@ -825,6 +827,132 @@ def test_partial_and_empty_analytics_replace_previous_results(browser):
         expect(page.locator("#pr-sample")).to_have_text("No closed PRs")
         expect(page.locator("#merge-time")).to_have_text("No merges")
         assert fake.calls.total() == 15
+
+
+@pytest.mark.parametrize("name, prs, reason", [
+    ("evidence-next", "At least 2", "exact PR count"),
+    ("evidence-conflict", "4", "totals disagree"),
+])
+def test_uncertain_open_counts_preserve_other_results(browser, name, prs, reason):
+    with dashboard(browser) as (page, fake):
+        lookup(page, name)
+        expect(page.locator("#stat-prs")).to_have_text(prs)
+        expect(page.locator("#stat-issues")).to_have_text("Unavailable")
+        expect(page.locator("#counts-note")).to_contain_text(reason)
+        expect(page.locator("#pr-inactivity")).to_contain_text("days")
+        expect(page.locator("#commit-chart")).to_be_visible()
+        assert fake.calls.total() == 5
+        lookup(page, "analytics")
+        expect(page.locator("#stat-issues")).to_have_text("142")
+        expect(page.locator("#counts-note")).not_to_be_visible()
+        assert fake.calls.total() == 10
+
+
+def test_future_and_undated_activity_affect_all_indicators_consistently(browser):
+    with dashboard(browser) as (page, fake):
+        lookup(page, "evidence-future")
+        expect(page.locator("#pulse-banner")).to_contain_text("UNKNOWN")
+        expect(page.locator("#pulse-banner")).to_contain_text("in the future")
+        expect(page.locator("#pulse-banner")).to_contain_text("commit count unavailable")
+        expect(page.locator("#stat-commits")).to_have_text("Unavailable")
+        expect(page.locator("#author-count")).to_have_text("Unavailable")
+        expect(page.locator("#author-share")).to_have_text("Unavailable")
+        expect(page.locator("#chart-note")).to_contain_text("Excluded 1 commit outside")
+        expect(page.locator("#commit-chart")).to_be_hidden()
+        expect(page.locator("#pr-excluded")).to_contain_text("Excluded 1 future-dated merge")
+        expect(page.locator("#pr-merged")).to_have_text("1")
+        expect(page.locator("#pr-unmerged")).to_have_text("0")
+        expect(page.locator("#merge-time")).to_have_text("1 day")
+        expect(page.locator("#merge-range")).to_contain_text("2022-04-11")
+        assert fake.calls.total() == 5
+        lookup(page, "evidence-mixed")
+        expect(page.locator("#pulse-banner")).to_contain_text("2 commits")
+        expect(page.locator("#stat-commits")).to_have_text("2")
+        expect(page.locator("#author-count")).to_have_text("1 linked author")
+        expect(page.locator("#author-share")).to_have_text("100%")
+        expect(page.locator("#author-detail")).to_contain_text("2 of 2 linked commits")
+        expect(page.locator("#chart-note")).to_contain_text("Excluded 2 commits outside")
+        expect(page.locator("#chart-note")).to_contain_text("Included 1 commit without a date")
+        expect(page.locator("#commit-chart")).to_be_hidden()
+        expect(page.locator("#pr-excluded")).not_to_be_visible()
+        assert fake.calls.total() == 10
+        lookup(page, "evidence-archived")
+        expect(page.locator("#pulse-banner")).to_contain_text("ARCHIVED")
+        assert fake.calls.total() == 15
+
+
+def test_small_samples_explain_denominators_and_partial_intervals_on_mobile(browser):
+    with dashboard(browser) as (page, fake):
+        page.set_viewport_size({"width": 320, "height": 720})
+        lookup(page, "evidence-small")
+        expect(page.locator("#merge-time")).to_have_text("1 day")
+        for evidence in ("1 merge from 50 closed PRs", "Partial sample", "Limited evidence"):
+            expect(page.locator("#merge-basis")).to_contain_text(evidence)
+        expect(page.locator("#merge-rate")).to_have_text("2%")
+        expect(page.locator("#merge-note")).to_contain_text("First review")
+        expect(page.locator("#merge-range")).to_contain_text("2022-04-11")
+        assert fake.calls.total() == 5
+        page.locator("#load-issues").click()
+        expect(page.locator("#closed-week")).to_have_text("100% (1 of 1)")
+        expect(page.locator("#issue-scope")).to_contain_text("Only sampled closed issues count")
+        expect(page.locator("#issue-coverage")).to_contain_text("Scanned 100 items. Excluded 99 PRs.")
+        expect(page.locator("#issue-coverage")).to_contain_text("Limited evidence")
+        expect(page.locator("#issue-range")).to_contain_text("2022-04-12")
+        expect(page.locator("#issues-coverage-note")).to_contain_text("More pages available")
+        assert fake.calls.total() == 7
+        page.locator("#load-releases").click()
+        expect(page.locator("#release-count")).to_have_text("At least 4")
+        expect(page.locator("#interval-label")).to_have_text("Median interval in sample")
+        expect(page.locator("#release-interval")).to_have_text("30 days")
+        expect(page.locator("#releases-coverage-note")).to_contain_text("More pages available")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert fake.calls.total() == 9
+
+
+def test_future_dates_leave_no_measurable_merges_closures_or_releases(browser):
+    with dashboard(browser) as (page, fake):
+        lookup(page, "evidence-filtered")
+        expect(page.locator("#pr-sample")).to_contain_text("No eligible records")
+        expect(page.locator("#merge-time")).to_have_text("Unavailable")
+        expect(page.locator("#merge-rate")).to_be_empty()
+        expect(page.locator("#release-age")).to_have_text("Age unavailable")
+        expect(page.locator("#release-date")).to_be_empty()
+        for section in ("issues", "releases"):
+            page.locator(f"#load-{section}").click()
+            expect(page.locator(f"#{section}-coverage-note")).to_have_text(
+                "Skipped 1 record with missing or future dates."
+            )
+        for field in ("close-time", "closed-week", "release-count", "release-interval"):
+            expect(page.locator(f"#{field}")).to_have_text("Unavailable")
+        assert fake.calls.total() == 9
+
+
+def test_event_ranges_and_independent_fetch_times_survive_cache_hits(browser, monkeypatch):
+    # Advance server time between fetches. The browser is in Toronto, dates are UTC.
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz):
+            return (datetime(2028, 1, 1, 12, tzinfo=UTC) + timedelta(seconds=fake.elapsed)).astimezone(tz)
+
+    with dashboard(browser) as (page, fake):
+        monkeypatch.setattr("browser_tests.server.datetime", Clock)
+        monkeypatch.setattr("app.github.datetime", Clock)
+        for _ in range(2):
+            lookup(page, "analytics")
+            expect(page.locator("#summary-fetched")).to_be_visible()
+            expect(page.locator("#summary-fetched")).to_have_text("As of 2028-01-01 12:00:00 UTC")
+            expect(page.locator("#merge-range")).to_contain_text(re.compile("2027-11-12.*2027-12-31"))
+            fake.elapsed += 30
+            page.locator("#load-issues").click()
+            expect(page.locator("#issues-fetched")).to_be_visible()
+            expect(page.locator("#issues-fetched")).to_have_text("As of 2028-01-01 12:00:30 UTC")
+            expect(page.locator("#issue-range")).to_contain_text(re.compile("2027-12-28.*2027-12-31"))
+            fake.elapsed += 30
+            page.locator("#load-releases").click()
+            expect(page.locator("#releases-fetched")).to_be_visible()
+            expect(page.locator("#releases-fetched")).to_have_text("As of 2028-01-01 12:01:00 UTC")
+            expect(page.locator("#release-range")).to_contain_text(re.compile("2027-09-21.*2027-12-20"))
+            assert fake.calls.total() == 9
 
 
 def test_closed_pull_request_limit_requires_manual_retry(browser):
@@ -917,6 +1045,10 @@ def test_maintenance_details_disclose_limits(browser, name, issue_note, release_
         elif name == "incomplete":
             expect(page.locator("#release-count")).to_have_text("Unavailable")
             expect(page.locator("#closed-week")).to_have_text("Unavailable")
+            for section in ("issues", "releases"):
+                expect(page.locator(f"#{section}-coverage-note")).to_contain_text(
+                    "Skipped 1 record with missing or future dates."
+                )
         else:
             expect(page.locator("#release-count")).to_have_text("0")
 
@@ -1053,7 +1185,7 @@ def test_maintenance_details_wait_survives_edit(browser):
         assert fake.calls["/repos/octo/details-limit/issues"] == 1
 
 
-@pytest.mark.parametrize("problem", ["incomplete", "disconnect"])
+@pytest.mark.parametrize("problem", ["incomplete", "disconnect", "invalid-fetch-time", "missing-event-date"])
 def test_detail_display_and_connection_errors_preserve_results(browser, problem):
     with dashboard(browser) as (page, fake):
         lookup(page, "analytics")
@@ -1063,6 +1195,10 @@ def test_detail_display_and_connection_errors_preserve_results(browser, problem)
         def interrupt(route):
             if problem == "disconnect":
                 route.abort()
+            elif problem in ("invalid-fetch-time", "missing-event-date"):
+                response = route.fetch()
+                invalid = {"fetched_at": "bad-date"} if problem == "invalid-fetch-time" else {"first_event_at": None}
+                route.fulfill(response=response, json={**response.json(), **invalid})
             else:
                 route.fulfill(json={"full_name": "octo/analytics", "sample_size": 4})
 

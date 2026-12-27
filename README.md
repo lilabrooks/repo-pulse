@@ -51,28 +51,39 @@ not affect the verdict.
 | Active | Last push was 0–7 days ago. |
 | Quiet | Last push was 8–90 days ago. |
 | Dormant | Last push was over 90 days ago, or no push was recorded. |
+| Unknown | The reported push is in the future. Check your system clock. |
 | Archived | GitHub marks the repository as archived. This overrides the other verdicts. |
 
 ## Maintenance
 
 Read these measures alongside the verdict. A recent push can earn an
 **Active** label even when contributions have been waiting for months.
+Check the fetch time and the dates of the events behind each result.
+For example, a one-day median based on a single merge two years ago
+tells you little about how quickly a new contribution might land today.
 
 - **Commit activity** shows the distribution of default-branch commit dates.
-  Each bar covers 24 hours. If there are more than 100 commits, the
-  dashboard shows **100+** and hides the incomplete chart.
-- **Contributors** shows how much of the work comes from one account.
-  The top author's share uses only commits linked to individual users.
+  Each bar covers 24 hours. A **+** means more commits exist beyond the
+  first page. Repo Pulse hides incomplete charts and excludes dates outside
+  the 30-day window. It flags undated commits that GitHub returned for
+  that window and includes them in totals and participation.
+- **Contributors** shows the largest share of commits linked to one user.
+  This measures commit concentration. It cannot tell you how much work
+  each person did or who maintains the project.
   Bots and unlinked authors are counted separately. On busy projects,
   the sample covers only the first 100 commits GitHub returns.
 - **Release age** measures time since publication of the release GitHub
   marks as latest. Some projects publish packages without GitHub releases.
 - **Open pull requests** show how long the least recently updated PR
   has gone without an update. A single old draft can dominate this number.
+  If GitHub omits the last page while indicating more results, the dashboard
+  shows a minimum PR count. The open issue count is unavailable in that case
+  or when the PR count exceeds the combined total.
 - **Time to merge** uses up to 50 closed PRs ordered by their last update.
   The median runs from creation to merge, including draft time. PRs closed
   without merging count toward the sample but don't affect the median.
-  A PR can sit in draft for days before anyone requests a review.
+  The merge percentage uses the sampled closed PRs as its denominator.
+  Neither measure tells you how quickly a reviewer first responded.
 
 ### Explore maintenance details
 
@@ -83,14 +94,16 @@ show loaded results without spending more quota.
 
 | Action | What to look for |
 | --- | --- |
-| **Load issue details** | Median time from opening to closing an issue and the share closed within seven days. A closure can include a duplicate or a decision to decline a request. |
-| **Load release details** | Number of stable GitHub releases published in the past 365 days and the median time between them. Two publication dates are needed to measure an interval. |
+| **Load issue details** | Median time to close and the share of sampled closed issues that closed within seven days. This excludes unresolved issues. Closures can include duplicates and declined requests. |
+| **Load release details** | Stable GitHub releases published in the past 365 days and the median gap between those publications. Two qualifying releases are needed to measure an interval. |
 
 Each section uses one page of up to 100 items. The issue sample starts with
 the most recently updated closed items and excludes pull requests. Release
 statistics exclude drafts and prereleases. A partial sample means there
 are more pages or some dates are unusable. Treat the figures as observations
-from that sample. A partial release count is a lower bound.
+from that sample. A partial release count is a lower bound. Missing
+releases can change the median interval. Check how many issues remain
+after filtering. A page with 99 PRs and one issue can show **100% (1 of 1)**.
 
 <details>
 <summary>Screenshot · An issue lookup fails while release details remain available</summary>
@@ -103,6 +116,7 @@ A fresh summary normally costs five GitHub requests. Each additional
 section normally costs two, one to recheck public visibility and one to
 fetch the data. The server caches each successful result separately for
 five minutes, even if the repository becomes private during that time.
+Each section keeps its original fetch time on a cache hit.
 Editing the address or running a new lookup clears the displayed results.
 
 ## Optional GitHub token

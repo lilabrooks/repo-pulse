@@ -21,7 +21,11 @@ The dashboard is hand-written static HTML/CSS/JS under `static/`, served by the 
 - For a connection timeout, include network, VPN and firewall checks. For response timeouts, direct the user to GitHub Status. A 403 after repeated sign-in failures can be temporary. Give SSO instructions only when required, use fixed settings links and never advise granting write access. A successful rename displays the public destination.
 - Choose the recovery title and numbered instructions from the API error code. Display `detail` as plain text under **API details**. Every repository 404 gets the same correction steps and an **Edit repository** action that focuses and selects the input. Do not distinguish missing from non-public repositories.
 - Use the API error code and HTTP status for recovery actions. Link to [GitHub Status](https://www.githubstatus.com/) for service failures and timeouts. Keep token and rate-limit guidance distinct. A failure to reach the local backend gets a `make run` hint. Never retry automatically.
-- Rendered view: a pulse banner colored by verdict (`active` green, `quiet` amber, `dormant` red, `archived` gray) with the verdict reasons, stat cards (stars, forks, watchers, open issues, open PRs, commits in 30 days, latest release or "none", license or "none detected"), and a link to the repository on GitHub.
+- Show the pulse verdict with reasons. Use green for active, amber for quiet,
+  red for dormant and gray for archived. A future push gives an unknown
+  verdict unless the repository is archived. Include stars, forks, watchers,
+  open issues and PRs, commits in 30 days, the latest stable GitHub release,
+  license and a link to the repository on GitHub.
 - Dark and light color schemes follow `prefers-color-scheme`.
 
 # Maintenance analytics
@@ -31,6 +35,15 @@ release's publication age when available and the longest inactivity among
 open PRs. Show the closed PR sample size, merged and unmerged counts and
 median time from creation to merge for merged PRs. Explain the update
 ordering and distinguish an empty sample from a zero duration.
+Show the merged count and closed PR denominator next to the median.
+Give the merged percentage, date range of actual merges and any sample
+limitations. Explain that elapsed time includes drafts and does not measure
+first review time. Mark a median based on one merge as limited evidence.
+
+Show a lower bound for open PRs when the last page is unknown. Explain
+why the open issue count is unavailable when PR counts are uncertain
+or conflict with the combined total. Display the UTC fetch time for the
+summary and each loaded section. Retain it when showing cached data.
 
 Show daily commit counts in chronological order with an accessible text
 alternative and the number of active days. Suppress an incomplete chart.
@@ -38,6 +51,8 @@ When more commits exist, show 100+ and scope contributor statistics to the
 sample. Compute the largest author's percentage over linked user commits,
 excluding bots and unlinked commits. Explain exclusions and avoid a
 percentage when the denominator is zero. See [ADR 0012](../adr/0012-maintenance-analytics.md).
+Explain excluded out-of-window commits and included undated rows.
+Avoid implying a complete 30-day history when dates are unavailable.
 
 ## Optional details
 
@@ -50,10 +65,15 @@ explicit request, using the repository returned by the summary.
   closed within seven days. Explain that the list uses update order and
   excludes PRs. Treat disabled tracking, no closed issues and missing dates
   as distinct from a zero median.
+  Show how many items were examined and how many were PRs. Qualify the
+  percentage as applying to sampled closures and flag a single observation.
 - For releases show the stable sample size, number published in the past
   365 days and median gap in that window. Explain missing intervals when
   fewer than two releases qualify. Flag incomplete samples and avoid
   presenting a partial count as an exact annual total.
+- Show the observed range of closure or publication dates. Distinguish
+  additional pages from records skipped for missing or future dates.
+  Identify intervals calculated from a partial release sample.
 - Keep the summary and successful sibling section when a detail fails.
   Identify the affected section, give actionable recovery guidance and
   allow retry of that section alone. Verification stays explicit.
@@ -66,7 +86,8 @@ explicit request, using the repository returned by the summary.
   If the verified repository name changes between requests, ask the user
   to check the new address instead of combining results across names.
 
-See [ADR 0013](../adr/0013-optional-maintenance-details.md).
+See [ADR 0013](../adr/0013-optional-maintenance-details.md) and
+[ADR 0014](../adr/0014-analytics-evidence.md).
 
 # Recovery controls
 

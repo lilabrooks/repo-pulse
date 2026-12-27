@@ -71,15 +71,36 @@
       <div><dt>Forks</dt><dd id="stat-forks"></dd></div>
       <div><dt>Watchers</dt><dd id="stat-watchers"></dd></div>
       <div><dt>Open issues</dt><dd id="stat-issues"></dd></div>
+      <div><dt>License</dt><dd id="stat-license"></dd></div>
     </dl>
+    <p class="label" id="counts-note"></p>
 
     <section id="indicators" aria-labelledby="indicators-title">
-      <h3 id="indicators-title">Maintenance indicators</h3>
+      <div class="row">
+        <h3 id="indicators-title">Maintenance indicators</h3>
+        <span class="label" id="summary-fetched"></span>
+      </div>
       <dl>
-        <div><dt>Development · 30d</dt><dd id="active-days"></dd></div>
-        <div><dt id="participation">Participation · 30d</dt><dd id="author-count"></dd></div>
-        <div><dt>Median PR merge</dt><dd id="merge-time"></dd></div>
-        <div><dt>Latest release</dt><dd><span id="release-age"></span><span id="no-release">No release</span></dd></div>
+        <div>
+          <dt>Development · 30d</dt>
+          <dd id="active-days"></dd>
+          <dd class="basis">Default branch<br>Rolling 24-hour days</dd>
+        </div>
+        <div>
+          <dt id="participation">Participation · 30d</dt>
+          <dd id="author-count"></dd>
+          <dd class="basis" id="author-basis"></dd>
+        </div>
+        <div>
+          <dt>Median PR merge</dt>
+          <dd id="merge-time"></dd>
+          <dd class="basis" id="merge-basis"></dd>
+        </div>
+        <div>
+          <dt>Latest stable release</dt>
+          <dd><span id="release-age"></span><span id="no-release">None on GitHub</span></dd>
+          <dd class="basis"><span id="stat-release"></span> <span id="release-date"></span></dd>
+        </div>
       </dl>
     </section>
 
@@ -112,10 +133,12 @@
         <div>
           <strong id="pr-sample"></strong>
           <dl class="metrics">
-            <div class="row"><dt>Merged</dt><dd id="pr-merged"></dd></div>
+            <div class="row"><dt>Merged</dt><dd><span id="pr-merged"></span> <span id="merge-rate"></span></dd></div>
             <div class="row"><dt>Closed without merging</dt><dd id="pr-unmerged"></dd></div>
           </dl>
-          <p class="label" id="merge-note">The median covers creation to merge, including draft time.</p>
+          <p class="label" id="merge-range"></p>
+          <p class="label" id="pr-excluded"></p>
+          <p class="label" id="merge-note">Time to merge includes drafts and starts at creation. First review time can differ.</p>
         </div>
         <div>
           <strong>Open PRs</strong>
@@ -123,14 +146,10 @@
             <div class="row"><dt>Open now</dt><dd id="stat-prs"></dd></div>
             <div class="row"><dt>Longest inactivity</dt><dd id="pr-inactivity"></dd></div>
           </dl>
+          <p class="label" id="inactivity-note">Time since the least recently updated PR changed. A single draft can set this value.</p>
         </div>
       </div>
     </section>
-
-    <dl class="panel split">
-      <div><dt>Latest release</dt><dd><strong id="stat-release"></strong> <span id="release-date" class="label"></span></dd></div>
-      <div><dt>License</dt><dd><strong id="stat-license"></strong></dd></div>
-    </dl>
 
     <section id="maintenance" aria-labelledby="maintenance-title">
       <h3 id="maintenance-title">Explore maintenance details</h3>
@@ -142,11 +161,17 @@
           <div role="status" aria-atomic="true">
             <div id="issues-details" hidden>
               <strong id="issue-sample"></strong>
+              <p class="label" id="issue-range"></p>
               <dl class="metrics">
                 <div class="row"><dt>Median time to close</dt><dd id="close-time"></dd></div>
                 <div class="row"><dt>Closed within 7 days</dt><dd id="closed-week"></dd></div>
               </dl>
-              <p class="label">Closure can include duplicates and declined requests.</p>
+              <p class="label" id="issue-scope">Only sampled closed issues count, including duplicates and declined requests. Open issues are excluded.</p>
+              <div class="coverage">
+                <p id="issue-coverage"></p>
+                <p id="issues-coverage-note"></p>
+                <p id="issues-fetched"></p>
+              </div>
             </div>
             <div id="issues-error" class="detail-error" hidden></div>
           </div>
@@ -160,9 +185,14 @@
               <strong id="release-sample"></strong>
               <dl class="metrics">
                 <div class="row"><dt>Last 365 days</dt><dd id="release-count"></dd></div>
-                <div class="row"><dt>Median interval</dt><dd id="release-interval"></dd></div>
+                <div class="row"><dt id="interval-label">Median interval</dt><dd id="release-interval"></dd></div>
               </dl>
-              <p class="label">Intervals require at least two releases in those 365 days.</p>
+              <p class="label" id="release-range"></p>
+              <p class="label" id="interval-note">Intervals require at least two releases in those 365 days.</p>
+              <div class="coverage">
+                <p id="releases-coverage-note"></p>
+                <p id="releases-fetched"></p>
+              </div>
             </div>
             <div id="releases-error" class="detail-error" hidden></div>
           </div>

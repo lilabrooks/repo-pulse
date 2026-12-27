@@ -2,6 +2,19 @@
 
 ## 2026-12-26
 
+- Corrected uncertain PR and issue totals, excluded out-of-window commits
+  and future merges, and marked future pushes unknown unless archived.
+  Updated the future-commit test with owner approval. The dashboard shows
+  sample sizes, limitations, event dates and separate UTC fetch times.
+  Refreshed the README screenshots. Proposed [ADR 0014](adr/0014-analytics-evidence.md)
+  for the API changes. ADR 0003 remains proposed.
+- An intermediate test run caught two exact response assertions while the
+  maintenance schema was changing. Extended both with the new fields.
+  All 199 offline tests passed with the existing Starlette deprecation
+  warning. All 111 Chromium tests passed with mocked GitHub responses.
+  Also checked 320px dark mode, inconsistent pagination and the five-call
+  summary plus two calls per optional section. Compilation and OKF passed.
+
 - Documented how to retry issue and release details without clearing
   other results. Clarified the Python backend and static JavaScript
   frontend in [ADR 0004](adr/0004-github-actions-ci.md) and the public
