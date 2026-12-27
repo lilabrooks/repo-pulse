@@ -2,6 +2,24 @@
 
 ## 2026-12-26
 
+- Added separate maintenance indicators and optional issue closure and
+  release frequency panels. Each panel checks public visibility, samples
+  up to 100 items and caches successful aggregates separately for five
+  minutes. A failed panel offers a targeted retry alongside the other
+  results. The summary still takes five GitHub calls before redirects.
+  Proposed [ADR 0013](adr/0013-optional-maintenance-details.md) for the
+  new API and cache keys, covering the OKF caching suggestion. Updated
+  both specs and README screenshots. ADR 0003 remains proposed.
+- Verified in Chromium with simulated GitHub responses at widths from
+  320 to 980 pixels. Checked full, partial, missing and disabled data,
+  single releases, permissions, rejected tokens, upstream failures and
+  primary and secondary limits. Fixed a service delay label that could
+  imply rate limiting. Tested stale responses, renames, shared waits,
+  cache reuse and retries confined to the failed section. All 190 core
+  tests and 103 browser tests passed, including malformed section data
+  and local disconnects. Compilation and OKF checks passed. The existing
+  Starlette deprecation warning remains.
+
 - Clarified which README examples contact GitHub, how Repo Pulse validates
   repository paths in [ADR 0001](adr/0001-python-web-stack.md) and when
   the shared cooldown blocks verification in [ADR 0010](adr/0010-guided-recovery.md).

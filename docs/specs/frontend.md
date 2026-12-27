@@ -39,6 +39,35 @@ sample. Compute the largest author's percentage over linked user commits,
 excluding bots and unlinked commits. Explain exclusions and avoid a
 percentage when the denominator is zero. See [ADR 0012](../adr/0012-maintenance-analytics.md).
 
+## Optional details
+
+Show development, participation, PR handling and release age as separate
+indicators. Keep the activity verdict independent of these measures.
+Label a partial closed PR sample. Load issue and release details only on
+explicit request, using the repository returned by the summary.
+
+- For issues show the sample size, median time to close and fraction
+  closed within seven days. Explain that the list uses update order and
+  excludes PRs. Treat disabled tracking, no closed issues and missing dates
+  as distinct from a zero median.
+- For releases show the stable sample size, number published in the past
+  365 days and median gap in that window. Explain missing intervals when
+  fewer than two releases qualify. Flag incomplete samples and avoid
+  presenting a partial count as an exact annual total.
+- Keep the summary and successful sibling section when a detail fails.
+  Identify the affected section, give actionable recovery guidance and
+  allow retry of that section alone. Verification stays explicit.
+  Distinguish a malformed section response from a disconnected local
+  server. Only display metrics when the counts and medians are usable.
+  Let users hide and show a loaded section without another request.
+  Apply shared waits to all controls. Never start a request at expiry.
+  Invalidate expanded results on input edits and new lookups. Ignore late
+  responses for the old repository while honoring throttling.
+  If the verified repository name changes between requests, ask the user
+  to check the new address instead of combining results across names.
+
+See [ADR 0013](../adr/0013-optional-maintenance-details.md).
+
 # Recovery controls
 
 On load and after successful or failed API lookups, read `/api/auth/status`

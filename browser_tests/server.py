@@ -18,6 +18,50 @@ from app import cache, cooldown, github
 from app.main import app
 
 
+def _maintenance_response(name, section, request, first):
+    now = datetime.now(UTC)
+
+    def ago(days):
+        return (now - timedelta(days=days)).isoformat()
+
+    headers = {"Link": f'<{request.url}&page=2>; rel="next"'} if name == "busy" else {}
+    if section == "issues":
+        if first:
+            if name == "details-primary":
+                return httpx.Response(403, headers={"X-RateLimit-Remaining": "0", "Retry-After": "75"})
+            if name == "details-limit":
+                return httpx.Response(429, headers={"Retry-After": "75"})
+            if name == "details-delay":
+                return httpx.Response(502, headers={"Retry-After": "75"})
+            failures = {"details-denied": 403, "details-token": 401,
+                        "details-outage": 502, "details-missing": 404}
+            if name in failures:
+                return httpx.Response(failures[name], json={"message": "hidden-details"})
+        rows = [
+            {"created_at": ago(age + lifetime), "closed_at": ago(age)}
+            for age, lifetime in enumerate((1, 5, 7, 19), start=1)
+        ]
+        rows.append({"pull_request": {}, "created_at": ago(100), "closed_at": ago(5)})
+        if name == "incomplete":
+            rows = [{"created_at": ago(1), "closed_at": None}]
+    else:
+        if name == "details-contents" and first:
+            return httpx.Response(403)
+        rows = [
+            {"draft": False, "prerelease": False, "published_at": ago(age)}
+            for age in (12, 32, 72, 102, 412)
+        ]
+        rows.extend([
+            {"draft": True, "prerelease": False, "published_at": ago(3), "name": "hidden-draft"},
+            {"draft": False, "prerelease": True, "published_at": ago(8)},
+        ])
+        if name == "incomplete":
+            rows = [{"draft": False, "prerelease": False, "published_at": None}]
+        if name == "details-single":
+            rows = rows[:1]
+    return httpx.Response(200, json=rows, headers=headers)
+
+
 def _activity_response(tail, request, busy):
     now = datetime.now(UTC)
 
@@ -34,7 +78,7 @@ def _activity_response(tail, request, busy):
             {"created_at": ago(i + 2.5), "merged_at": ago(i) if i % 6 else None,
              "closed_at": ago(i)}
             for i in range(1, 51)
-        ])
+        ], headers={"Link": f'<{request.url}&page=2>; rel="next"'} if busy else {})
     assert tail == ["commits"]
     counts = [2, 0, 3, 5, 0, 1, 4, 7, 1, 0, 0, 5, 3, 6, 0,
               4, 0, 2, 3, 0, 0, 6, 4, 8, 2, 3, 1, 0, 7, 3]
@@ -69,6 +113,8 @@ class FakeGitHub:
 
         if path == "/repos/octo/renamed":
             return httpx.Response(301, headers={"Location": "https://api.github.com/repositories/42"})
+        if path == "/repos/octo/details-moved" and self.calls[path] > 1:
+            return httpx.Response(301, headers={"Location": "/repos/octo/analytics"})
         if path.startswith("/repositories/42"):
             path = path.replace("/repositories/42", "/repos/octo/hello", 1)
         if path == "/repos/octo/redirect-private":
@@ -140,6 +186,17 @@ class FakeGitHub:
         if name == "secondary" or (name == "retry" and not tail and self.calls[path] == 1):
             return httpx.Response(429, headers={"Retry-After": "75"})
 
+        if tail in (["issues"], ["releases"]) and (
+            name in ("analytics", "busy", "incomplete") or name.startswith("details-")
+        ):
+            if name in ("details-late", "details-late-limit") and tail == ["issues"]:
+                self.late_started.set()
+                assert self.release_late.wait(timeout=10), "Expected new lookup before issue results"
+                if name == "details-late-limit":
+                    return httpx.Response(429, headers={"Retry-After": "30"})
+            return _maintenance_response(name, tail[0], request, self.calls[path] == 1)
+        if tail == ["releases", "latest"] and name.startswith("details-"):
+            return _activity_response(tail, request, False)
         if name in ("analytics", "busy") and tail:
             return _activity_response(tail, request, name == "busy")
         if name == "incomplete":
@@ -164,7 +221,8 @@ class FakeGitHub:
             "stargazers_count": 12,
             "forks_count": 2,
             "subscribers_count": 1,
-            "open_issues_count": 3,
+            "open_issues_count": 0 if name == "disabled" else 3,
+            "has_issues": name != "disabled",
         }
         if name in ("analytics", "busy"):
             metadata.update(

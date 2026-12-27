@@ -1,4 +1,4 @@
-/* Repo Pulse dashboard: consumes GET /api/repo/{owner}/{repo} per docs/specs/api.md. */
+/* Repo Pulse dashboard. API contract in docs/specs/api.md. */
 
 const form = document.getElementById("repo-form");
 const input = document.getElementById("repo-input");
@@ -43,7 +43,7 @@ function age(days) {
   return days === 0 ? "less than a day" : quantity(days, "day");
 }
 
-function mergeDuration(seconds) {
+function duration(seconds) {
   if (seconds < 60) return "Under a minute";
   const hours = seconds / 3600;
   if (hours < 1) return quantity(Math.round(seconds / 60), "minute");
@@ -55,6 +55,7 @@ function renderActivity(activity) {
   const count = activity.commits_last_30d;
   const partial = activity.commits_truncated;
   const daily = activity.daily_commits;
+  setText("participation", partial ? "Participation · sample" : "Participation · 30d");
   setText("stat-commits", count + (partial ? "+" : ""));
   setText("commit-unit", count === 1 ? "commit" : "commits");
   setText("active-days", partial ? "Partial sample" :
@@ -97,12 +98,11 @@ function renderPullRequests(issues, pulls) {
   setText("stat-prs", issues.open_prs.toLocaleString());
   setText("pr-inactivity", !issues.open_prs ? "No open PRs" :
     issues.longest_inactivity_days == null ? "Unavailable" : age(issues.longest_inactivity_days));
-  setText("pr-sample", pulls.sample_size ?
-    quantity(pulls.sample_size, "most recently updated closed PR") : "No closed PRs");
+  setText("pr-sample", sampleLabel(pulls, "most recently updated closed PR", "No closed PRs"));
   setText("pr-merged", pulls.merged);
   setText("pr-unmerged", pulls.closed_unmerged);
   setText("merge-time", !pulls.merged ? "No merges" :
-    pulls.median_merge_seconds == null ? "Unavailable" : mergeDuration(pulls.median_merge_seconds));
+    pulls.median_merge_seconds == null ? "Unavailable" : duration(pulls.median_merge_seconds));
   document.getElementById("merge-note").hidden = pulls.median_merge_seconds == null;
 }
 
@@ -121,12 +121,83 @@ function render(data) {
   renderPullRequests(data.issues, data.pull_requests);
   const date = data.release?.published_at;
   setText("stat-release", data.release?.tag || "none");
-  setText("release-age", !data.release ? "" : !date ? "Publication date unavailable" :
-    (data.release.age_days == null ? "" : "Published " + age(data.release.age_days) + " ago · ") + date.slice(0, 10));
+  setText("release-date", date ? "· " + date.slice(0, 10) : "");
+  setText("release-age", !data.release ? "" : data.release.age_days == null ? "Age unavailable" :
+    age(data.release.age_days) + " ago");
+  document.getElementById("no-release").hidden = Boolean(data.release);
   setText("stat-license", data.repo.license || "none detected");
   document.getElementById("repo-link").href = data.repo.html_url;
 
+  currentRepo = data.repo.full_name;
   dashboard.hidden = false;
+}
+
+function sampleLabel(data, unit, empty) {
+  const count = data.sample_size;
+  if (data.partial) return "Partial sample · " + (count ? quantity(count, unit) : "No eligible records");
+  return count ? quantity(count, unit) : empty;
+}
+
+function renderIssues(data) {
+  const count = data.sample_size;
+  setText("issue-sample", data.enabled ?
+    sampleLabel(data, "closed issue", "No closed issues") : "Issues are disabled");
+  setText("close-time", data.median_close_seconds == null ? "Unavailable" : duration(data.median_close_seconds));
+  const closed = data.closed_within_7d;
+  setText("closed-week", count ?
+    Math.round(100 * closed / count) + "% (" + closed + " of " + count + ")" : "Unavailable");
+}
+
+function renderReleases(data) {
+  setText("release-sample", sampleLabel(data, "stable release", "No stable releases"));
+  const count = data.releases_last_year;
+  setText("release-count", data.partial ? (count ? "At least " + count : "Unavailable") : count);
+  setText("release-interval", data.median_interval_seconds == null ?
+    "Unavailable" : duration(data.median_interval_seconds));
+}
+
+const sections = {
+  issues: { label: "issue details", render: renderIssues },
+  releases: { label: "release details", render: renderReleases },
+};
+let currentRepo = null;
+for (const [key, section] of Object.entries(sections)) {
+  section.button = document.getElementById("load-" + key);
+  section.result = document.getElementById(key + "-details");
+  section.error = document.getElementById(key + "-error");
+  section.button.addEventListener("click", () => {
+    if (!section.loaded) {
+      request(false, key);
+      return;
+    }
+    section.result.hidden = !section.result.hidden;
+    section.button.setAttribute("aria-expanded", String(!section.result.hidden));
+    section.button.textContent = (section.result.hidden ? "Show " : "Hide ") + section.label;
+  });
+}
+
+function resetSections() {
+  currentRepo = null;
+  for (const section of Object.values(sections)) {
+    section.loaded = false;
+    section.result.hidden = section.error.hidden = true;
+    section.button.textContent = "Load " + section.label;
+    section.button.setAttribute("aria-expanded", "false");
+  }
+}
+
+// A malformed response must not turn into a zero count or a disabled tracker.
+function usableSection(key, data) {
+  if (!data || typeof data.full_name !== "string" || !data.full_name ||
+      typeof data.partial !== "boolean" || !Number.isInteger(data.sample_size) ||
+      data.sample_size < 0 || data.sample_size > 100) return false;
+  const issues = key === "issues";
+  const count = issues ? data.closed_within_7d : data.releases_last_year;
+  if (!Number.isInteger(count) || count < 0 || count > data.sample_size) return false;
+  if (issues && (typeof data.enabled !== "boolean" || (!data.enabled && data.sample_size))) return false;
+  const median = issues ? data.median_close_seconds : data.median_interval_seconds;
+  const measurable = issues ? data.sample_size > 0 : count >= 2;
+  return measurable ? Number.isFinite(median) && median >= 0 : median === null;
 }
 
 const auth = document.getElementById("auth-status");
@@ -176,6 +247,9 @@ async function loadAuth(lookupId = null, failed = false) {
 
 function updateControls() {
   submit.disabled = verify.disabled = retry.disabled = pending || timer !== null;
+  for (const section of Object.values(sections)) {
+    section.button.disabled = !section.loaded && (pending || timer !== null);
+  }
 }
 
 // The server determines the wait. Count down against a deadline so background
@@ -192,7 +266,7 @@ function startCooldown(seconds, stop) {
   });
   cooldown.hidden = false;
   setText("wait-label", stop ? "Wait remaining" :
-    recovery.dataset.timed === "true" ? "Retry in" : "GitHub rate limit · Wait remaining");
+    dashboard.contains(cooldown) || recovery.dataset.timed === "true" ? "Retry in" : "GitHub rate limit · Wait remaining");
   function tick() {
     const left = Math.ceil((until.getTime() - Date.now()) / 1000);
     if (left <= 0) {
@@ -201,6 +275,7 @@ function startCooldown(seconds, stop) {
       cooldown.hidden = true;
       deadline = 0;
       status.textContent = stop ? "Check other GitHub traffic before starting another request."
+        : dashboard.contains(cooldown) ? "The wait has ended. Retry the affected section when ready."
         : recovery.dataset.timed !== "true" ? "The GitHub wait has ended. Follow the recovery steps below."
         : retry.hidden ? "Select Check pulse to look up the current address."
         : "The recommended wait has ended. " + retry.textContent + " when ready.";
@@ -214,7 +289,7 @@ function startCooldown(seconds, stop) {
   tick();
 }
 
-function guidance(httpStatus, body, verifying) {
+function guidance(httpStatus, body, verifying, section) {
   if (httpStatus === 404 && !verifying) {
     return ["Repository not found", [
       "Check that the repository is public and opens while signed out of GitHub.",
@@ -261,7 +336,7 @@ function guidance(httpStatus, body, verifying) {
           "Stop retrying. Three retries have failed.",
           "Pause other tools using GitHub and check how often they send requests.",
           "Once the traffic is under control and the wait has ended, select " +
-            (verifying ? "Verify token" : "Check pulse") + " once.",
+            (verifying ? "Verify token" : section ? "Load " + section.label : "Check pulse") + " once.",
         ], ["rate-docs"]];
       }
       return ["GitHub secondary rate limit", [
@@ -326,11 +401,7 @@ function guidance(httpStatus, body, verifying) {
   }
 }
 
-function showRecovery([title, steps, controls], detail = "", wait = 0, stop = false) {
-  retry.textContent = retryVerification ? "Retry verification" : "Retry lookup";
-  status.textContent = "";
-  setText("recovery-title", title);
-  const list = document.getElementById("recovery-steps");
+function renderSteps(list, steps) {
   list.replaceChildren(...steps.map(step => {
     const li = document.createElement("li");
     // Format only known configuration terms. Never render HTML from an error.
@@ -342,6 +413,50 @@ function showRecovery([title, steps, controls], detail = "", wait = 0, stop = fa
     });
     return li;
   }));
+}
+
+function showSectionError(section, [title, steps, controls], body) {
+  const { error, button } = section;
+  const heading = document.createElement("strong");
+  heading.textContent = title;
+  const list = document.createElement("ol");
+  renderSteps(list, steps);
+  error.replaceChildren(heading, list);
+  const actions = document.createElement("div");
+  actions.className = "actions";
+  for (const id of controls) {
+    if (id === "retry") continue;
+    // Reuse only the fixed links and action labels defined in the page.
+    const action = document.getElementById(id).cloneNode(true);
+    action.removeAttribute("id");
+    action.hidden = false;
+    if (id === "edit-repo") action.addEventListener("click", editAddress);
+    actions.append(action);
+  }
+  if (actions.childElementCount) error.append(actions);
+  if (body?.retry_after_seconds) {
+    error.append(cooldown);
+    startCooldown(body.retry_after_seconds, body.stop);
+  }
+  if (body?.detail) {
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "API details";
+    const detail = document.createElement("p");
+    detail.textContent = body.detail;
+    details.append(summary, detail);
+    error.append(details);
+  }
+  button.textContent = (body?.stop ? "Load " : "Retry ") + section.label;
+  error.hidden = false;
+}
+
+function showRecovery([title, steps, controls], detail = "", wait = 0, stop = false) {
+  retry.textContent = retryVerification ? "Retry verification" : "Retry lookup";
+  status.textContent = "";
+  setText("recovery-title", title);
+  renderSteps(document.getElementById("recovery-steps"), steps);
+  recovery.querySelector(".actions").before(cooldown);
   for (const action of recovery.querySelectorAll(".actions > *")) {
     action.hidden = !controls.includes(action.id);
   }
@@ -365,29 +480,45 @@ function useCurrentAddress() {
 
 function clearLookup() {
   dashboard.hidden = true;
+  resetSections();
   // Credential verification is independent of the repository input.
-  if (pending && retryVerification) return;
+  if (pending === "verification") return;
   requestId++;
   pending = false;
   status.textContent = "";
   // Editing a name cannot lift a shared GitHub limit.
   if (timer === null) recovery.hidden = true;
-  else useCurrentAddress();
+  else if (dashboard.contains(cooldown)) {
+    showRecovery(["Wait before checking another repository", [
+      "Wait until the countdown ends.", "Select Check pulse for the current address.",
+    ], []]);
+    setText("wait-label", "Wait remaining");
+  } else useCurrentAddress();
   updateControls();
 }
 
-async function request(verifying) {
+async function request(verifying, key = null) {
   if (pending || timer !== null) return;
+  const section = sections[key];
+  if (section && !currentRepo) return;
   const id = ++requestId;
-  retryVerification = verifying;
-  recovery.hidden = true;
+  if (!section) {
+    retryVerification = verifying;
+    recovery.hidden = true;
+  }
   let url = "/api/auth/verify";
   let options;
   if (verifying) {
     status.textContent = "Verifying token…";
     options = { method: "POST", headers: { "X-Repo-Pulse": "verify" } };
+  } else if (section) {
+    section.error.hidden = true;
+    section.button.textContent = "Loading " + section.label + "…";
+    const [owner, repo] = currentRepo.split("/");
+    url = "/api/maintenance/" + encodeURIComponent(owner) + "/" + encodeURIComponent(repo) + "/" + key;
   } else {
     dashboard.hidden = true;
+    resetSections();
     const repo = parseRepo(input.value);
     if (repo.error) {
       showRecovery(["Check the repository address", [repo.error, "Check the corrected address."], ["edit-repo"]]);
@@ -396,7 +527,7 @@ async function request(verifying) {
     status.textContent = "Checking pulse of " + repo.owner + "/" + repo.repo + " …";
     url = "/api/repo/" + encodeURIComponent(repo.owner) + "/" + encodeURIComponent(repo.repo);
   }
-  pending = true;
+  pending = verifying ? "verification" : "lookup";
   updateControls();
   try {
     const response = await fetch(url, options);
@@ -416,7 +547,27 @@ async function request(verifying) {
       }
       return;
     }
-    if (!response.ok || !body) {
+    if (section) {
+      if (!response.ok) {
+        showSectionError(section, guidance(response.status, body, false, section), body);
+      } else if (!usableSection(key, body)) {
+        showSectionError(section, ["Could not display " + section.label, [
+          "Repo Pulse returned incomplete data for this section.",
+          "Try this section again. If the problem continues, reload the page.",
+        ], []]);
+      } else if (body.full_name.toLowerCase() !== currentRepo.toLowerCase()) {
+        showSectionError(section, ["Repository name changed", [
+          "Verify the public repository address.", "Select Check pulse to refresh the summary.",
+        ], ["edit-repo"]]);
+      } else {
+        section.render(body);
+        section.result.hidden = false;
+        section.loaded = true;
+        section.button.setAttribute("aria-expanded", "true");
+        section.button.textContent = "Hide " + section.label;
+      }
+      if (body?.code !== "invalid_token") loadAuth(id, !response.ok);
+    } else if (!response.ok || !body) {
       if (verifying) setAuth("unknown");
       showRecovery(guidance(response.status, body, verifying), body?.detail, body?.retry_after_seconds, body?.stop);
       if (!verifying && body?.code !== "invalid_token") loadAuth(id, true);
@@ -445,9 +596,11 @@ async function request(verifying) {
   } catch {
     if (id !== requestId) return;
     if (verifying) setAuth("unknown");
-    showRecovery(["Could not reach Repo Pulse", [
+    const message = ["Could not reach Repo Pulse", [
       "Start the local server with make run.", "Retry once the server is running.",
-    ], ["retry"]]);
+    ], ["retry"]];
+    if (section) showSectionError(section, message);
+    else showRecovery(message);
   } finally {
     if (id === requestId) {
       pending = false;
@@ -456,10 +609,11 @@ async function request(verifying) {
   }
 }
 
-editRepo.addEventListener("click", () => {
+function editAddress() {
   input.focus();
   input.select();
-});
+}
+editRepo.addEventListener("click", editAddress);
 verify.addEventListener("click", () => request(true));
 retry.addEventListener("click", () => request(retryVerification));
 input.addEventListener("input", clearLookup);

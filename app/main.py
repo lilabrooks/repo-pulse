@@ -225,24 +225,43 @@ def verify_auth(request: Request) -> JSONResponse:
     return _auth_state("verified")
 
 
-@app.get("/api/repo/{owner}/{repo}", response_model=dict)
-def repo_summary(owner: str, repo: str) -> dict | JSONResponse:
-    """Normalized repository summary per docs/specs/api.md (cached, ADR 0002)."""
+def _repository_data(owner: str, repo: str, section: str | None = None) -> dict | JSONResponse:
+    """Cache each successful public summary or maintenance section independently."""
     if not github.valid_repository(owner, repo):
         return invalid_repository()
     key = f"{owner}/{repo}".lower()
+    if section is not None:
+        key += f"/{section}"
     cached = cache.get(key)
     if cached is not None:
         return cached
     started = cooldown.generation()
-    summary = github.fetch_summary(owner, repo)
-    summary["pulse"] = pulse.verdict(summary)
+    if section is None:
+        result = github.fetch_summary(owner, repo)
+        result["pulse"] = pulse.verdict(result)
+    else:
+        result = github.fetch_maintenance(owner, repo, section)
     cooldown.succeeded(started)
-    cache.put(key, summary)
-    return summary
+    cache.put(key, result)
+    return result
+
+
+@app.get("/api/repo/{owner}/{repo}", response_model=dict)
+def repo_summary(owner: str, repo: str) -> dict | JSONResponse:
+    """Normalized repository summary per docs/specs/api.md (cached, ADR 0002)."""
+    return _repository_data(owner, repo)
+
+
+@app.get("/api/maintenance/{owner}/{repo}/{section}", response_model=dict)
+def maintenance(owner: str, repo: str, section: str) -> dict | JSONResponse:
+    """Load one optional maintenance section (ADR 0013)."""
+    if section not in ("issues", "releases"):
+        return _error(400, "invalid_section", "Choose issues or releases.")
+    return _repository_data(owner, repo, section)
 
 
 @app.get("/api/repo/{invalid_path:path}", include_in_schema=False)
+@app.get("/api/maintenance/{invalid_path:path}", include_in_schema=False)
 def invalid_repository() -> JSONResponse:
     """Handle missing segments or extra separators, including encoded slashes."""
     return _error(400, "invalid_repository", "Check the owner and repository name. Use owner/repo.")

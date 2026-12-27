@@ -43,3 +43,12 @@ def test_static_assets_are_served():
     css = client.get("/static/style.css")
     assert css.status_code == 200
     assert "banner" in css.text
+
+
+def test_maintenance_details_are_separate_optional_sections():
+    page = client.get("/").text
+    assert 'id="indicators"' in page
+    for key in ("issues", "releases"):
+        assert f'id="load-{key}" aria-controls="{key}-details"' in page
+        assert f'id="{key}-details" hidden' in page
+        assert f'id="{key}-error" class="detail-error" hidden' in page
