@@ -198,7 +198,9 @@ curl http://localhost:8000/api/repo/psf/requests
 ```
 
 The health check returns `{"status":"ok"}`. Token status reports
-`configured` or `anonymous`. Only the repository lookup may contact GitHub.
+`configured` or `anonymous`. Both checks run locally. Of the three requests
+above, only the repository lookup can contact GitHub. Selecting **Verify token**
+in the dashboard can also contact GitHub to check the configured token.
 See the [API reference](docs/specs/api.md) for JSON examples and error codes.
 
 Run `make test` from the project root. After installation the Python

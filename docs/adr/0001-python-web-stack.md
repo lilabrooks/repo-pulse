@@ -21,7 +21,7 @@ Repo Pulse needs a Python backend that serves a JSON API and static files, an HT
 
 The application and core tests use four direct dependencies. `make` installs them in the project’s `.venv`.
 
-- **FastAPI 0.141.1** — the web framework. Declarative routes, automatic request validation for the `owner`/`repo` path params, and a built-in static-files mount cover everything the goal needs.
+- **FastAPI 0.141.1** provides routing and serves static files. Repo Pulse explicitly validates the `owner` and `repo` path segments before checking the cache or calling GitHub. A fallback route handles missing or extra segments.
 - **uvicorn 0.52.0** — the ASGI server behind `make run`.
 - **httpx 0.28.1** — the HTTP client for GitHub calls. Its `MockTransport` lets the test suite exercise the real client code path with zero network, which the goal's offline-test criterion requires. Also used by FastAPI's `TestClient`.
 - **pytest 9.1.1** — test runner (dev dependency).

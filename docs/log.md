@@ -2,6 +2,11 @@
 
 ## 2026-12-26
 
+- Clarified which README examples contact GitHub, how Repo Pulse validates
+  repository paths in [ADR 0001](adr/0001-python-web-stack.md) and when
+  the shared cooldown blocks verification in [ADR 0010](adr/0010-guided-recovery.md).
+  These corrections describe existing behavior. ADR 0003 remains proposed.
+
 - Lila Brooks accepted [ADR 0012](adr/0012-maintenance-analytics.md)
   for the maintenance analytics shipped in [PR #23](https://github.com/lilabrooks/repo-pulse/pull/23).
   [ADR 0003](adr/0003-homepage-to-repo-resolution.md) remains proposed.

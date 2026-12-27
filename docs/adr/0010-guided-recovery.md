@@ -44,10 +44,14 @@ Static markup tests miss failures in JavaScript and timers.
 
 # Consequences
 
-The server remains the authority for retry policy. Verification costs one
-GitHub API call when a well-formed token is configured and does not establish
-access to any specific repository. Browser tests need a separate installation
-and maintenance of the browser and Python driver.
+The server controls when clients can retry. With a well-formed token,
+verification makes one GitHub API call unless the [shared cooldown](0011-recovery-policy.md)
+is active. During a cooldown, the server returns HTTP 503 and the remaining
+wait without contacting GitHub. Successful verification confirms that GitHub
+accepted the token. It does not establish access to any specific repository.
+
+Browser tests need a separate installation and maintenance of the browser
+and Python driver.
 
 # Rollback / revisit trigger
 
