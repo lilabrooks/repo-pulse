@@ -630,6 +630,140 @@ def test_overlapping_limits_keep_the_full_later_wait_across_tabs(browser):
         assert fake.calls.total() == 7
 
 
+@contextmanager
+def delayed_limit(page, fake):
+    """Finish the abandoned request only after the replacement action starts."""
+    lookup(page, "late-limit")
+    try:
+        assert fake.late_started.wait(timeout=5)
+        yield
+    finally:
+        fake.release_late.set()
+
+
+@pytest.mark.parametrize("verified", [True, False])
+def test_late_limit_only_offers_verification_retry_if_verification_failed(browser, verified):
+    with dashboard(browser, "valid") as (page, fake):
+        freeze_clock(page)
+        with delayed_limit(page, fake):
+            page.locator("#repo-input").fill("octo/hello")
+            fake.verification = 200 if verified else 403
+            page.locator("#verify-token").click()
+            if verified:
+                expect(page.locator("#auth-status")).to_have_text("Token verified")
+            else:
+                expect(page.locator("#recovery-title")).to_contain_text("denied token verification")
+        expect(page.locator("#countdown")).to_have_text("0:30")
+        retry = page.locator("#retry")
+        if verified:
+            expect(retry).to_be_hidden()
+            expect(page.locator("#recovery-steps")).to_contain_text("Check pulse")
+        else:
+            expect(retry).to_have_text("Retry verification")
+            expect(retry).to_be_disabled()
+        advance(page, fake, 30)
+        assert fake.calls == {"/user": 1, "/repos/octo/late-limit": 1}
+        if verified:
+            expect(page.locator("#status")).not_to_contain_text("Retry verification")
+            page.get_by_role("button", name="Check pulse").click()
+            expect(page.locator("#repo-name")).to_have_text("octo/hello")
+            assert fake.calls["/user"] == 1
+        else:
+            fake.verification = 200
+            retry.click()
+            expect(page.locator("#auth-status")).to_have_text("Token verified")
+            assert fake.calls["/user"] == 2 and not fake.calls["/repos/octo/hello"]
+
+
+@pytest.mark.parametrize("name, title, edit", [
+    ("missing", "Repository not found", True),
+    ("unavailable", "GitHub service error", True),
+    ("unavailable", "GitHub service error", False),
+])
+def test_late_stop_preserves_new_error_and_blocks_retry_through_expiry(browser, name, title, edit):
+    with dashboard(browser, "valid") as (page, fake):
+        freeze_clock(page)
+        for seconds in (3, 6, 12):
+            lookup(page, "short-limit")
+            expect(page.locator("#countdown")).to_have_text(f"0:{seconds:02}")
+            advance(page, fake, seconds)
+        with page.expect_response("**/api/repo/octo/late-limit") as stopped:
+            with delayed_limit(page, fake):
+                lookup(page, name)
+                expect(page.locator("#recovery-title")).to_have_text(title)
+        assert stopped.value.json()["stop"] is True
+        notice = page.locator("#shared-limit")
+        expect(notice).to_be_visible()
+        expect(notice).to_contain_text("Stop retrying")
+        expect(notice).to_contain_text("other tools")
+        expect(page.locator("#recovery-title")).to_have_text(title)
+        expect(page.locator("#retry")).to_be_hidden()
+        advance(page, fake, 10)
+        if edit:
+            page.locator("#repo-input").fill("octo/hello")
+        else:
+            expect(page.locator("#recovery-steps")).to_contain_text("GitHub Status")
+            expect(page.locator("#recovery-steps")).not_to_contain_text(re.compile("retry", re.I))
+        expect(notice).to_be_visible()
+        expect(notice.locator("#shared-countdown")).to_have_text("0:20")
+        check = page.get_by_role("button", name="Check pulse")
+        expect(check).to_be_disabled()
+        advance(page, fake, 20)
+        expect(page.locator("#retry")).to_be_hidden()
+        expect(page.locator("#status")).to_contain_text("traffic")
+        expect(check).to_be_enabled()
+        assert fake.calls.total() == 5
+        if not edit:
+            expect(page.locator("#recovery-title")).to_have_text(title)
+            page.locator("#repo-input").fill("octo/hello")
+        check.click()
+        expect(page.locator("#repo-name")).to_have_text("octo/hello")
+        expect(notice).to_be_hidden()
+
+
+@pytest.mark.parametrize("quota_seconds", [30, 45])
+@pytest.mark.parametrize("quota_first", [True, False])
+def test_partial_and_quota_timers_keep_separate_deadlines(browser, quota_seconds, quota_first):
+    with dashboard(browser, "valid") as (page, fake):
+        freeze_clock(page)
+        fake.late_delay = quota_seconds
+        quota = page.locator("#shared-countdown")
+        try:
+            with delayed_limit(page, fake):
+                lookup(page, "evidence-late-outage" if quota_first else "evidence-outage")
+                if quota_first:
+                    # Hold the closed PR response once the final request is in flight.
+                    assert fake.partial_started.wait(timeout=5)
+                else:
+                    expect(page.locator("#partial-countdown")).to_have_text("0:35")
+            expect(quota).to_be_visible()
+        finally:
+            fake.release_partial.set()
+        timers = [page.locator("#partial-countdown"), page.locator("#pr-recovery #countdown")]
+        for timer in timers:
+            expect(timer).to_be_visible()
+            expect(timer).to_have_text("0:35")
+        expect(quota).to_have_text(f"0:{quota_seconds}")
+        advance(page, fake, min(quota_seconds, 35))
+        if quota_seconds < 35:
+            expect(page.locator("#shared-limit")).to_be_hidden()
+            for timer in timers:
+                expect(timer).to_have_text("0:05")
+        else:
+            for timer in timers:
+                expect(timer).to_be_hidden()
+            expect(quota).to_have_text("0:10")
+        check = page.get_by_role("button", name="Check pulse")
+        expect(check).to_be_disabled()
+        advance(page, fake, abs(quota_seconds - 35))
+        expect(check).to_be_enabled()
+        expect(quota).to_be_hidden()
+        assert fake.calls.total() == 6
+        check.click()
+        expect(page.locator("#closed-metrics")).to_be_visible()
+        assert fake.calls.total() == 11
+
+
 def test_late_limit_preserves_current_token_repair(browser):
     with dashboard(browser, "valid") as (page, fake):
         freeze_clock(page)
@@ -1163,6 +1297,35 @@ def test_maintenance_details_recover_independently(browser, name, section, remed
         assert fake.calls[f"/repos/octo/{name}/commits"] == 1
 
 
+@pytest.mark.parametrize("section, mode", [("issues", "valid"), ("releases", "anonymous")])
+def test_section_token_repair_changes_to_manual_retry_after_verification(browser, section, mode):
+    with restartable_dashboard(browser, "valid") as (page, _, restart):
+        sibling = "releases" if section == "issues" else "issues"
+        lookup(page, "analytics")
+        page.locator(f"#load-{sibling}").click()
+        expect(page.locator(f"#{sibling}-details")).to_be_visible()
+        restart("invalid")
+        button = page.locator(f"#load-{section}")
+        button.click()
+        error = page.locator(f"#{section}-error")
+        expect(error).to_contain_text("Replace GITHUB_TOKEN")
+        page.locator("#verify-token").click()
+        expect(page.locator("#recovery-steps")).to_contain_text("Replace GITHUB_TOKEN")
+        expect(error).to_contain_text("Replace GITHUB_TOKEN")
+        fresh = restart(mode)
+        page.locator("#verify-token").click()
+        expect(page.locator("#auth-status")).to_have_text("Token verified" if mode == "valid" else "Anonymous")
+        expect(error).to_contain_text(f"Retry {section[:-1]} details")
+        expect(error).not_to_contain_text("Replace GITHUB_TOKEN")
+        assert fresh.calls.total() == (1 if mode == "valid" else 0)
+        button.click()
+        expect(page.locator(f"#{section}-details")).to_be_visible()
+        expect(page.locator(f"#{sibling}-details")).to_be_visible()
+        expect(error).to_be_hidden()
+        assert fresh.calls[f"/repos/octo/analytics/{section}"] == 1
+        assert fresh.calls[f"/repos/octo/analytics/{sibling}"] == 0
+
+
 @pytest.mark.parametrize("name", ["details-limit", "details-primary", "details-delay"])
 def test_maintenance_details_wait_for_targeted_manual_retry(browser, name):
     with dashboard(browser) as (page, fake):
@@ -1385,6 +1548,51 @@ def test_closed_pr_outage_keeps_open_counts_and_allows_manual_refresh(browser):
         expect(page.locator("#pr-recovery")).to_be_hidden()
         expect(banner).to_be_hidden()
         assert fake.calls.total() == 10
+
+
+def test_closed_pr_retry_time_fits_its_container_at_320px(browser):
+    with dashboard(browser) as (page, _):
+        page.set_viewport_size({"width": 320, "height": 640})
+        # A two-digit local day and hour expose overflow hidden by the January 1 fixture.
+        page.clock.set_fixed_time(datetime(2026, 9, 22, 16, 30, tzinfo=UTC))
+        lookup(page, "evidence-outage")
+        expect(page.locator("#pr-recovery #retry-time")).to_be_visible()
+        assert page.locator("#cooldown").evaluate("box => box.scrollWidth <= box.clientWidth")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_closed_pr_disconnect_preserves_summary_and_secondary_limit_streak(browser):
+    with dashboard(browser) as (page, fake):
+        freeze_clock(page)
+        lookup(page, "secondary")
+        expect(page.locator("#countdown")).to_have_text("1:15")
+        advance(page, fake, 75)
+        with page.expect_response("**/api/repo/octo/evidence-disconnect") as partial:
+            lookup(page, "evidence-disconnect")
+        assert partial.value.status == 200
+        assert partial.value.json()["pull_requests"] == {"error": "github_connection"}
+        expect(page.locator("#partial-summary")).to_be_visible()
+        expect(page.locator("#pr-remedy")).to_contain_text("api.github.com")
+        expect(page.locator("#stat-prs")).to_have_text("1")
+        with page.expect_response("**/api/repo/octo/secondary") as limited:
+            lookup(page, "secondary")
+        assert limited.value.status == 503
+        assert limited.value.json()["attempts"] == 2
+        expect(page.locator("#countdown")).to_have_text("2:30")
+        assert fake.calls.total() == 7
+        advance(page, fake, 150)
+        lookup(page, "evidence-disconnect")
+        expect(page.locator("#closed-metrics")).to_be_visible()
+        assert fake.calls.total() == 12
+
+
+def test_malformed_closed_pr_redirect_still_blocks_summary(browser):
+    with dashboard(browser) as (page, fake):
+        with page.expect_response("**/api/repo/octo/evidence-bad-redirect") as invalid:
+            lookup(page, "evidence-bad-redirect")
+        assert invalid.value.status == 502 and invalid.value.json()["code"] == "github_response"
+        recovery(page, "Unexpected response", "GitHub Status")
+        assert fake.calls.total() == 5
 
 
 @pytest.mark.parametrize("name", ["evidence-connect", "evidence-read"])

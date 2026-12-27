@@ -277,8 +277,14 @@ def _repository_get(
         visited.add(path)
         try:
             response = client.get(path + suffix, params=params or None, follow_redirects=False)
-        except (httpx.InvalidURL, httpx.RemoteProtocolError):
+        except httpx.InvalidURL:
             raise UnexpectedResponse() from None
+        except httpx.RemoteProtocolError as error:
+            # HTTPX builds next_request even with redirects disabled. It wraps
+            # an invalid Location in the same exception as a dropped connection.
+            if isinstance(error.__context__, httpx.InvalidURL):
+                raise UnexpectedResponse() from None
+            raise
         if response.status_code not in (301, 302, 303, 307, 308):
             return response
         # Never use the header as a request URL. Discard any new query and

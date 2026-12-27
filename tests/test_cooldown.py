@@ -106,6 +106,30 @@ def test_service_wait_and_quota_expire_independently_without_resetting_streak(mo
     assert calls == ["/repos/octo/empty"]
 
 
+def test_failed_closed_pr_sample_does_not_reset_secondary_streak(monkeypatch):
+    elapsed = 0
+    monkeypatch.setattr(cooldown, "now", lambda: elapsed)
+
+    def upstream(request):
+        if request.url.path == "/repos/octo/limited":
+            return httpx.Response(429, headers={"Retry-After": "75"})
+        if request.url.params.get("state") == "closed":
+            return httpx.Response(502)
+        return fake_github(request)
+
+    use_fake_github(monkeypatch, upstream)
+    first = client.get("/api/repo/octo/limited")
+    assert first.status_code == 503 and first.json()["attempts"] == 1
+    assert first.json()["retry_after_seconds"] == 75
+    elapsed = 75
+    partial = client.get("/api/repo/octo/hello")
+    assert partial.status_code == 200
+    assert partial.json()["pull_requests"] == {"error": "github_unavailable"}
+    second = client.get("/api/repo/octo/limited")
+    assert second.status_code == 503 and second.json()["attempts"] == 2
+    assert second.json()["retry_after_seconds"] == int(second.headers["Retry-After"]) == 150
+
+
 def test_concurrent_service_responses_keep_longest_deadline_and_reclaim_expired_keys(monkeypatch):
     elapsed = 0
     monkeypatch.setattr(cooldown, "now", lambda: elapsed)

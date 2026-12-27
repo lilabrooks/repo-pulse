@@ -132,7 +132,9 @@ Check `pull_requests` before reading the merge sample.
   `error` in place of the sample. Its value is `github_unavailable`,
   `github_timeout` or `github_connection`. A timeout while connecting
   adds `"phase":"connect"` inside `pull_requests`. A timeout waiting for
-  the response omits that field. For example, a delayed 5xx
+  the response omits that field. A dropped connection returns
+  `github_connection` in the sample. A malformed redirect still fails
+  the entire lookup with `github_response`. For example, a delayed 5xx
   can return `"pull_requests":{"error":"github_unavailable","retry_after_seconds":35}`
   with a matching `Retry-After` header. Preserve all other results.
   Token, permission, rate-limit and validation failures still block the
@@ -233,8 +235,10 @@ missing or unusable one. A positive delay can apply without a known reset.
 For secondary limits, `attempts` starts at one and `stop` becomes true after
 three unsuccessful manual retries. Double the preceding wait up to 900
 seconds, always honoring a longer GitHub delay. Concurrent failures within
-the same wait count once. A successful fresh operation clears the streak,
-as do 15 idle minutes after expiry. A new primary limit after expiry
+the same wait count once. A failed closed PR request preserves the streak
+even though the available summary returns HTTP 200. A successful fresh
+operation clears the streak, as do 15 idle minutes after expiry.
+A new primary limit after expiry
 interrupts the sequence of consecutive secondary failures.
 See [ADR 0011](../adr/0011-recovery-policy.md).
 
