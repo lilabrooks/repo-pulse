@@ -41,8 +41,16 @@ def fake_github(request: httpx.Request) -> httpx.Response:
     if path == "/repos/octo/hello":
         return httpx.Response(200, json=REPO_INFO)
     if path == "/repos/octo/hello/pulls":
-        link = '<https://api.github.com/repos/octo/hello/pulls?state=open&per_page=1&page=4>; rel="last"'
-        return httpx.Response(200, json=[{"number": 1}], headers={"link": link})
+        if request.url.params["state"] == "closed":
+            assert dict(request.url.params) == {
+                "state": "closed", "sort": "updated", "direction": "desc", "per_page": "50",
+            }
+            return httpx.Response(200, json=[])
+        assert dict(request.url.params) == {
+            "state": "open", "sort": "updated", "direction": "asc", "per_page": "1",
+        }
+        link = '<https://api.github.com/repos/octo/hello/pulls?state=open&per_page=1&page=4&sort=updated>; rel="last"'
+        return httpx.Response(200, json=[{"number": 1, "updated_at": QUIET_PUSH}], headers={"link": link})
     if path == "/repos/octo/hello/releases/latest":
         return httpx.Response(200, json=RELEASE)
     if path == "/repos/octo/hello/commits":
@@ -123,10 +131,136 @@ def test_repo_summary_happy_path(monkeypatch, authenticated):
     assert data["repo"]["full_name"] == "octo/hello"
     assert data["repo"]["stars"] == 420
     assert data["repo"]["license"] == "MIT"
-    assert data["issues"] == {"open_issues": 8, "open_prs": 4}
+    assert data["issues"] == {"open_issues": 8, "open_prs": 4, "longest_inactivity_days": 30}
     assert data["release"]["tag"] == "v1.2.3"
     assert data["activity"]["commits_last_30d"] == 3
+    assert data["activity"]["daily_commits"] is None  # No timestamps in this sample.
+    assert data["activity"]["active_days"] is None
     assert data["pulse"]["verdict"] == "active"
+
+
+def test_activity_uses_rolling_days_and_only_linked_user_ids(monkeypatch):
+    def upstream(request):
+        if request.url.path.endswith("/releases/latest"):
+            return httpx.Response(200, json={**RELEASE, "published_at": RECENT_PUSH})
+        if request.url.path.endswith("/commits"):
+            assert request.url.params["per_page"] == "100"
+            start = datetime.fromisoformat(request.url.params["since"])
+            user = {"type": "User", "id": 21, "login": "private-name"}
+            authors = [user, None, {"type": "Bot"}, user, {**user, "id": 22}, {"type": "User", "id": True}]
+            rows = [
+                {"commit": {"committer": {"date": (start + timedelta(hours=hours)).isoformat()}},
+                 "author": author}
+                for author, hours in zip(authors, (719, 718, 700, 695, 24, 1), strict=True)
+            ]
+            return httpx.Response(200, json=rows)
+        return fake_github(request)
+
+    use_fake_github(monkeypatch, upstream)
+    response = client.get("/api/repo/octo/hello")
+    assert response.status_code == 200 and "private-name" not in response.text
+    data = response.json()
+    assert data["release"]["age_days"] == 2
+    activity = data["activity"]
+    assert activity["commits_last_30d"] == 6 and activity["active_days"] == 3
+    assert activity["daily_commits"] == [2] + [0] * 27 + [1, 3]
+    assert activity["contributors"] == {
+        "linked_authors": 2, "linked_commits": 3, "top_author_commits": 2,
+        "bot_commits": 1, "unlinked_commits": 2,
+    }
+
+
+@pytest.mark.parametrize("truncated", [False, True])
+def test_full_commit_page_uses_next_link_without_fetching_it(monkeypatch, truncated):
+    def upstream(request):
+        if request.url.path.endswith("/commits"):
+            headers = {"link": '<https://example.org/next>; rel="next"'} if truncated else {}
+            row = {"commit": {"committer": {"date": RECENT_PUSH}}}
+            return httpx.Response(200, json=[row] * 100, headers=headers)
+        return fake_github(request)
+
+    use_fake_github(monkeypatch, upstream)
+    data = client.get("/api/repo/octo/hello").json()
+    assert data["activity"]["commits_last_30d"] == 100
+    assert data["activity"]["commits_truncated"] is truncated
+    assert data["activity"]["active_days"] == 1
+    reason = "100+ commits" if truncated else "100 commits"
+    assert data["pulse"]["reasons"][-1] == reason + " in the last 30 days"
+
+
+@pytest.mark.parametrize("durations, expected", [([], None), ([0], 0), ([9, 2], 5.5), ([300, 1, 7], 7)])
+def test_median_excludes_unmerged_closures(monkeypatch, durations, expected):
+    def upstream(request):
+        if request.url.params.get("state") == "closed":
+            created = datetime.fromisoformat(QUIET_PUSH)
+            rows = [
+                {"created_at": QUIET_PUSH, "merged_at": (created + timedelta(seconds=d)).isoformat()}
+                for d in durations
+            ]
+            return httpx.Response(200, json=[*rows, {"merged_at": None}])
+        return fake_github(request)
+
+    use_fake_github(monkeypatch, upstream)
+    data = client.get("/api/repo/octo/hello").json()
+    assert data["pull_requests"] == {
+        "sample_size": len(durations) + 1, "merged": len(durations), "closed_unmerged": 1,
+        "median_merge_seconds": expected,
+    }
+
+
+@pytest.mark.parametrize("rows", [
+    [{}], [None], [{"merged_at": RECENT_PUSH}], [{"merged_at": None}] * 51,
+    [{"merged_at": QUIET_PUSH, "created_at": RECENT_PUSH}],
+    [{"merged_at": "2026-01-01T00:00:00", "created_at": QUIET_PUSH}],
+])
+def test_malformed_closed_prs_recover_on_a_fresh_lookup(monkeypatch, rows):
+    repaired = False
+
+    def upstream(request):
+        if request.url.params.get("state") == "closed" and not repaired:
+            return httpx.Response(200, json=rows)
+        return fake_github(request)
+
+    use_fake_github(monkeypatch, upstream)
+    failed = client.get("/api/repo/octo/hello")
+    assert failed.status_code == 502 and failed.json()["code"] == "github_response"
+    repaired = True
+    assert client.get("/api/repo/octo/hello").status_code == 200
+
+
+@pytest.mark.parametrize("stamp", [None, "2099-01-01T00:00:00Z"])
+def test_unknown_analytics_dates_never_claim_activity_today(monkeypatch, stamp):
+    def upstream(request):
+        if request.url.params.get("state") == "open":
+            return httpx.Response(200, json=[{"updated_at": stamp}])
+        if request.url.path.endswith("/releases/latest"):
+            return httpx.Response(200, json={**RELEASE, "published_at": stamp})
+        if request.url.path.endswith("/commits"):
+            return httpx.Response(200, json=[{"commit": {"committer": {"date": stamp}}}])
+        return fake_github(request)
+
+    use_fake_github(monkeypatch, upstream)
+    data = client.get("/api/repo/octo/hello").json()
+    assert data["issues"]["open_prs"] == 1 and data["issues"]["longest_inactivity_days"] is None
+    assert data["release"]["age_days"] is None
+    assert data["activity"]["daily_commits"] is None and data["activity"]["active_days"] is None
+    assert data["pulse"]["reasons"][-1] == "1 commit in the last 30 days"
+
+
+def test_fifth_request_obeys_shared_cooldown(monkeypatch):
+    calls = []
+
+    def upstream(request):
+        calls.append(request.url.path)
+        if request.url.params.get("state") == "closed":
+            return httpx.Response(429, headers={"Retry-After": "90"})
+        return fake_github(request)
+
+    use_fake_github(monkeypatch, upstream)
+    for _ in range(2):
+        response = client.get("/api/repo/octo/hello")
+        assert response.status_code == 503 and response.json()["code"] == "secondary_rate_limit"
+    assert len(calls) == 5
 
 
 def test_repo_without_release_returns_null_release(monkeypatch):
@@ -408,7 +542,18 @@ def test_empty_repo_is_dormant_with_no_pushes(monkeypatch):
     response = client.get("/api/repo/octo/empty")
     assert response.status_code == 200
     data = response.json()
-    assert data["activity"] == {"commits_last_30d": 0, "last_push": None}
+    assert data["activity"] == {
+        "commits_last_30d": 0, "last_push": None, "commits_truncated": False,
+        "daily_commits": [0] * 30, "active_days": 0,
+        "contributors": {
+            "linked_authors": 0, "linked_commits": 0, "top_author_commits": 0,
+            "bot_commits": 0, "unlinked_commits": 0,
+        },
+    }
+    assert data["issues"]["longest_inactivity_days"] is None
+    assert data["pull_requests"] == {
+        "sample_size": 0, "merged": 0, "closed_unmerged": 0, "median_merge_seconds": None,
+    }
     assert data["release"] is None
     assert data["pulse"]["verdict"] == "dormant"
     assert "no recorded pushes" in data["pulse"]["reasons"]
@@ -541,4 +686,4 @@ def test_unusable_summary_is_not_cached(monkeypatch, suffix, changes):
     calls.clear()
     recovered = client.get("/api/repo/octo/hello")
     assert recovered.status_code == 200 and recovered.json()["repo"]["stars"] == 420
-    assert len(calls) == 4
+    assert len(calls) == 5

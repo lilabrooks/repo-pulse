@@ -44,7 +44,7 @@ def test_shared_wait_does_not_count_blocked_calls_or_cache_hits(monkeypatch):
         assert blocked.json()["authenticated"] is True
         assert blocked.json()["attempts"] == attempt
         assert int(blocked.headers["retry-after"]) == delay - 1
-        assert len(calls) == 4 + attempt
+        assert len(calls) == 5 + attempt
         clock += delay - 1.25
     assert client.get("/api/repo/octo/empty").status_code == 200
     assert client.get("/api/repo/octo/slow").json()["attempts"] == 1

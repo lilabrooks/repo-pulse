@@ -29,15 +29,17 @@ def verdict(summary: dict) -> dict:
     if days is None:
         reasons.append("no recorded pushes")
         result = "dormant"
-    elif days <= ACTIVE_DAYS:
-        reasons.append(f"last push {days} day(s) ago")
-        result = "active"
-    elif days <= QUIET_DAYS:
-        reasons.append(f"last push {days} day(s) ago")
-        result = "quiet"
     else:
-        reasons.append(f"last push {days} day(s) ago")
-        result = "dormant"
+        age = "less than a day" if days <= 0 else f"{days} {'day' if days == 1 else 'days'}"
+        reasons.append(f"last push {age} ago")
+        if days <= ACTIVE_DAYS:
+            result = "active"
+        elif days <= QUIET_DAYS:
+            result = "quiet"
+        else:
+            result = "dormant"
 
-    reasons.append(f"{commits} commit(s) in the last 30 days")
+    suffix = "+" if summary["activity"].get("commits_truncated") else ""
+    noun = "commit" if commits == 1 and not suffix else "commits"
+    reasons.append(f"{commits}{suffix} {noun} in the last 30 days")
     return {"verdict": result, "reasons": reasons}

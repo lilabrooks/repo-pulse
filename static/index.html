@@ -61,19 +61,71 @@
 
   <section id="dashboard" hidden>
     <div id="pulse-banner" class="banner"></div>
-    <h2 id="repo-name"></h2>
-    <p id="repo-description" class="sub"></p>
-    <div class="cards">
-      <div class="card"><span class="label">Stars</span><span class="value" id="stat-stars"></span></div>
-      <div class="card"><span class="label">Forks</span><span class="value" id="stat-forks"></span></div>
-      <div class="card"><span class="label">Watchers</span><span class="value" id="stat-watchers"></span></div>
-      <div class="card"><span class="label">Open issues</span><span class="value" id="stat-issues"></span></div>
-      <div class="card"><span class="label">Open PRs</span><span class="value" id="stat-prs"></span></div>
-      <div class="card"><span class="label">Commits (30d)</span><span class="value" id="stat-commits"></span></div>
-      <div class="card wide"><span class="label">Latest release</span><span class="value" id="stat-release"></span></div>
-      <div class="card wide"><span class="label">License</span><span class="value" id="stat-license"></span></div>
+    <div class="row">
+      <h2 id="repo-name"></h2>
+      <a id="repo-link" target="_blank" rel="noopener">View on GitHub</a>
     </div>
-    <p><a id="repo-link" target="_blank" rel="noopener">View on GitHub</a></p>
+    <p id="repo-description" class="sub"></p>
+    <dl class="facts">
+      <div><dt>Stars</dt><dd id="stat-stars"></dd></div>
+      <div><dt>Forks</dt><dd id="stat-forks"></dd></div>
+      <div><dt>Watchers</dt><dd id="stat-watchers"></dd></div>
+      <div><dt>Open issues</dt><dd id="stat-issues"></dd></div>
+    </dl>
+
+    <section class="panel">
+      <div class="row">
+        <h3>Development</h3>
+        <span class="label">Default branch · Last 30 days</span>
+      </div>
+      <div class="split">
+        <div>
+          <div class="row">
+            <strong><span id="stat-commits"></span> <span id="commit-unit"></span></strong>
+            <span class="label" id="active-days"></span>
+          </div>
+          <div id="commit-chart" role="img" hidden>
+            <div id="bars"></div>
+            <div class="row label"><span>30 days ago</span><span id="peak"></span><span>Now</span></div>
+          </div>
+          <p id="chart-note" class="label"></p>
+        </div>
+        <div>
+          <strong id="author-count"></strong>
+          <div class="row"><span class="label">Top author share</span><strong id="author-share"></strong></div>
+          <div id="share-track" hidden><div id="share-bar"></div></div>
+          <p class="label" id="author-detail"></p>
+          <p class="label" id="author-exclusions"></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h3>Pull requests</h3>
+      <div class="split">
+        <div>
+          <strong id="pr-sample"></strong>
+          <dl class="metrics">
+            <div class="row"><dt>Merged</dt><dd id="pr-merged"></dd></div>
+            <div class="row"><dt>Closed without merging</dt><dd id="pr-unmerged"></dd></div>
+            <div class="row"><dt>Median time to merge</dt><dd id="merge-time"></dd></div>
+          </dl>
+          <p class="label" id="merge-note">From creation to merge, including draft time.</p>
+        </div>
+        <div>
+          <strong>Open PRs</strong>
+          <dl class="metrics">
+            <div class="row"><dt>Open now</dt><dd id="stat-prs"></dd></div>
+            <div class="row"><dt>Longest inactivity</dt><dd id="pr-inactivity"></dd></div>
+          </dl>
+        </div>
+      </div>
+    </section>
+
+    <dl class="panel split">
+      <div><dt>Latest release</dt><dd><strong id="stat-release"></strong><span id="release-age" class="label"></span></dd></div>
+      <div><dt>License</dt><dd><strong id="stat-license"></strong></dd></div>
+    </dl>
   </section>
 </main>
 <script src="/static/app.js"></script>

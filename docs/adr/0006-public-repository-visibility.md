@@ -36,7 +36,8 @@ nothing. A configured token never relaxes this check.
 
 # Consequences
 
-On a cache miss, a public summary normally takes four GitHub requests.
+On a cache miss, a public summary normally takes five GitHub requests
+including [the closed PR sample](0012-maintenance-analytics.md).
 Each redirect adds a request. The destination must pass the same visibility
 check before related requests proceed under [ADR 0011](0011-recovery-policy.md).
 The server can return a formerly public summary until its five-minute cache

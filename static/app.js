@@ -35,6 +35,77 @@ function parseRepo(raw) {
   return { owner, repo };
 }
 
+function quantity(count, unit) {
+  return count.toLocaleString() + " " + unit + (count === 1 ? "" : "s");
+}
+
+function age(days) {
+  return days === 0 ? "less than a day" : quantity(days, "day");
+}
+
+function mergeDuration(seconds) {
+  if (seconds < 60) return "Under a minute";
+  const hours = seconds / 3600;
+  if (hours < 1) return quantity(Math.round(seconds / 60), "minute");
+  if (hours < 24) return quantity(Math.round(hours * 10) / 10, "hour");
+  return quantity(Math.round(hours / 24 * 10) / 10, "day");
+}
+
+function renderActivity(activity) {
+  const count = activity.commits_last_30d;
+  const partial = activity.commits_truncated;
+  const daily = activity.daily_commits;
+  setText("stat-commits", count + (partial ? "+" : ""));
+  setText("commit-unit", count === 1 ? "commit" : "commits");
+  setText("active-days", partial ? "Partial sample" :
+    activity.active_days == null ? "Active days unavailable" : quantity(activity.active_days, "active day"));
+
+  // Missing dates and older commits beyond the first page are not zero-activity days.
+  const chart = document.getElementById("commit-chart");
+  chart.hidden = partial || !count || !daily;
+  setText("chart-note", partial ? "Author statistics cover only the first " + count + " commits. The daily trend is incomplete." :
+    !count ? "No commits in this period." : !daily ? "Some commits lack a date in this period." : "");
+  const bars = document.getElementById("bars");
+  bars.replaceChildren();
+  chart.removeAttribute("aria-label");
+  if (!chart.hidden) {
+    const peak = Math.max(...daily);
+    setText("peak", "Peak " + peak + "/day");
+    chart.setAttribute("aria-label", "Commits per 24 hours, oldest to newest: " + daily.join(", "));
+    daily.forEach((n, i) => {
+      const bar = document.createElement("span");
+      bar.className = "bar";
+      bar.style.height = (100 * n / peak) + "%";
+      bar.title = "Day " + (i + 1) + " of 30 · " + quantity(n, "commit");
+      bars.append(bar);
+    });
+  }
+
+  const authors = activity.contributors;
+  const linked = authors.linked_commits;
+  setText("author-count", quantity(authors.linked_authors, "linked author"));
+  const share = linked ? Math.round(100 * authors.top_author_commits / linked) + "%" : null;
+  setText("author-share", share || "Unavailable");
+  document.getElementById("share-track").hidden = !linked;
+  document.getElementById("share-bar").style.width = share || "0%";
+  setText("author-detail", linked ? authors.top_author_commits + " of " + quantity(linked, "linked commit") : "");
+  setText("author-exclusions", count ? "Excluded " + quantity(authors.bot_commits, "bot commit") +
+    " and " + quantity(authors.unlinked_commits, "unlinked commit") + "." : "");
+}
+
+function renderPullRequests(issues, pulls) {
+  setText("stat-prs", issues.open_prs.toLocaleString());
+  setText("pr-inactivity", !issues.open_prs ? "No open PRs" :
+    issues.longest_inactivity_days == null ? "Unavailable" : age(issues.longest_inactivity_days));
+  setText("pr-sample", pulls.sample_size ?
+    quantity(pulls.sample_size, "most recently updated closed PR") : "No closed PRs");
+  setText("pr-merged", pulls.merged);
+  setText("pr-unmerged", pulls.closed_unmerged);
+  setText("merge-time", !pulls.merged ? "No merges" :
+    pulls.median_merge_seconds == null ? "Unavailable" : mergeDuration(pulls.median_merge_seconds));
+  document.getElementById("merge-note").hidden = pulls.median_merge_seconds == null;
+}
+
 function render(data) {
   const banner = document.getElementById("pulse-banner");
   banner.textContent = data.pulse.verdict.toUpperCase() + " — " + data.pulse.reasons.join("; ");
@@ -46,12 +117,12 @@ function render(data) {
   setText("stat-forks", data.repo.forks.toLocaleString());
   setText("stat-watchers", data.repo.watchers.toLocaleString());
   setText("stat-issues", data.issues.open_issues.toLocaleString());
-  setText("stat-prs", data.issues.open_prs.toLocaleString());
-  setText("stat-commits", data.activity.commits_last_30d.toLocaleString());
+  renderActivity(data.activity);
+  renderPullRequests(data.issues, data.pull_requests);
   const date = data.release?.published_at;
-  setText("stat-release", data.release
-    ? data.release.tag + (date ? " (" + date.slice(0, 10) + ")" : "")
-    : "none");
+  setText("stat-release", data.release?.tag || "none");
+  setText("release-age", !data.release ? "" : !date ? "Publication date unavailable" :
+    (data.release.age_days == null ? "" : "Published " + age(data.release.age_days) + " ago · ") + date.slice(0, 10));
   setText("stat-license", data.repo.license || "none detected");
   document.getElementById("repo-link").href = data.repo.html_url;
 

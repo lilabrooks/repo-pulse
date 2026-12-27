@@ -148,7 +148,7 @@ def test_replace_rejected_token_restart_verify_and_repeat_lookup(browser):
         expect(page.locator("#recovery")).to_be_hidden()
         expect(page.locator("#auth-status")).to_have_text("Token verified")
         assert fresh.calls == {
-            "/user": 1, "/repos/octo/hello": 1, "/repos/octo/hello/pulls": 1,
+            "/user": 1, "/repos/octo/hello": 1, "/repos/octo/hello/pulls": 2,
             "/repos/octo/hello/releases/latest": 1, "/repos/octo/hello/commits": 1,
         }
 
@@ -324,7 +324,7 @@ def test_primary_wait_uses_github_clock_and_manual_retry(browser):
         assert fake.calls.total() == 1
         lookup(page, "hello")
         expect(page.locator("#repo-name")).to_have_text("octo/hello")
-        assert fake.calls.total() == 5
+        assert fake.calls.total() == 6
 
 
 def test_reload_after_adding_token_during_anonymous_limit(browser):
@@ -536,7 +536,7 @@ def test_reload_preserves_server_wait_across_actions_and_cached_success(browser,
         page.locator("#retry").click()
         expect(page.locator("#repo-name")).to_have_text("octo/other")
         expect(page.locator("#recovery")).to_be_hidden()
-        assert fake.calls.total() == calls.total() + 4
+        assert fake.calls.total() == calls.total() + 5
         if name == "fallback":
             lookup(page, name)
             expect(page.locator("#countdown")).to_have_text("1:00")
@@ -571,7 +571,7 @@ def test_overlapping_limits_keep_the_full_later_wait_across_tabs(browser):
         advance(third, fake, 1)
         third.locator("#retry").click()
         expect(third.locator("#repo-name")).to_have_text("octo/hello")
-        assert fake.calls.total() == 6
+        assert fake.calls.total() == 7
 
 
 def test_late_limit_preserves_current_token_repair(browser):
@@ -621,7 +621,7 @@ def test_late_limit_keeps_new_cards_and_blocks_fresh_queries(browser):
         expect(page.get_by_role("button", name="Check pulse")).to_be_disabled()
         advance(page, fake, 30)
         expect(page.get_by_role("button", name="Check pulse")).to_be_enabled()
-        assert fake.calls.total() == 5
+        assert fake.calls.total() == 6
         page.locator("#repo-input").press("Enter")
         expect(page.locator("#repo-name")).to_have_text("octo/other")
         assert fake.calls["/repos/octo/other"] == 1
@@ -664,7 +664,7 @@ def test_invalid_repository_stays_local_until_corrected(browser, address):
         page.keyboard.insert_text("https://github.com/octo-team/.github.git/tree/main?ref=1#top")
         page.keyboard.press("Enter")
         expect(page.locator("#repo-name")).to_have_text("octo-team/.github")
-        assert fake.calls.total() == 4
+        assert fake.calls.total() == 5
 
 
 @pytest.mark.parametrize("name", [
@@ -681,7 +681,7 @@ def test_bad_metadata_needs_fresh_data_not_a_server_restart(browser, name):
         expect(page.locator("#repo-name")).to_have_text("octo/" + name)
         expect(page.locator("#status[role=status]")).to_contain_text(f"Loaded octo/{name}")
         expect(page.locator("#recovery")).to_be_hidden()
-        assert fake.calls.total() == 5
+        assert fake.calls.total() == 6
 
 
 def test_display_error_is_distinct_from_disconnect(browser):
@@ -693,7 +693,7 @@ def test_display_error_is_distinct_from_disconnect(browser):
         assert not fake.calls
         page.locator("#retry").click()
         expect(page.locator("#repo-name")).to_have_text("octo/hello")
-        assert fake.calls.total() == 4
+        assert fake.calls.total() == 5
 
 
 def test_server_rejects_invalid_repository_before_github(browser):
@@ -713,7 +713,7 @@ def test_server_rejects_invalid_repository_before_github(browser):
         page.keyboard.insert_text("octo/hello")
         page.keyboard.press("Enter")
         expect(page.locator("#repo-name")).to_have_text("octo/hello")
-        assert fake.calls.total() == 4
+        assert fake.calls.total() == 5
 
 
 @pytest.mark.parametrize("name, title, remedy", [
@@ -757,7 +757,7 @@ def test_renamed_repository_uses_verified_destination(browser):
         expect(page.locator("#repo-link")).to_have_attribute("href", "https://github.com/octo/hello")
         assert fake.calls == {
             "/repos/octo/renamed": 1, "/repositories/42": 1,
-            "/repositories/42/pulls": 1, "/repositories/42/releases/latest": 1,
+            "/repositories/42/pulls": 2, "/repositories/42/releases/latest": 1,
             "/repositories/42/commits": 1,
         }
 
@@ -774,3 +774,85 @@ def test_private_or_invalid_redirect_keeps_dashboard_empty(browser, name):
         else:
             expect(page.locator("#recovery-steps")).to_contain_text("URL")
             assert fake.calls == {f"/repos/octo/{name}": 1}
+
+
+def test_maintenance_analytics_on_mobile(browser):
+    with dashboard(browser) as (page, fake):
+        page.set_viewport_size({"width": 320, "height": 720})
+        lookup(page, "analytics")
+        expect(page.locator("#dashboard")).to_be_visible()
+        expect(page.locator("#stat-commits")).to_have_text("80")
+        expect(page.locator("#active-days")).to_have_text("21 active days")
+        expect(page.locator("#commit-chart")).to_be_visible()
+        bars = page.locator("#commit-chart .bar")
+        expect(bars).to_have_count(30)
+        expect(bars.first).to_have_attribute("title", re.compile("2 commits"))
+        expect(bars.last).to_have_attribute("title", re.compile("3 commits"))
+        expect(page.locator("#stat-release")).to_have_text("v2.8.4")
+        expect(page.locator("#release-age")).to_contain_text("12 days ago")
+        expect(page.locator("#author-count")).to_have_text("5 linked authors")
+        expect(page.locator("#author-share")).to_have_text("50%")
+        expect(page.locator("#author-detail")).to_contain_text("32 of 64 linked commits")
+        expect(page.locator("#author-exclusions")).to_contain_text("8 bot")
+        expect(page.locator("#author-exclusions")).to_contain_text("8 unlinked")
+        expect(page.locator("#pr-inactivity")).to_have_text("47 days")
+        expect(page.locator("#pr-sample")).to_contain_text("50 most recently updated closed PRs")
+        expect(page.locator("#pr-merged")).to_have_text("42")
+        expect(page.locator("#pr-unmerged")).to_have_text("8")
+        expect(page.locator("#merge-time")).to_have_text("2.5 days")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert fake.calls.total() == 5
+
+
+def test_partial_and_empty_analytics_replace_previous_results(browser):
+    with dashboard(browser) as (page, fake):
+        lookup(page, "analytics")
+        expect(page.locator("#commit-chart")).to_be_visible()
+        lookup(page, "busy")
+        expect(page.locator("#stat-commits")).to_have_text("100+")
+        expect(page.locator("#active-days")).to_have_text("Partial sample")
+        expect(page.locator("#commit-chart")).to_be_hidden()
+        expect(page.locator("#chart-note")).to_contain_text("100")
+        expect(page.locator("#author-detail")).to_contain_text("40 of 80 linked commits")
+        lookup(page, "empty")
+        expect(page.locator("#stat-commits")).to_have_text("0")
+        expect(page.locator("#commit-chart")).to_be_hidden()
+        expect(page.locator("#chart-note")).to_contain_text("No commits")
+        expect(page.locator("#release-age")).to_be_empty()
+        expect(page.locator("#author-share")).to_have_text("Unavailable")
+        expect(page.locator("#author-detail")).to_be_empty()
+        expect(page.locator("#pr-inactivity")).to_have_text("No open PRs")
+        expect(page.locator("#pr-sample")).to_have_text("No closed PRs")
+        expect(page.locator("#merge-time")).to_have_text("No merges")
+        assert fake.calls.total() == 15
+
+
+def test_closed_pull_request_limit_requires_manual_retry(browser):
+    with dashboard(browser) as (page, fake):
+        freeze_clock(page)
+        lookup(page, "merge-limit")
+        recovery(page, "secondary rate limit", "retry")
+        expect(page.locator("#retry")).to_be_disabled()
+        assert fake.calls.total() == 5
+        assert fake.calls["/repos/octo/merge-limit/pulls"] == 2
+        advance(page, fake, 75)
+        expect(page.locator("#retry")).to_be_enabled()
+        assert fake.calls.total() == 5
+        page.locator("#retry").click()
+        expect(page.locator("#repo-name")).to_have_text("octo/merge-limit")
+        expect(page.locator("#recovery")).to_be_hidden()
+        expect(page.locator("#dashboard")).to_be_visible()
+        assert fake.calls.total() == 10
+
+
+def test_incomplete_commit_dates_and_unmerged_pr_do_not_imply_zero_time(browser):
+    with dashboard(browser) as (page, _):
+        lookup(page, "incomplete")
+        expect(page.locator("#stat-commits")).to_have_text("1")
+        expect(page.locator("#active-days")).to_have_text("Active days unavailable")
+        expect(page.locator("#commit-chart")).to_be_hidden()
+        expect(page.locator("#chart-note")).to_contain_text("date")
+        expect(page.locator("#author-share")).to_have_text("Unavailable")
+        expect(page.locator("#author-exclusions")).to_contain_text("1 unlinked commit")
+        expect(page.locator("#pr-unmerged")).to_have_text("1")
+        expect(page.locator("#merge-time")).to_have_text("No merges")

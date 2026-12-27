@@ -6,10 +6,12 @@ tests inject an httpx.MockTransport and the suite runs fully offline.
 
 import os
 import re
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime, parsedate_to_datetime
+from statistics import median
 
 import httpx
 
@@ -18,6 +20,8 @@ from app import cooldown
 API_ROOT = "https://api.github.com"
 USER_AGENT = "repo-pulse (local dashboard)"
 ACTIVITY_WINDOW_DAYS = 30
+COMMIT_LIMIT = 100
+CLOSED_PR_LIMIT = 50
 
 
 class GitHubError(Exception):
@@ -138,9 +142,9 @@ def _validate_text(value: object) -> None:
         raise UnexpectedResponse()
 
 
-def _validate_timestamp(value: object) -> None:
+def _timestamp(value: object) -> datetime | None:
     if value is None:
-        return
+        return None
     if not isinstance(value, str) or value[10:11] != "T":
         raise UnexpectedResponse()
     try:
@@ -149,6 +153,12 @@ def _validate_timestamp(value: object) -> None:
         raise UnexpectedResponse() from None
     if stamp.tzinfo is None:
         raise UnexpectedResponse()
+    return stamp
+
+
+def _age_days(value: object, now: datetime) -> int | None:
+    stamp = _timestamp(value)
+    return (now - stamp).days if stamp and stamp <= now else None
 
 
 def _validate_metadata(info: dict) -> None:
@@ -173,7 +183,7 @@ def _validate_metadata(info: dict) -> None:
         if not isinstance(license_info, dict):
             raise UnexpectedResponse()
         _validate_text(license_info.get("spdx_id"))
-    _validate_timestamp(info.get("pushed_at"))
+    _timestamp(info.get("pushed_at"))
 
 
 def token_configured() -> bool:
@@ -294,28 +304,60 @@ def _json(response: httpx.Response) -> object:
         raise UnexpectedResponse() from None
 
 
-def _item_count(response: httpx.Response) -> int:
+def _page(response: httpx.Response, limit: int) -> list[dict]:
     data = _json(response)
-    if not isinstance(data, list):
+    if not isinstance(data, list) or len(data) > limit or not all(isinstance(row, dict) for row in data):
         raise UnexpectedResponse()
-    return len(data)
+    return data
 
 
-def _open_pr_count(client: httpx.Client, path: str, aliases: tuple[str, ...]) -> int:
-    """Count open PRs via the per_page=1 Link-header trick (no search API)."""
-    response = _repository_get(client, path, "/pulls", aliases, state="open", per_page=1)
-    _checked(response, "Pull requests")
-    page_count = _item_count(response)
-    link = response.headers.get("link", "")
-    match = re.search(r'[?&]page=(\d+)>; rel="last"', link)
-    if match:
-        if len(match.group(1)) > 15:
+def _open_prs(
+    client: httpx.Client, path: str, aliases: tuple[str, ...], now: datetime,
+) -> tuple[int, int | None]:
+    """Get the least recently updated PR and count via the last page number."""
+    response = _repository_get(
+        client, path, "/pulls", aliases, state="open", sort="updated", direction="asc", per_page=1,
+    )
+    rows = _page(_checked(response, "Pull requests"), 1)
+    count = len(rows)
+    pagination = response.links
+    if "last" in pagination:
+        last = pagination["last"]["url"]
+        match = re.search(r"[?&]page=([1-9][0-9]{0,14})(?:&|$)", last)
+        if not match:
             raise UnexpectedResponse()
-        return int(match.group(1))
-    return page_count
+        count = int(match.group(1))
+    return count, _age_days(rows[0].get("updated_at"), now) if rows else None
 
 
-def _latest_release(client: httpx.Client, path: str, aliases: tuple[str, ...]) -> dict | None:
+def _closed_prs(client: httpx.Client, path: str, aliases: tuple[str, ...]) -> dict:
+    response = _repository_get(
+        client, path, "/pulls", aliases, state="closed", sort="updated",
+        direction="desc", per_page=CLOSED_PR_LIMIT,
+    )
+    rows = _page(_checked(response, "Pull requests"), CLOSED_PR_LIMIT)
+    durations = []
+    for row in rows:
+        if "merged_at" not in row:
+            raise UnexpectedResponse()
+        merged = _timestamp(row["merged_at"])
+        if merged is None:
+            continue
+        created = _timestamp(row.get("created_at"))
+        if created is None or merged < created:
+            raise UnexpectedResponse()
+        durations.append((merged - created).total_seconds())
+    return {
+        "sample_size": len(rows),
+        "merged": len(durations),
+        "closed_unmerged": len(rows) - len(durations),
+        "median_merge_seconds": median(durations) if durations else None,
+    }
+
+
+def _latest_release(
+    client: httpx.Client, path: str, aliases: tuple[str, ...], now: datetime,
+) -> dict | None:
     try:
         response = _repository_get(client, path, "/releases/latest", aliases)
         data = _json(_checked(response, "Contents"))
@@ -327,20 +369,66 @@ def _latest_release(client: httpx.Client, path: str, aliases: tuple[str, ...]) -
         raise UnexpectedResponse()
     _validate_text(data["tag_name"])
     _validate_text(data.get("name"))
-    _validate_timestamp(data.get("published_at"))
     return {
         "tag": data.get("tag_name"),
         "name": data.get("name"),
         "published_at": data.get("published_at"),
+        "age_days": _age_days(data.get("published_at"), now),
     }
 
 
-def _commits_last_window(client: httpx.Client, path: str, aliases: tuple[str, ...]) -> int:
-    since = datetime.now(UTC) - timedelta(days=ACTIVITY_WINDOW_DAYS)
-    response = _repository_get(client, path, "/commits", aliases, since=since.isoformat(), per_page=100)
-    if response.status_code == 409:  # empty repository
-        return 0
-    return _item_count(_checked(response, "Contents"))
+def _daily_commits(rows: list[dict], now: datetime) -> list[int] | None:
+    """Avoid showing missing timestamps as days of inactivity."""
+    daily = [0] * ACTIVITY_WINDOW_DAYS
+    complete = True
+    for row in rows:
+        commit = row.get("commit")
+        committer = commit.get("committer") if isinstance(commit, dict) else None
+        stamp = _timestamp(committer.get("date") if isinstance(committer, dict) else None)
+        age = (now - stamp).days if stamp else None
+        if age is None or not 0 <= age < ACTIVITY_WINDOW_DAYS:
+            complete = False
+        else:
+            daily[-1 - age] += 1
+    return daily if complete else None
+
+
+def _contributors(rows: list[dict]) -> dict:
+    counts = Counter()
+    bots = 0
+    for row in rows:
+        author = row.get("author")
+        if not isinstance(author, dict):
+            continue
+        user_id = author.get("id")
+        if author.get("type") == "Bot":
+            bots += 1
+        elif author.get("type") == "User" and type(user_id) is int and user_id > 0:
+            counts[user_id] += 1
+    return {
+        "linked_authors": len(counts),
+        "linked_commits": counts.total(),
+        "top_author_commits": max(counts.values(), default=0),
+        "bot_commits": bots,
+        "unlinked_commits": len(rows) - counts.total() - bots,
+    }
+
+
+def _commits_last_window(
+    client: httpx.Client, path: str, aliases: tuple[str, ...], now: datetime,
+) -> dict:
+    since = now - timedelta(days=ACTIVITY_WINDOW_DAYS)
+    response = _repository_get(client, path, "/commits", aliases, since=since.isoformat(), per_page=COMMIT_LIMIT)
+    # GitHub returns a conflict for an empty repository.
+    rows = [] if response.status_code == 409 else _page(_checked(response, "Contents"), COMMIT_LIMIT)
+    daily = _daily_commits(rows, now)
+    return {
+        "commits_last_30d": len(rows),
+        "commits_truncated": "next" in response.links,
+        "daily_commits": daily,
+        "active_days": sum(count > 0 for count in daily) if daily is not None else None,
+        "contributors": _contributors(rows),
+    }
 
 
 @contextmanager
@@ -391,9 +479,11 @@ def fetch_summary(owner: str, repo: str, client: httpx.Client | None = None) -> 
         _validate_metadata(info)
         path = metadata.request.url.path
         aliases = (f"/repos/{info['full_name']}", f"/repositories/{info.get('id')}")
-        open_prs = _open_pr_count(api, path, aliases)
-        release = _latest_release(api, path, aliases)
-        commits = _commits_last_window(api, path, aliases)
+        now = datetime.now(UTC)
+        open_prs, inactivity = _open_prs(api, path, aliases, now)
+        release = _latest_release(api, path, aliases, now)
+        commits = _commits_last_window(api, path, aliases, now)
+        pull_requests = _closed_prs(api, path, aliases)
     open_issues = max(0, info["open_issues_count"] - open_prs)
     license_info = info.get("license") or {}
     return {
@@ -407,10 +497,15 @@ def fetch_summary(owner: str, repo: str, client: httpx.Client | None = None) -> 
             "archived": bool(info.get("archived", False)),
             "license": license_info.get("spdx_id"),
         },
-        "issues": {"open_issues": open_issues, "open_prs": open_prs},
+        "issues": {
+            "open_issues": open_issues,
+            "open_prs": open_prs,
+            "longest_inactivity_days": inactivity,
+        },
+        "pull_requests": pull_requests,
         "release": release,
         "activity": {
-            "commits_last_30d": commits,
+            **commits,
             "last_push": info.get("pushed_at"),
         },
     }

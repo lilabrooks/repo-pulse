@@ -149,7 +149,12 @@ def test_redirects_stay_on_verified_repository_and_keep_original_filters(monkeyp
         if request.url.path == "/repos/octo/hello/pulls":
             return httpx.Response(307, headers={"location": target})
         if request.url.path == "/repositories/42/pulls":
-            assert dict(request.url.params) == {"per_page": "1", "state": "open"}
+            expected = (
+                {"per_page": "1", "state": "open", "sort": "updated", "direction": "asc"}
+                if calls.count("/repositories/42/pulls") == 1 else
+                {"per_page": "50", "state": "closed", "sort": "updated", "direction": "desc"}
+            )
+            assert dict(request.url.params) == expected
             return httpx.Response(200, json=[])
         return fake_github(request)
 
@@ -158,7 +163,7 @@ def test_redirects_stay_on_verified_repository_and_keep_original_filters(monkeyp
     if allowed:
         assert response.status_code == 200
         assert response.json()["repo"]["full_name"] == "octo/hello"
-        assert "/repositories/42/pulls" in calls
+        assert calls.count("/repositories/42/pulls") == 2
     else:
         assert response.status_code == 502 and len(calls) == 3
 

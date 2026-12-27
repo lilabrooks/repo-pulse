@@ -28,6 +28,7 @@ mappings:
 
   - source: "app/**"
     docs:
+      - "docs/adr/0012-maintenance-analytics.md"
       - "docs/adr/0011-recovery-policy.md"
       - "docs/adr/0010-guided-recovery.md"
       - "docs/specs/api.md"
@@ -39,6 +40,7 @@ mappings:
 
   - source: "tests/test_repo_api.py"
     docs:
+      - "docs/adr/0012-maintenance-analytics.md"
       - "docs/adr/0010-guided-recovery.md"
       - "docs/specs/api.md"
       - "docs/adr/0005-github-recovery-guidance.md"
@@ -47,6 +49,7 @@ mappings:
 
   - source: "static/**"
     docs:
+      - "docs/adr/0012-maintenance-analytics.md"
       - "docs/adr/0011-recovery-policy.md"
       - "docs/adr/0010-guided-recovery.md"
       - "docs/specs/frontend.md"
@@ -54,6 +57,7 @@ mappings:
 
   - source: "tests/test_frontend.py"
     docs:
+      - "docs/adr/0012-maintenance-analytics.md"
       - "docs/specs/frontend.md"
       - "docs/adr/0007-repository-error-recovery.md"
 
@@ -64,6 +68,7 @@ mappings:
 
   - source: "browser_tests/**"
     docs:
+      - "docs/adr/0012-maintenance-analytics.md"
       - "docs/adr/0011-recovery-policy.md"
       - "docs/specs/frontend.md"
       - "docs/adr/0010-guided-recovery.md"
