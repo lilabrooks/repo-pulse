@@ -18,8 +18,14 @@
   wait check before token validation. Checked both rename directions,
   manual recovery, partial and empty samples, cached data and narrow
   screens in Chromium.
-- Passed 253 offline tests and 152 Chromium tests with mocked GitHub.
-  Python compilation, whitespace and OKF mapping checks passed.
+- The first CI run passed 151 of 152 Chromium tests. The keyboard
+  focus test blocked the thread that forwarded a delayed browser
+  request. Reproduced this with a delayed fetch. Intercept only
+  requests outside the test origin so local requests proceed while
+  the test waits. Verified that a second loopback port stayed blocked.
+  Kept all keyboard assertions and timeouts unchanged.
+- Passed 253 offline tests and 152 Chromium tests locally with mocked
+  GitHub. Python compilation, whitespace and OKF mapping checks passed.
 
 - Kept late rate limits separate from the current recovery action. The
   dashboard now retains stop advice, shows overlapping service and quota

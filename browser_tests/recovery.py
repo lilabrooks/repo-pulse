@@ -54,7 +54,9 @@ def restartable_dashboard(browser, mode):
 
         fake = restart(mode)
         with browser.new_context(timezone_id="America/Toronto", locale="en-US") as context:
-            context.route("**/*", lambda r: r.continue_() if r.request.url.startswith(url) else r.abort())
+            # Local requests must reach Uvicorn even while the test thread
+            # waits for the fake server. Intercept only off-origin requests.
+            context.route(re.compile(r"^(?!" + re.escape(url) + r")"), lambda route: route.abort())
             page = context.new_page()
             page.goto(url)
             initial = "Anonymous" if mode == "anonymous" else "Token configured"
