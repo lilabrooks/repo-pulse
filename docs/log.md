@@ -2,6 +2,11 @@
 
 ## 2026-12-26
 
+- Lila Brooks accepted [ADR 0012](adr/0012-maintenance-analytics.md)
+  for the maintenance analytics shipped in [PR #23](https://github.com/lilabrooks/repo-pulse/pull/23).
+  [ADR 0003](adr/0003-homepage-to-repo-resolution.md) remains proposed.
+  This records the decision without changing the dashboard or API.
+
 - Added a rolling 30-day commit chart, active days, linked author share,
   release age, longest open PR inactivity and median time to merge among
   up to 50 recently updated closed PRs. Suppress incomplete charts and
