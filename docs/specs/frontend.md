@@ -57,8 +57,10 @@ first review time. Mark a median based on one merge as limited evidence.
 
 Show a lower bound for open PRs when the last page is unknown. Explain
 why the open issue count is unavailable when PR counts are uncertain
-or conflict with the combined total. Display the UTC fetch time for the
-summary and each loaded section. Retain it when showing cached data.
+or conflict with the combined total. When `issues.enabled` is false,
+show **Disabled** for open issues and keep PR counts independent.
+Display the UTC fetch time for the summary and each loaded section.
+Retain it when showing cached data.
 
 Show daily commit counts in chronological order with an accessible text
 alternative and the number of active days. Suppress an incomplete chart.
@@ -82,6 +84,10 @@ explicit request, using the repository returned by the summary.
   as distinct from a zero median.
   Show how many items were examined and how many were PRs. Qualify the
   percentage as applying to sampled closures and flag a single observation.
+  Show the number of closures dated before creation separately from
+  missing or future dates. Validate that this count is a positive subset
+  of the skipped total when present. Show unavailable metrics when all
+  observations were excluded. See [ADR 0020](../adr/0020-issue-and-release-evidence.md).
 - For releases show the stable sample size, number published in the past
   365 days and median gap in that window. Explain missing intervals when
   fewer than two releases qualify. Flag incomplete samples and avoid
@@ -103,8 +109,10 @@ explicit request, using the repository returned by the summary.
   responses for the old repository while honoring throttling.
   If the verified repository name changes between requests, keep results
   from different names separate. Hide the affected section's retry button.
-  Offer **Edit repository** and direct the user to verify the new address
-  and select **Check pulse**. Restore the section control on the new summary.
+  Display the verified public destination as plain text. Offer **Edit
+  repository** and direct the user to verify the new address and select
+  **Check pulse**. Restore the section control on the new summary.
+  See [ADR 0021](../adr/0021-verified-rename-waits.md).
 
 See [ADR 0013](../adr/0013-optional-maintenance-details.md) and
 [ADR 0014](../adr/0014-analytics-evidence.md).

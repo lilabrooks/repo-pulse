@@ -2,6 +2,25 @@
 
 ## 2026-12-27
 
+- Proposed [ADR 0020](adr/0020-issue-and-release-evidence.md). At Lila's
+  direction, changed the inverted closure policy and replaced its error
+  expectation with tests for partial results. Count unusable rows once,
+  preserve usable closures and keep the five-minute section cache. The
+  summary distinguishes disabled trackers and normalizes release dates
+  to UTC for browser display.
+- Proposed [ADR 0021](adr/0021-verified-rename-waits.md). Share service
+  waits across verified public names for the affected operation only.
+  Display a verified new name when an optional section would mix data
+  from two addresses. ADR 0003 remains proposed.
+- Regression tests reproduced incorrect counts, a display error for
+  compact release dates and bypassed waits. During implementation a
+  new test caught a change in token validation order. Restored the
+  wait check before token validation. Checked both rename directions,
+  manual recovery, partial and empty samples, cached data and narrow
+  screens in Chromium.
+- Passed 253 offline tests and 152 Chromium tests with mocked GitHub.
+  Python compilation, whitespace and OKF mapping checks passed.
+
 - Kept late rate limits separate from the current recovery action. The
   dashboard now retains stop advice, shows overlapping service and quota
   waits independently and returns users to failed sections after token

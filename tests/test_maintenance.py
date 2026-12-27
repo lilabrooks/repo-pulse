@@ -163,8 +163,52 @@ def test_partial_pages_preserve_filters_on_safe_redirects(monkeypatch, section, 
     assert data["partial"] is True
 
 
+@pytest.mark.parametrize("valid_count", [0, 99])
+def test_inverted_closure_is_counted_and_excluded_from_cached_sample(monkeypatch, valid_count):
+    calls = []
+
+    def upstream(request):
+        calls.append(request.url.path)
+        if request.url.path == REPO + "/issues":
+            rows = [{"created_at": ago(3), "closed_at": ago(4)}]
+            rows.extend({"created_at": ago(10), "closed_at": ago(2)} for _ in range(valid_count))
+            return httpx.Response(200, json=rows)
+        return fake_github(request)
+
+    use_fake_github(monkeypatch, upstream)
+    response = client.get(API + "/issues")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["items_scanned"] == valid_count + 1 and data["sample_size"] == valid_count
+    assert data["partial"] and data["skipped_dates"] == data["inverted"] == 1
+    assert data["closed_within_7d"] == 0
+    assert data["median_close_seconds"] == (8 * DAY if valid_count else None)
+    assert data["first_event_at"] == data["last_event_at"] == (ago(2) if valid_count else None)
+    assert client.get(API + "/issues").json() == data
+    assert calls == [REPO, REPO + "/issues"]
+
+
+def test_skipped_issue_dates_count_each_row_once(monkeypatch):
+    def upstream(request):
+        if request.url.path == REPO + "/issues":
+            return httpx.Response(200, json=[
+                {"pull_request": {}, "created_at": ago(1), "closed_at": ago(2)},
+                {"created_at": ago(1), "closed_at": ago(2)},
+                {"created_at": ago(2), "closed_at": None},
+                {"created_at": ago(3), "closed_at": ago(-1)},
+                {"created_at": ago(4), "closed_at": ago(2)},
+            ])
+        return fake_github(request)
+
+    use_fake_github(monkeypatch, upstream)
+    data = client.get(API + "/issues").json()
+    assert data["items_scanned"] == 5 and data["excluded_prs"] == 1
+    assert data["skipped_dates"] == 3 and data["inverted"] == 1
+    assert data["sample_size"] == data["closed_within_7d"] == 1
+    assert data["median_close_seconds"] == 2 * DAY
+
+
 @pytest.mark.parametrize("section, invalid", [
-    ("issues", [{"created_at": ago(3), "closed_at": ago(4)}]),
     ("issues", [{"created_at": "unusable", "closed_at": ago(3)}]),
     ("releases", [{**release(2), "draft": 0}]),
     ("releases", [{"published_at": ago(2)}]),

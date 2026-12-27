@@ -47,6 +47,8 @@ def _maintenance_response(name, section, request, first):
         if name == "incomplete":
             rows = [{"created_at": ago(1), "closed_at": None}]
     else:
+        if name == "details-release-delay" and first:
+            return httpx.Response(503, headers={"Retry-After": "75"})
         if name == "details-contents" and first:
             return httpx.Response(403)
         rows = [
@@ -128,6 +130,10 @@ def _evidence_response(name, tail, request):
         return httpx.Response(200, json=rows)
     if tail == ["issues"]:
         issue = {"created_at": "2022-04-11T00:00:00Z", "closed_at": "2022-04-12T00:00:00Z"}
+        if name in ("evidence-issue-mixed", "evidence-issue-all-inverted"):
+            inverted = {**issue, "closed_at": "2022-04-10T00:00:00Z"}
+            valid = [issue] * 99 if name == "evidence-issue-mixed" else []
+            return httpx.Response(200, json=[inverted, *valid])
         if name == "evidence-filtered":
             return httpx.Response(200, json=[{**issue, "closed_at": tomorrow}])
         return httpx.Response(200, json=[{"pull_request": {}}] * 99 + [issue], headers=more)
@@ -137,6 +143,8 @@ def _evidence_response(name, tail, request):
         return _maintenance_response("busy", "releases", request, True)
     if name == "evidence-filtered" and tail == ["releases", "latest"]:
         return httpx.Response(200, json={"tag_name": "v2.8.4", "published_at": tomorrow})
+    if name == "evidence-compact" and tail == ["releases", "latest"]:
+        return httpx.Response(200, json={"tag_name": "v1", "published_at": "2022-04-01T120000Z"})
     return _activity_response(tail, request, False)
 
 
@@ -167,6 +175,14 @@ class FakeGitHub:
 
         if path == "/repos/octo/renamed":
             return httpx.Response(301, headers={"Location": "https://api.github.com/repositories/42"})
+        if path == "/repos/octo/old-partial":
+            return httpx.Response(301, headers={"Location": "/repos/octo/evidence-outage"})
+        if path == "/repos/octo/old-hard":
+            return httpx.Response(301, headers={"Location": "/repos/octo/evidence-release-delay"})
+        if path == "/repos/octo/old-issues" and self.calls[path] > 1:
+            return httpx.Response(301, headers={"Location": "/repos/octo/details-delay"})
+        if path == "/repos/octo/old-releases" and self.calls[path] > 1:
+            return httpx.Response(301, headers={"Location": "/repos/octo/details-release-delay"})
         if path == "/repos/octo/details-moved" and self.calls[path] > 1:
             return httpx.Response(301, headers={"Location": "/repos/octo/analytics"})
         if path.startswith("/repositories/42"):
@@ -254,6 +270,8 @@ class FakeGitHub:
                 raise httpx.ConnectTimeout("hidden-connection")
             if name == "evidence-read":
                 raise httpx.ReadTimeout("hidden-timeout")
+        if path == "/repos/octo/evidence-release-delay/releases/latest" and self.calls[path] == 1:
+            return httpx.Response(503, headers={"Retry-After": "35"})
         if name.startswith("evidence-") and tail:
             return _evidence_response(name, tail, request)
         if tail in (["issues"], ["releases"]) and (
@@ -292,7 +310,7 @@ class FakeGitHub:
             "forks_count": 2,
             "subscribers_count": 1,
             "open_issues_count": 0 if name == "disabled" else 3,
-            "has_issues": name != "disabled",
+            "has_issues": name not in ("disabled", "evidence-issues-disabled"),
             "has_pull_requests": name != "evidence-disabled",
         }
         if name in ("evidence-future", "evidence-archived"):

@@ -8,7 +8,7 @@ import os
 import re
 from collections import Counter
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime, parsedate_to_datetime
 from itertools import pairwise
@@ -159,9 +159,15 @@ def _timestamp(value: object) -> datetime | None:
         raise UnexpectedResponse() from None
 
 
-def _age_days(value: object, now: datetime) -> int | None:
-    stamp = _timestamp(value)
+def _age_days(stamp: datetime | None, now: datetime) -> int | None:
     return (now - stamp).days if stamp and stamp <= now else None
+
+
+def _feature_enabled(info: dict, field: str) -> bool:
+    enabled = info.get(field, True)
+    if not isinstance(enabled, bool):
+        raise UnexpectedResponse()
+    return enabled
 
 
 def _validate_metadata(info: dict) -> None:
@@ -343,7 +349,7 @@ def _open_prs(
     elif "next" in pagination:
         # One row and a next page prove at least two PRs, not an exact total.
         count = None
-    return count, _age_days(rows[0].get("updated_at"), now) if rows else None
+    return count, _age_days(_timestamp(rows[0].get("updated_at")), now) if rows else None
 
 
 def _date_range(dates: list[datetime]) -> tuple[str | None, str | None]:
@@ -408,11 +414,13 @@ def _latest_release(
         raise UnexpectedResponse()
     _validate_text(data["tag_name"])
     _validate_text(data.get("name"))
+    # Python accepts compact ISO times that JavaScript Date cannot parse.
+    published = _timestamp(data.get("published_at"))
     return {
         "tag": data.get("tag_name"),
         "name": data.get("name"),
-        "published_at": data.get("published_at"),
-        "age_days": _age_days(data.get("published_at"), now),
+        "published_at": published.isoformat().replace("+00:00", "Z") if published else None,
+        "age_days": _age_days(published, now),
     }
 
 
@@ -492,9 +500,25 @@ def _client(client: httpx.Client | None = None) -> Iterator[httpx.Client]:
             client.close()
 
 
+@contextmanager
+def _service_guard(operation: str, canonical: str | None = None) -> Iterator[None]:
+    remaining = cooldown.service_wait(operation, canonical=canonical)
+    if remaining:
+        # A local refusal must never restart the original wait.
+        raise GitHubUnavailable(remaining)
+    try:
+        yield
+    except GitHubUnavailable as error:
+        if error.retry_after:
+            error.retry_after = cooldown.service_wait(
+                operation, canonical=canonical, retry_after=error.retry_after,
+            )
+        raise
+
+
 def verify_token() -> None:
     """Check a personal token without returning or storing user data."""
-    with _client() as client:
+    with _service_guard("verify"), _client() as client:
         response = client.get("/user")
         if response.status_code == 404:
             raise UnexpectedResponse()
@@ -507,22 +531,32 @@ def verify_token() -> None:
             raise UnexpectedResponse()
 
 
+@contextmanager
 def _public_repository(
-    api: httpx.Client, owner: str, repo: str,
-) -> tuple[dict, str, tuple[str, ...]]:
+    owner: str, repo: str, section: str | None = None, *, client: httpx.Client | None = None,
+) -> Iterator[tuple[httpx.Client, dict, str, tuple[str, ...]]]:
+    suffix = f"/{section}" if section else ""
+    requested = f"{owner}/{repo}".lower() + suffix
     path = f"/repos/{owner}/{repo}"
-    metadata = _checked(_repository_get(api, path), "Metadata")
-    info = _json(metadata)
-    # A configured token can read non-public repositories (ADR 0006).
-    if (
-        not isinstance(info, dict)
-        or info.get("visibility") != "public"
-        or info.get("private") is not False
-    ):
-        raise RepoNotFound(path)
-    _validate_metadata(info)
-    aliases = (f"/repos/{info['full_name']}", f"/repositories/{info.get('id')}")
-    return info, metadata.request.url.path, aliases
+    # Open one client after checking the requested name. Keep it for both
+    # stages, but never let the first guard re-record the second guard's wait.
+    with ExitStack() as stack:
+        with _service_guard(requested):
+            api = stack.enter_context(_client(client))
+            metadata = _checked(_repository_get(api, path), "Metadata")
+        info = _json(metadata)
+        # A configured token can read non-public repositories (ADR 0006).
+        if (
+            not isinstance(info, dict)
+            or info.get("visibility") != "public"
+            or info.get("private") is not False
+        ):
+            raise RepoNotFound(path)
+        _validate_metadata(info)
+        aliases = (f"/repos/{info['full_name']}", f"/repositories/{info.get('id')}")
+        # Only verified public metadata, never a redirect alone, can link waits.
+        with _service_guard(requested, info["full_name"].lower() + suffix):
+            yield api, info, metadata.request.url.path, aliases
 
 
 def _issue_closure(
@@ -533,6 +567,7 @@ def _issue_closure(
     dates = []
     excluded_prs = 0
     skipped_dates = 0
+    inverted = 0
     has_more = False
     if enabled:
         response = _repository_get(
@@ -546,11 +581,12 @@ def _issue_closure(
                 excluded_prs += 1
                 continue
             created, closed = _timestamp(row.get("created_at")), _timestamp(row.get("closed_at"))
-            if created is None or closed is None or closed > now:
+            reversed_dates = created is not None and closed is not None and closed < created
+            if created is None or closed is None or closed > now or reversed_dates:
                 skipped_dates += 1
+                if reversed_dates:
+                    inverted += 1
                 continue
-            if closed < created:
-                raise UnexpectedResponse()
             dates.append(closed)
             durations.append((closed - created).total_seconds())
     first, last = _date_range(dates)
@@ -559,6 +595,7 @@ def _issue_closure(
         "enabled": enabled,
         "items_scanned": len(rows),
         "excluded_prs": excluded_prs,
+        **({"inverted": inverted} if inverted else {}),
         "sample_size": len(durations),
         "median_close_seconds": median(durations) if durations else None,
         "closed_within_7d": sum(seconds <= week for seconds in durations),
@@ -607,13 +644,10 @@ def _release_frequency(
 
 def fetch_maintenance(owner: str, repo: str, section: str) -> dict:
     """Recheck visibility before each independently requested maintenance section."""
-    with _client() as api:
-        info, path, aliases = _public_repository(api, owner, repo)
+    with _public_repository(owner, repo, section) as (api, info, path, aliases):
         now = datetime.now(UTC)
         if section == "issues":
-            enabled = info.get("has_issues", True)
-            if not isinstance(enabled, bool):
-                raise UnexpectedResponse()
+            enabled = _feature_enabled(info, "has_issues")
             metrics = _issue_closure(api, path, aliases, enabled, now)
         else:
             metrics = _release_frequency(api, path, aliases, now)
@@ -639,19 +673,17 @@ def _merge_sample(api: httpx.Client, path: str, aliases: tuple[str, ...], now: d
 
 def fetch_summary(owner: str, repo: str, client: httpx.Client | None = None) -> dict:
     """Return the normalized summary defined in docs/specs/api.md."""
-    with _client(client) as api:
-        info, path, aliases = _public_repository(api, owner, repo)
+    with _public_repository(owner, repo, client=client) as (api, info, path, aliases):
         now = datetime.now(UTC)
-        enabled = info.get("has_pull_requests", True)
-        if not isinstance(enabled, bool):
-            raise UnexpectedResponse()
+        enabled = _feature_enabled(info, "has_pull_requests")
+        issues_enabled = _feature_enabled(info, "has_issues")
         open_prs, inactivity = _open_prs(api, path, aliases, now) if enabled else (None, None)
         release = _latest_release(api, path, aliases, now)
         commits = _commits_last_window(api, path, aliases, now)
         pull_requests = _merge_sample(api, path, aliases, now) if enabled else {"enabled": False}
     # Separate requests can disagree if a PR opened between snapshots.
     total = info["open_issues_count"]
-    open_issues = total - open_prs if open_prs is not None and open_prs <= total else None
+    open_issues = total - open_prs if issues_enabled and open_prs is not None and open_prs <= total else None
     license_info = info.get("license") or {}
     return {
         "fetched_at": now.isoformat(),
@@ -666,6 +698,7 @@ def fetch_summary(owner: str, repo: str, client: httpx.Client | None = None) -> 
             "license": license_info.get("spdx_id"),
         },
         "issues": {
+            **({} if issues_enabled else {"enabled": False}),
             "open_issues": open_issues,
             "open_prs": open_prs,
             **({"open_prs_min": 2} if enabled and open_prs is None else {}),

@@ -311,6 +311,48 @@ def test_future_push_and_merge_have_no_claim_on_current_activity(monkeypatch, ar
     }
 
 
+@pytest.mark.parametrize("prs_enabled", [True, False])
+def test_disabled_issue_tracker_is_distinct_from_zero_open_issues(monkeypatch, prs_enabled):
+    def upstream(request):
+        if request.url.path == "/repos/octo/hello":
+            return httpx.Response(200, json={
+                **REPO_INFO, "has_issues": False, "has_pull_requests": prs_enabled, "open_issues_count": 4,
+            })
+        return fake_github(request)
+
+    use_fake_github(monkeypatch, upstream)
+    data = client.get("/api/repo/octo/hello").json()
+    assert data["issues"]["enabled"] is False and data["issues"]["open_issues"] is None
+    assert data["issues"]["open_prs"] == (4 if prs_enabled else None)
+    assert data["pull_requests"].get("enabled", True) is prs_enabled
+
+
+@pytest.mark.parametrize("flag", [None, 0, "false"])
+def test_invalid_issue_setting_rejects_summary_before_followup_calls(monkeypatch, flag):
+    def upstream(request):
+        assert request.url.path == "/repos/octo/hello"
+        return httpx.Response(200, json={**REPO_INFO, "has_issues": flag})
+
+    use_fake_github(monkeypatch, upstream)
+    response = client.get("/api/repo/octo/hello")
+    assert response.status_code == 502 and response.json()["code"] == "github_response"
+    assert cache.get("octo/hello") is None
+
+
+@pytest.mark.parametrize("stamp", ["2022-04-01T120000Z", "2022-04-02T01:00:00+13:00"])
+def test_release_timestamp_normalized_to_browser_readable_utc(monkeypatch, stamp):
+    def upstream(request):
+        if request.url.path.endswith("/releases/latest"):
+            return httpx.Response(200, json={**RELEASE, "published_at": stamp})
+        return fake_github(request)
+
+    use_fake_github(monkeypatch, upstream)
+    data = client.get("/api/repo/octo/hello").json()
+    assert data["release"]["published_at"] == "2022-04-01T12:00:00Z"
+    fetched = datetime.fromisoformat(data["fetched_at"])
+    assert data["release"]["age_days"] == (fetched - datetime(2022, 4, 1, 12, tzinfo=UTC)).days
+
+
 def test_disabled_pull_requests_skip_both_lists_and_cache_public_summary(monkeypatch):
     calls = []
 

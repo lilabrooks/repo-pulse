@@ -127,20 +127,30 @@ function renderActivity(activity) {
 
 function renderPullRequests(issues, pulls) {
   const disabled = pulls.enabled === false;
+  const issuesDisabled = issues.enabled === false;
+  const estimated = !disabled && issues.open_prs === null;
   partialSummary.hidden = !pulls.error;
   document.getElementById("prs-disabled").hidden = !disabled;
   document.getElementById("pr-summary").hidden = disabled;
+  setText("stat-issues", issuesDisabled ? "Disabled" :
+    issues.open_issues === null ? "Unavailable" : issues.open_issues.toLocaleString());
+  const notes = [];
+  if (issuesDisabled) notes.push("Issues are disabled.");
   if (disabled) {
-    setText("stat-issues", "Unavailable");
-    setText("counts-note", "Pull requests are disabled. GitHub’s combined count cannot be split into issues and PRs.");
+    notes.push(issuesDisabled ? "Pull requests are disabled." :
+      "Pull requests are disabled. GitHub’s combined count cannot be split into issues and PRs.");
+  } else if (estimated) {
+    notes.push(issuesDisabled ? "GitHub omitted the exact PR count." :
+      "GitHub omitted the exact PR count, so the open issue count is unavailable.");
+  } else if (!issuesDisabled && issues.open_issues === null) {
+    notes.push("GitHub’s open item and PR totals disagree. Check again after the cache expires.");
+  }
+  setText("counts-note", notes.join(" "));
+  if (disabled) {
     setText("merge-time", "Disabled");
     setText("merge-basis", "");
     return;
   }
-  const estimated = issues.open_prs === null;
-  setText("stat-issues", issues.open_issues === null ? "Unavailable" : issues.open_issues.toLocaleString());
-  setText("counts-note", estimated ? "GitHub omitted the exact PR count, so the open issue count is unavailable." :
-    issues.open_issues === null ? "GitHub’s open item and PR totals disagree. Check again after the cache expires." : "");
   setText("stat-prs", estimated ? "At least " + issues.open_prs_min.toLocaleString() : issues.open_prs.toLocaleString());
   setText("pr-inactivity", issues.open_prs === 0 ? "No open PRs" :
     issues.longest_inactivity_days == null ? "Unavailable" : age(issues.longest_inactivity_days));
@@ -205,7 +215,7 @@ function render(data) {
   renderPullRequests(data.issues, data.pull_requests);
   const date = data.release?.published_at;
   setText("stat-release", data.release?.tag || "");
-  setText("release-date", date && data.release.age_days != null ? new Date(date).toISOString().slice(0, 10) : "");
+  setText("release-date", utcStamp(date) && data.release.age_days != null ? date.slice(0, 10) : "");
   setText("release-age", !data.release ? "" : data.release.age_days == null ? "Age unavailable" :
     age(data.release.age_days) + " ago");
   document.getElementById("no-release").hidden = Boolean(data.release);
@@ -252,7 +262,10 @@ function renderReleases(data) {
 
 function renderCoverage(key, data) {
   const notes = [];
-  if (data.skipped_dates) notes.push("Skipped " + quantity(data.skipped_dates, "record") + " with missing or future dates.");
+  const inverted = key === "issues" ? data.inverted || 0 : 0;
+  const missingOrFuture = data.skipped_dates - inverted;
+  if (inverted) notes.push("Excluded " + quantity(inverted, "issue") + " closed before creation.");
+  if (missingOrFuture) notes.push("Skipped " + quantity(missingOrFuture, "record") + " with missing or future dates.");
   if (data.has_more) notes.push("More pages available.");
   setText(key + "-coverage-note", notes.join(" "));
   setText(key + "-fetched", asOf(data.fetched_at));
@@ -305,6 +318,9 @@ function usableSection(key, data) {
   const issues = key === "issues";
   const count = issues ? data.closed_within_7d : data.releases_last_year;
   if (!Number.isInteger(count) || count < 0 || count > data.sample_size) return false;
+  // Inverted closures are already included in skipped_dates, never additive.
+  if (issues && data.inverted !== undefined &&
+      (!Number.isInteger(data.inverted) || data.inverted < 1 || data.inverted > data.skipped_dates)) return false;
   if (issues && (typeof data.enabled !== "boolean" || (!data.enabled && (data.items_scanned || data.partial)) ||
       !Number.isInteger(data.excluded_prs) || data.excluded_prs < 0 || data.items_scanned > 100 ||
       data.items_scanned !== data.sample_size + data.excluded_prs + data.skipped_dates)) return false;
@@ -765,7 +781,8 @@ async function request(verifying, key = null) {
         ], []]);
       } else if (body.full_name.toLowerCase() !== currentRepo.toLowerCase()) {
         showSectionError(section, ["Repository name changed", [
-          "Verify the public repository address.", "Select Check pulse to refresh the summary.",
+          "GitHub returned " + body.full_name + " as the public repository.",
+          "Confirm the new address, select Edit repository, enter the new name and select Check pulse.",
         ], ["edit-repo"]]);
         section.button.hidden = true;
       } else {

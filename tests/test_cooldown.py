@@ -16,6 +16,95 @@ from tests.test_repo_api import fake_github, use_fake_github
 client = TestClient(app)
 
 
+@pytest.mark.parametrize("failure", ["partial", "hard", "issues", "releases"])
+@pytest.mark.parametrize("first_name", ["old", "hello"])
+def test_verified_rename_shares_the_operation_wait_in_both_directions(monkeypatch, failure, first_name):
+    elapsed = 0
+    monkeypatch.setattr(cooldown, "now", lambda: elapsed)
+    calls = []
+    section = failure in ("issues", "releases")
+
+    def url(name):
+        if section:
+            return f"/api/maintenance/octo/{name}/{failure}"
+        return f"/api/repo/octo/{name}"
+
+    def upstream(request):
+        path = request.url.path
+        calls.append(path)
+        if path == "/repos/octo/old":
+            return httpx.Response(301, headers={"Location": "/repos/octo/hello"})
+        if elapsed < 35 and (
+            (failure == "partial" and request.url.params.get("state") == "closed")
+            or (failure == "hard" and path.endswith("/releases/latest"))
+            or (section and path.endswith("/" + failure))
+        ):
+            return httpx.Response(503, headers={"Retry-After": "35"})
+        if path.endswith(("/issues", "/releases")):
+            return httpx.Response(200, json=[])
+        return fake_github(request)
+
+    use_fake_github(monkeypatch, upstream)
+    first = client.get(url(first_name))
+    assert first.status_code == (200 if failure == "partial" else 502)
+    assert first.headers["Retry-After"] == "35"
+    calls.clear()
+    elapsed = 1.25
+    other = "old" if first_name == "hello" else "HELLO"
+    early = client.get(url(other))
+    assert early.status_code == 502 and early.json()["code"] == "github_unavailable"
+    assert early.json()["retry_after_seconds"] == int(early.headers["Retry-After"]) == 34
+    # Only an unknown old name needs the redirect and public metadata check.
+    assert calls == (["/repos/octo/old", "/repos/octo/hello"] if other == "old" else [])
+    calls.clear()
+    elapsed = 34.5
+    for name in ("old", "hello"):
+        assert client.get(url(name)).headers["Retry-After"] == "1"
+    assert not calls
+    # An independent section is still available and does not lift the wait.
+    free = "issues" if failure == "releases" else "releases"
+    assert client.get(f"/api/maintenance/octo/old/{free}").status_code == 200
+    assert client.get(url("hello")).status_code == 502
+    elapsed = 35
+    assert client.get(url("old")).status_code == 200
+
+
+def test_redirect_alone_neither_shares_a_wait_nor_discloses_a_private_destination(monkeypatch):
+    def upstream(request):
+        if request.url.path == "/repos/octo/old":
+            return httpx.Response(301, headers={"Location": "/repos/octo/hello"})
+        return httpx.Response(200, json={"private": True, "visibility": "private"})
+
+    use_fake_github(monkeypatch, upstream, authenticated=True)
+    cooldown.service_wait("octo/hello", retry_after=30)
+    response = client.get("/api/repo/octo/old")
+    assert response.status_code == 404 and response.json() == {"detail": "repository not found"}
+    assert cooldown.service_wait("octo/old") is None
+
+
+def test_service_wait_still_precedes_local_token_validation(monkeypatch):
+    monkeypatch.setenv("GITHUB_TOKEN", "malformed token")
+    cooldown.service_wait("octo/hello", retry_after=30)
+    assert client.get("/api/repo/octo/hello").json()["code"] == "github_unavailable"
+    assert client.get("/api/repo/octo/other").json()["code"] == "invalid_token"
+
+
+def test_rename_wait_tracks_concurrent_extension_and_forgets_expired_alias(monkeypatch):
+    elapsed = 0
+    monkeypatch.setattr(cooldown, "now", lambda: elapsed)
+    cooldown.service_wait("octo/old", canonical="octo/hello", retry_after=10)
+    # An in-flight request by canonical name finishes later.
+    elapsed = 0.5
+    cooldown.service_wait("octo/hello", retry_after=10)
+    elapsed = 10
+    assert cooldown.service_wait("octo/old") == 1
+    elapsed = 10.5
+    assert cooldown.service_wait("octo/old") is None
+    cooldown.service_wait("octo/hello", retry_after=30)
+    assert cooldown.service_wait("octo/old") is None
+    assert cooldown.service_wait("octo/hello") == 30
+
+
 def test_service_wait_only_blocks_the_failed_section_and_repository(monkeypatch):
     elapsed = 0
     monkeypatch.setattr(cooldown, "now", lambda: elapsed)

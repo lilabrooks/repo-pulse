@@ -1116,6 +1116,63 @@ def test_future_dates_leave_no_measurable_merges_closures_or_releases(browser):
         assert fake.calls.total() == 9
 
 
+@pytest.mark.parametrize("name, count", [("evidence-issue-mixed", 99), ("evidence-issue-all-inverted", 0)])
+def test_inverted_issue_dates_preserve_usable_evidence_and_cache(browser, name, count):
+    with dashboard(browser) as (page, fake):
+        page.set_viewport_size({"width": 375, "height": 740})
+        for _ in range(2):
+            lookup(page, name)
+            with page.expect_response(f"**/api/maintenance/octo/{name}/issues") as issues:
+                page.locator("#load-issues").click()
+            assert issues.value.status == 200
+            sample = issues.value.json()
+            assert sample["items_scanned"] == count + 1
+            assert sample["inverted"] == sample["skipped_dates"] == 1
+            assert sample["sample_size"] == sample["closed_within_7d"] == count
+            expect(page.locator("#issues-details")).to_be_visible()
+            expect(page.locator("#issues-coverage-note")).to_have_text("Excluded 1 issue closed before creation.")
+            expect(page.locator("#issue-sample")).to_contain_text("Partial sample")
+            if count:
+                expect(page.locator("#close-time")).to_have_text("1 day")
+                expect(page.locator("#closed-week")).to_have_text("100% (99 of 99)")
+                expect(page.locator("#issue-range")).to_contain_text("2022-04-12")
+                expect(page.locator("#issue-range")).not_to_contain_text("2022-04-10")
+            else:
+                expect(page.locator("#issue-sample")).to_contain_text("No eligible records")
+                expect(page.locator("#close-time")).to_have_text("Unavailable")
+                expect(page.locator("#closed-week")).to_have_text("Unavailable")
+                expect(page.locator("#issue-range")).to_be_empty()
+            assert fake.calls.total() == 7
+
+
+def test_disabled_issue_tracker_keeps_open_pr_counts(browser):
+    with dashboard(browser) as (page, fake):
+        lookup(page, "evidence-issues-disabled")
+        expect(page.locator("#stat-issues")).to_have_text("Disabled")
+        expect(page.locator("#counts-note")).to_contain_text("Issues are disabled")
+        expect(page.locator("#stat-prs")).to_have_text("1")
+        page.locator("#load-issues").click()
+        expect(page.locator("#issue-sample")).to_have_text("Issues are disabled")
+        assert fake.calls["/repos/octo/evidence-issues-disabled/issues"] == 0
+        lookup(page, "evidence-small")
+        expect(page.locator("#stat-issues")).to_have_text("2")
+        expect(page.locator("#counts-note")).not_to_contain_text("Issues are disabled")
+
+
+def test_compact_release_timestamp_renders_fresh_and_cached(browser):
+    with dashboard(browser) as (page, fake):
+        for _ in range(2):
+            with page.expect_response("**/api/repo/octo/evidence-compact") as summary:
+                lookup(page, "evidence-compact")
+            assert summary.value.json()["release"]["published_at"] in (
+                "2022-04-01T12:00:00Z", "2022-04-01T12:00:00+00:00",
+            )
+            expect(page.locator("#dashboard")).to_be_visible()
+            expect(page.locator("#release-date")).to_have_text("2022-04-01")
+            expect(page.locator("#release-age")).to_contain_text("ago")
+            assert fake.calls.total() == 5
+
+
 def test_event_ranges_and_independent_fetch_times_survive_cache_hits(browser, monkeypatch):
     # Advance server time between fetches. The browser is in Toronto, dates are UTC.
     class Clock(datetime):
@@ -1242,6 +1299,7 @@ def test_maintenance_details_disclose_limits(browser, name, issue_note, release_
             expect(page.locator("#pr-sample")).to_contain_text("Partial sample")
             expect(page.locator("#release-count")).to_have_text("At least 4")
         elif name == "disabled":
+            expect(page.locator("#stat-issues")).to_have_text("Disabled")
             assert fake.calls[f"/repos/octo/{name}/issues"] == 0
         elif name == "incomplete":
             expect(page.locator("#release-count")).to_have_text("Unavailable")
@@ -1393,6 +1451,8 @@ def test_maintenance_details_after_rename_do_not_mix_repositories(browser, secti
         button.click()
         error = page.locator(f"#{section}-error")
         expect(error).to_contain_text("Repository name changed")
+        expect(error).to_contain_text("octo/analytics")
+        expect(error.locator("a")).to_have_count(0)
         expect(error).to_contain_text("Check pulse")
         expect(button).to_be_hidden()
         expect(page.locator(f"#{section}-details")).to_be_hidden()
@@ -1464,7 +1524,9 @@ def test_maintenance_details_wait_survives_edit(browser):
         assert fake.calls["/repos/octo/details-limit/issues"] == 1
 
 
-@pytest.mark.parametrize("problem", ["incomplete", "disconnect", "invalid-fetch-time", "missing-event-date"])
+@pytest.mark.parametrize("problem", [
+    "incomplete", "disconnect", "invalid-fetch-time", "missing-event-date", "inverted-exceeds-skipped",
+])
 def test_detail_display_and_connection_errors_preserve_results(browser, problem):
     with dashboard(browser) as (page, fake):
         lookup(page, "analytics")
@@ -1474,12 +1536,16 @@ def test_detail_display_and_connection_errors_preserve_results(browser, problem)
         def interrupt(route):
             if problem == "disconnect":
                 route.abort()
-            elif problem in ("invalid-fetch-time", "missing-event-date"):
-                response = route.fetch()
-                invalid = {"fetched_at": "bad-date"} if problem == "invalid-fetch-time" else {"first_event_at": None}
-                route.fulfill(response=response, json={**response.json(), **invalid})
-            else:
+            elif problem == "incomplete":
                 route.fulfill(json={"full_name": "octo/analytics", "sample_size": 4})
+            else:
+                response = route.fetch()
+                invalid = {
+                    "invalid-fetch-time": {"fetched_at": "bad-date"},
+                    "missing-event-date": {"first_event_at": None},
+                    "inverted-exceeds-skipped": {"inverted": 1},
+                }[problem]
+                route.fulfill(response=response, json={**response.json(), **invalid})
 
         page.route("**/api/maintenance/octo/analytics/issues", interrupt, times=1)
         button = page.locator("#load-issues")
@@ -1625,6 +1691,76 @@ def assert_service_wait(response, seconds):
     assert response.status == 502
     assert response.json()["code"] == "github_unavailable"
     assert response.json()["retry_after_seconds"] == int(response.headers["retry-after"]) == seconds
+
+
+@pytest.mark.parametrize("old, new, failure_calls", [
+    ("old-partial", "evidence-outage", 5),
+    ("old-hard", "evidence-release-delay", 3),
+])
+@pytest.mark.parametrize("old_first", [True, False])
+def test_summary_wait_covers_verified_rename_in_both_directions(browser, old, new, failure_calls, old_first):
+    with dashboard(browser) as (page, fake):
+        first, second = (old, new) if old_first else (new, old)
+        freeze_clock(page)
+        with page.expect_response(f"**/api/repo/octo/{first}") as failed:
+            lookup(page, first)
+        if old == "old-partial":
+            assert failed.value.status == 200
+            expect(page.locator("#partial-countdown")).to_have_text("0:35")
+            expect(page.locator("#repo-name")).to_have_text(f"octo/{new}")
+        else:
+            assert_service_wait(failed.value, 35)
+            expect(page.locator("#countdown")).to_have_text("0:35")
+        assert fake.calls.total() == failure_calls + int(old_first)
+        advance(page, fake, 10)
+        other = page.context.new_page()
+        other.goto(page.url)
+        freeze_clock(other)
+        before = fake.calls.copy()
+        with other.expect_response(f"**/api/repo/octo/{second}") as blocked:
+            lookup(other, second)
+        assert_service_wait(blocked.value, 25)
+        # An unknown old address needs only the redirect and public metadata.
+        expected = {} if old_first else {f"/repos/octo/{old}": 1, f"/repos/octo/{new}": 1}
+        assert fake.calls - before == expected
+        expect(other.locator("#countdown")).to_have_text("0:25")
+        expect(other.locator("#retry")).to_be_disabled()
+        calls = fake.calls.total()
+        advance(other, fake, 25)
+        expect(other.locator("#retry")).to_be_enabled()
+        assert fake.calls.total() == calls
+        other.locator("#retry").click()
+        expect(other.locator("#repo-name")).to_have_text(f"octo/{new}")
+        expect(other.locator("#closed-metrics")).to_be_visible()
+        assert fake.calls.total() == calls + 5 + int(second == old)
+
+
+@pytest.mark.parametrize("section, new", [("issues", "details-delay"), ("releases", "details-release-delay")])
+def test_renamed_section_wait_allows_fresh_summary_and_sibling_section(browser, section, new):
+    with dashboard(browser) as (page, fake):
+        sibling = "releases" if section == "issues" else "issues"
+        freeze_clock(page)
+        lookup(page, f"old-{section}")
+        button = page.locator(f"#load-{section}")
+        button.click()
+        expect(page.locator(f"#{section}-error #countdown")).to_have_text("1:15")
+        advance(page, fake, 15)
+        page.reload()
+        lookup(page, new)
+        page.locator(f"#load-{sibling}").click()
+        expect(page.locator(f"#{sibling}-details")).to_be_visible()
+        calls = fake.calls.copy()
+        with page.expect_response(f"**/api/maintenance/octo/{new}/{section}") as blocked:
+            button.click()
+        assert_service_wait(blocked.value, 60)
+        expect(page.locator("#countdown")).to_have_text("1:00")
+        advance(page, fake, 60)
+        expect(button).to_be_enabled()
+        assert fake.calls == calls
+        button.click()
+        expect(page.locator(f"#{section}-details")).to_be_visible()
+        expect(page.locator(f"#{sibling}-details")).to_be_visible()
+        assert fake.calls[f"/repos/octo/{new}/{section}"] == 2
 
 
 @pytest.mark.parametrize("name, seconds, calls", [("outage-once", 45, 1), ("evidence-outage", 35, 5)])
