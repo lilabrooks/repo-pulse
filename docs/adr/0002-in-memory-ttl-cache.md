@@ -34,10 +34,11 @@ Alternatives considered:
 
 # Consequences
 
-The server reuses a result for up to five minutes. The next read of an
-expired key removes its entry and returns a cache miss. There is no size
-cap or background cleanup, so entries for repositories never revisited
-can remain in memory until the server restarts.
+The server reuses a result for up to five minutes. Originally, only a
+read of the same key removed an expired entry. [ADR 0015](0015-concurrent-lookups.md)
+extends this design with cleanup on other reads and writes and shares
+concurrent lookups. There is no size cap or background cleanup. Restarting
+the server clears the cache.
 
 # Rollback / revisit trigger
 

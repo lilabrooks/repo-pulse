@@ -14,3 +14,4 @@
 - [0012 Add bounded repository maintenance analytics](0012-maintenance-analytics.md): Reuse summary data and sample up to 50 recently updated closed PRs. Status: accepted.
 - [0013 Load issue and release analytics on demand](0013-optional-maintenance-details.md): Load issue closure and release frequency independently with bounded public data. Status: accepted.
 - [0014 Report analytics coverage and validate time windows](0014-analytics-evidence.md): Show sample coverage and flag uncertain counts and dates. Status: accepted.
+- [0015 Share concurrent GitHub lookups and reclaim expired cache entries](0015-concurrent-lookups.md): Share concurrent requests per cache key and clear expired results in batches. Status: proposed.

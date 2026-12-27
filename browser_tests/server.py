@@ -146,11 +146,14 @@ class FakeGitHub:
         self.late_delay = 30
         self.late_started = threading.Event()
         self.release_late = threading.Event()
+        self.joined = None
 
     def __call__(self, request):
         path = request.url.path
         self.calls[path] += 1
         assert request.url.host == "api.github.com"
+        if self.joined is not None:
+            assert self.joined.wait(timeout=5), "Expected a second tab to join the lookup"
         if path == "/user":
             return httpx.Response(self.verification, json={"id": 1, "login": "hidden-login"})
 

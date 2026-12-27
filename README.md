@@ -116,9 +116,14 @@ there are more pages or some dates are unusable.
 
 A fresh summary normally costs five GitHub requests. Each additional
 section normally costs two, one to recheck public visibility and one to
-fetch the data. The server caches each successful result separately for
-five minutes, even if the repository becomes private during that time.
-Each section keeps its original fetch time on a cache hit.
+fetch the data. If two tabs ask the same server for the same summary or
+section at the same time, they share one lookup. Both see the same result
+or error. Retries stay manual.
+
+The server caches each successful result separately for five minutes,
+even if the repository becomes private during that time. Reusing a result
+preserves its original fetch time. The server removes expired entries in
+small batches as you use the dashboard.
 Editing the address or running a new lookup clears the displayed results.
 
 ## Optional GitHub token

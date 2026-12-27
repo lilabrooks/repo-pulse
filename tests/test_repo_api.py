@@ -1,14 +1,16 @@
 """Offline tests for /api/repo/{owner}/{repo}: GitHub is fully mocked."""
 
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
 from functools import partial
+from threading import Barrier, Event
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import github, pulse
+from app import cache, cooldown, github, pulse
 from app.main import app
 
 client = TestClient(app)
@@ -370,6 +372,77 @@ def test_fifth_request_obeys_shared_cooldown(monkeypatch):
         response = client.get("/api/repo/octo/hello")
         assert response.status_code == 503 and response.json()["code"] == "secondary_rate_limit"
     assert len(calls) == 5
+
+
+@pytest.mark.parametrize("status, code", [(429, "secondary_rate_limit"), (403, "access_denied")])
+def test_overlapping_lookups_share_one_failure_then_allow_retry(monkeypatch, status, code):
+    started, joined = Event(), Event()
+    calls = []
+    now = 1000
+
+    class ObservedFuture(Future):
+        def result(self, timeout=None):
+            joined.set()
+            return super().result(timeout=5 if timeout is None else timeout)
+
+    def upstream(request):
+        calls.append(request.url.path)
+        if len(calls) == 1:
+            started.set()
+            assert joined.wait(5), "Second lookup did not join the first"
+            return httpx.Response(status, headers={"Retry-After": "37"} if status == 429 else {})
+        return fake_github(request)
+
+    monkeypatch.setattr(cache, "Future", ObservedFuture)
+    monkeypatch.setattr(cooldown, "now", lambda: now)
+    use_fake_github(monkeypatch, upstream, authenticated=True)
+    url = "/api/repo/octo/hello"
+    generation = cooldown.generation()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(client.get, url)
+        assert started.wait(5)
+        second = pool.submit(client.get, "/api/repo/Octo/HELLO")
+        leader, follower = first.result(timeout=10), second.result(timeout=10)
+
+    assert leader.status_code == follower.status_code == (503 if status == 429 else 403)
+    assert leader.json() == follower.json() and leader.json()["code"] == code
+    assert TEST_TOKEN not in leader.text
+    if status == 429:
+        assert leader.headers["Retry-After"] == follower.headers["Retry-After"] == "37"
+        assert leader.json()["attempts"] == 1
+        now += 7
+        blocked = client.get(url)
+        assert blocked.status_code == 503 and blocked.json()["retry_after_seconds"] == 30
+        assert cooldown.generation() == generation + 1
+        now += 30
+    else:
+        assert leader.json()["permission"] == "Metadata"
+    assert calls == ["/repos/octo/hello"]
+    assert client.get(url).status_code == 200
+    assert len(calls) == 6
+
+
+def test_summary_and_sections_can_check_visibility_concurrently(monkeypatch):
+    metadata = Barrier(3, timeout=5)
+
+    def upstream(request):
+        if request.url.path == "/repos/octo/hello":
+            metadata.wait()
+        if request.url.path.endswith(("/issues", "/releases")):
+            return httpx.Response(200, json=[])
+        return fake_github(request)
+
+    use_fake_github(monkeypatch, upstream)
+    urls = [
+        "/api/repo/octo/hello",
+        "/api/maintenance/octo/hello/issues",
+        "/api/maintenance/octo/hello/releases",
+    ]
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        summary, issues, releases = pool.map(client.get, urls, timeout=10)
+    assert summary.json()["repo"]["full_name"] == "octo/hello"
+    assert issues.json()["enabled"] is True
+    assert releases.json()["releases_last_year"] == 0
 
 
 def test_repo_without_release_returns_null_release(monkeypatch):

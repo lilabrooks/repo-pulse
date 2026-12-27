@@ -11,6 +11,7 @@ import pytest
 import uvicorn
 from playwright.sync_api import expect, sync_playwright
 
+from app import cache
 from browser_tests.server import app, mock_github
 
 
@@ -358,6 +359,60 @@ def advance(page, fake, seconds):
     # Advance both clocks. The server enforces the wait even after a reload.
     fake.elapsed += seconds
     page.clock.fast_forward(seconds * 1000)
+
+
+def overlap_tabs(page, fake, monkeypatch):
+    """Hold the mock GitHub request until the second tab joins the same lookup."""
+    other = page.context.new_page()
+    other.goto(page.url)
+    fake.joined = threading.Event()
+
+    class ObservedFuture(cache.Future):
+        def result(self, timeout=None):
+            fake.joined.set()
+            return super().result(timeout)
+
+    monkeypatch.setattr(cache, "Future", ObservedFuture)
+    return page, other
+
+
+def test_tabs_share_cold_summary_and_independent_details(browser, monkeypatch):
+    with dashboard(browser) as (page, fake):
+        tabs = overlap_tabs(page, fake, monkeypatch)
+        for tab in tabs:
+            lookup(tab, "analytics")
+        for tab in tabs:
+            expect(tab.locator("#merge-time")).to_have_text("2.5 days")
+        assert fake.calls.total() == 5
+        for key, field, expected, calls in (
+            ("issues", "#close-time", "6 days", 7),
+            ("releases", "#release-count", "4", 9),
+        ):
+            fake.joined.clear()
+            for tab in tabs:
+                tab.locator("#load-" + key).click()
+            for tab in tabs:
+                expect(tab.locator(field)).to_have_text(expected)
+            assert fake.calls.total() == calls
+
+
+def test_tabs_share_throttle_then_retry_manually(browser, monkeypatch):
+    with dashboard(browser) as (page, fake):
+        tabs = overlap_tabs(page, fake, monkeypatch)
+        freeze_clock(page)
+        for tab in tabs:
+            lookup(tab, "retry")
+        for tab in tabs:
+            recovery(tab, "secondary rate limit", "retry")
+            expect(tab.locator("#countdown")).to_have_text("1:15")
+            expect(tab.locator("#retry")).to_be_disabled()
+        assert fake.calls.total() == 1
+        advance(page, fake, 75)
+        expect(page.locator("#retry")).to_be_enabled()
+        assert fake.calls.total() == 1
+        page.locator("#retry").click()
+        expect(page.locator("#repo-name")).to_have_text("octo/retry")
+        assert fake.calls.total() == 6
 
 
 def test_deadline_blocks_early_checks_then_allows_manual_retry(browser):
@@ -937,6 +992,7 @@ def test_event_ranges_and_independent_fetch_times_survive_cache_hits(browser, mo
     with dashboard(browser) as (page, fake):
         monkeypatch.setattr("browser_tests.server.datetime", Clock)
         monkeypatch.setattr("app.github.datetime", Clock)
+        monkeypatch.setattr(cache, "elapsed", lambda: fake.elapsed)
         for _ in range(2):
             lookup(page, "analytics")
             expect(page.locator("#summary-fetched")).to_be_visible()
@@ -953,6 +1009,17 @@ def test_event_ranges_and_independent_fetch_times_survive_cache_hits(browser, mo
             expect(page.locator("#releases-fetched")).to_have_text("As of 2028-01-01 12:01:00 UTC")
             expect(page.locator("#release-range")).to_contain_text(re.compile("2027-09-21.*2027-12-20"))
             assert fake.calls.total() == 9
+
+        # The summary and issues expired, but releases are still fresh.
+        fake.elapsed = 331
+        lookup(page, "analytics")
+        expect(page.locator("#summary-fetched")).to_have_text("As of 2028-01-01 12:05:31 UTC")
+        assert "octo/analytics/issues" not in cache._store
+        page.locator("#load-issues").click()
+        expect(page.locator("#issues-fetched")).to_have_text("As of 2028-01-01 12:05:31 UTC")
+        page.locator("#load-releases").click()
+        expect(page.locator("#releases-fetched")).to_have_text("As of 2028-01-01 12:01:00 UTC")
+        assert fake.calls.total() == 16
 
 
 def test_closed_pull_request_limit_requires_manual_retry(browser):
