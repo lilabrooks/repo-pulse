@@ -2,6 +2,16 @@
 
 ## 2026-12-26
 
+- Lila Brooks accepted [ADR 0015](adr/0015-concurrent-lookups.md) for the
+  concurrent lookups and cache cleanup shipped in
+  [PR #32](https://github.com/lilabrooks/repo-pulse/pull/32).
+  [ADR 0003](adr/0003-homepage-to-repo-resolution.md) remains proposed.
+- Pinned HTTPX2 and Starlette to remove the deprecated test client fallback.
+  GitHub calls still use HTTPX. Proposed [ADR 0016](adr/0016-testclient-httpx2.md)
+  for the dependency change. With deprecation warnings treated as errors,
+  all 207 offline tests passed on Python 3.12 and 3.14, and all 113
+  Chromium tests passed on Python 3.14. Both environments passed `pip check`.
+
 - Combined simultaneous lookups for the same summary or maintenance
   section. One fetch supplies the result or error to all waiting callers.
   Cache reads and writes now reclaim expired entries in batches of eight.

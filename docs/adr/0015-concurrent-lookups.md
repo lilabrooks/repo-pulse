@@ -4,12 +4,13 @@ title: Share concurrent GitHub lookups and reclaim expired cache entries
 description: Combine overlapping requests for one cache key and remove expired results in small batches.
 tags: [adr, cache, github, concurrency]
 timestamp: 2026-12-27T03:36:51Z
-status: proposed
+status: accepted
 ---
 
 # Status
 
-Proposed for owner review.
+Accepted by Lila Brooks on 2026-12-26. The implementation shipped in
+[PR #32](https://github.com/lilabrooks/repo-pulse/pull/32).
 
 # Context
 
