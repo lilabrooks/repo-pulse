@@ -128,12 +128,17 @@ access, clear both values, restart and reload.
 Follow the dashboard message. A 502 can mean a rejected token or a GitHub
 outage. Open **API details** for the server's explanation when available.
 
+If only an optional section fails, use **Retry issue details** or
+**Retry release details** in that section after fixing the problem.
+This keeps the other results visible. **Check pulse** starts a new
+lookup and clears expanded results.
+
 ### Check your GitHub token
 
 **Token invalid** means the value is malformed or GitHub rejected it.
 Check for extra spaces, expiration or revocation. [Replace or remove the token](#optional-github-token),
-restart with `make run` and select **Verify token**. Repeat the lookup
-with **Check pulse**.
+restart with `make run` and select **Verify token**. Then retry the
+affected section, or select **Check pulse** if the summary failed.
 [View the rejected token screen](docs/images/invalid-token.jpg).
 
 **Authentication required** means the request went out without a token.
@@ -159,25 +164,32 @@ for a higher limit. Restart the server and reload the page after adding it.
 
 ### GitHub secondary rate limit
 
-Pause other tools making GitHub requests. Wait for the countdown, then
-select **Retry lookup** or **Retry verification**. Repo Pulse never retries
-automatically. If you edited the repository address, use **Check pulse**.
+Pause other tools making GitHub requests. When the countdown ends, retry
+only the failed request. Repo Pulse never retries automatically. If you
+edited the repository address, use **Check pulse**.
 
 ![Secondary rate limit with 75 seconds remaining, a local retry time and disabled request buttons](docs/images/rate-limit.jpg)
 
 The running server enforces rate limits across tabs. Reloading can hide
 the timer, but early requests still stop at the server. Cached summaries
 remain available. After three failed retries, **stop and check other
-GitHub traffic** before trying again.
+GitHub traffic**. Once traffic is under control and the wait ends,
+select the action for the failed request once.
+
+| Failed request | After the countdown | After three failed retries and the wait |
+| --- | --- | --- |
+| Repository summary | **Retry lookup** | **Check pulse** |
+| Token verification | **Retry verification** | **Verify token** |
+| Issue closure | **Retry issue details** | **Load issue details** |
+| Release frequency | **Retry release details** | **Load release details** |
 
 <details>
 <summary>Screenshot · GitHub keeps limiting requests after three retries</summary>
 
 Without timing from GitHub, the first secondary wait is one minute.
 Repeated limits double the wait up to 15 minutes. Longer GitHub waits
-take precedence. When **Retry** disappears, pause other tools. Once
-traffic is under control and the wait ends, select
-**Check pulse** or **Verify token** once.
+take precedence. The screenshot shows a repository lookup after the
+third failed retry.
 
 ![The stop message shows 24 seconds remaining and asks the user to investigate traffic before another lookup](docs/images/repeated-rate-limit.jpg)
 
