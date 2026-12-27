@@ -4,13 +4,14 @@ title: Preserve summaries when closed pull request analytics fail
 description: Keep independent results on closed-list outages and exclude inverted merge dates.
 tags: [adr, api, analytics, cache]
 timestamp: 2026-12-27T04:18:43Z
-status: proposed
+status: accepted
 ---
 
 # Status
 
-Proposed for owner review. Lila Brooks authorized implementing this
-exception to [ADR 0012](0012-maintenance-analytics.md) for v2.0.0.
+Accepted by Lila Brooks on 2026-12-26. The implementation shipped in
+[PR #36](https://github.com/lilabrooks/repo-pulse/pull/36). This decision
+changes the closed PR failure rule in [ADR 0012](0012-maintenance-analytics.md).
 
 # Context
 

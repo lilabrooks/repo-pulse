@@ -1357,6 +1357,12 @@ def test_closed_pr_outage_keeps_open_counts_and_allows_manual_refresh(browser):
         lookup(page, "evidence-outage")
         expect(page.locator("#pr-recovery")).to_contain_text("Check pulse")
         expect(page.locator("#pr-recovery #countdown")).to_have_text("0:35")
+        banner = page.locator("#partial-summary")
+        expect(banner).to_be_in_viewport(ratio=1)
+        expect(banner).to_contain_text("Partial results")
+        expect(banner).to_contain_text("Closed PRs unavailable")
+        expect(page.locator("#status")).not_to_contain_text("Pulse is active")
+        expect(banner.locator("#partial-countdown")).to_have_text("0:35")
         expect(page.locator("#stat-prs")).to_have_text("1")
         expect(page.locator("#stat-issues")).to_have_text("2")
         expect(page.locator("#merge-time")).to_have_text("Unavailable")
@@ -1364,13 +1370,142 @@ def test_closed_pr_outage_keeps_open_counts_and_allows_manual_refresh(browser):
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         check = page.get_by_role("button", name="Check pulse")
         expect(check).to_be_disabled()
-        advance(page, fake, 35)
+        advance(page, fake, 10)
+        expect(banner.locator("#partial-countdown")).to_have_text("0:25")
+        expect(page.locator("#pr-recovery #countdown")).to_have_text("0:25")
+        banner.locator('a[href="#pr-recovery"]').press("Enter")
+        expect(page.locator("#pr-recovery")).to_be_focused()
+        expect(page.locator("#pr-recovery")).to_be_in_viewport()
+        advance(page, fake, 25)
+        expect(banner.locator("#partial-countdown")).to_be_hidden()
         expect(check).to_be_enabled()
         assert fake.calls.total() == 5
         check.click()
         expect(page.locator("#closed-metrics")).to_be_visible()
         expect(page.locator("#pr-recovery")).to_be_hidden()
+        expect(banner).to_be_hidden()
         assert fake.calls.total() == 10
+
+
+@pytest.mark.parametrize("name", ["evidence-connect", "evidence-read"])
+def test_closed_pr_timeout_distinguishes_connection_and_response(browser, name):
+    with dashboard(browser) as (page, fake):
+        with page.expect_response(f"**/api/repo/octo/{name}") as response:
+            lookup(page, name)
+        assert response.value.status == 200
+        failure = response.value.json()["pull_requests"]
+        assert failure["error"] == "github_timeout"
+        remedy = page.locator("#pr-remedy")
+        expect(remedy).to_contain_text("Check pulse")
+        if name == "evidence-connect":
+            assert failure["phase"] == "connect"
+            expect(remedy).to_contain_text("VPN")
+            expect(remedy).to_contain_text("firewall")
+        else:
+            assert "phase" not in failure
+            expect(remedy).to_contain_text("GitHub Status")
+            expect(remedy).not_to_contain_text("VPN")
+        expect(page.locator("#partial-summary")).to_be_visible()
+        expect(page.locator("#partial-countdown")).to_be_hidden()
+        expect(page.get_by_role("button", name="Check pulse")).to_be_enabled()
+        page.locator("#repo-input").fill("octo/hello")
+        expect(page.locator("#partial-summary")).to_be_hidden()
+        assert fake.calls.total() == 5
+
+
+def assert_service_wait(response, seconds):
+    assert response.status == 502
+    assert response.json()["code"] == "github_unavailable"
+    assert response.json()["retry_after_seconds"] == int(response.headers["retry-after"]) == seconds
+
+
+@pytest.mark.parametrize("name, seconds, calls", [("outage-once", 45, 1), ("evidence-outage", 35, 5)])
+def test_service_wait_survives_reload_and_other_tabs_without_blocking_other_lookups(browser, name, seconds, calls):
+    with dashboard(browser, "valid") as (page, fake):
+        other = page.context.new_page()
+        other.goto(page.url)
+        freeze_clock(page)
+        lookup(page, name)
+        expect(page.locator("#countdown")).to_have_text(f"0:{seconds}")
+        assert fake.calls.total() == calls
+        advance(page, fake, 5)
+        page.reload()
+        with page.expect_response(f"**/api/repo/octo/{name}") as blocked:
+            lookup(page, name)
+        assert_service_wait(blocked.value, seconds - 5)
+        recovery(page, "GitHub service error", "GitHub Status")
+        assert fake.calls.total() == calls
+
+        lookup(other, "hello")
+        expect(other.locator("#repo-name")).to_have_text("octo/hello")
+        other.locator("#verify-token").click()
+        expect(other.locator("#auth-status")).to_have_text("Token verified")
+        assert fake.calls.total() == calls + 6
+        advance(page, fake, seconds - 6)
+        with other.expect_response(f"**/api/repo/octo/{name}") as last_second:
+            lookup(other, name)
+        assert_service_wait(last_second.value, 1)
+        expect(other.locator("#countdown")).to_have_text("0:01")
+        expect(other.locator("#retry")).to_be_disabled()
+        advance(other, fake, 1)
+        expect(other.locator("#retry")).to_be_enabled()
+        assert fake.calls.total() == calls + 6
+        other.locator("#retry").click()
+        expect(other.locator("#repo-name")).to_have_text(f"octo/{name}")
+        expect(other.locator("#closed-metrics")).to_be_visible()
+        assert fake.calls.total() == calls + 11
+
+
+def test_service_wait_for_issues_allows_cached_summary_and_fresh_release_details(browser):
+    with dashboard(browser) as (page, fake):
+        freeze_clock(page)
+        lookup(page, "details-delay")
+        page.locator("#load-issues").click()
+        expect(page.locator("#issues-error #countdown")).to_have_text("1:15")
+        assert fake.calls.total() == 7
+        advance(page, fake, 15)
+        page.reload()
+        lookup(page, "details-delay")
+        expect(page.locator("#dashboard")).to_be_visible()
+        assert fake.calls.total() == 7
+        page.locator("#load-releases").click()
+        expect(page.locator("#releases-details")).to_be_visible()
+        with page.expect_response("**/api/maintenance/octo/details-delay/issues") as repeated:
+            page.locator("#load-issues").click()
+        assert_service_wait(repeated.value, 60)
+        expect(page.locator("#issues-error #countdown")).to_have_text("1:00")
+        expect(page.locator("#releases-details")).to_be_visible()
+        advance(page, fake, 60)
+        expect(page.locator("#load-issues")).to_be_enabled()
+        assert fake.calls.total() == 9
+        page.locator("#load-issues").click()
+        expect(page.locator("#issues-details")).to_be_visible()
+        assert fake.calls.total() == 11
+
+
+def test_verification_service_wait_survives_reload_and_preserves_loaded_summary(browser):
+    with dashboard(browser, "valid") as (page, fake):
+        freeze_clock(page)
+        fake.verification = 503
+        page.locator("#verify-token").click()
+        expect(page.locator("#countdown")).to_have_text("0:45")
+        advance(page, fake, 15)
+        page.reload()
+        lookup(page, "hello")
+        expect(page.locator("#dashboard")).to_be_visible()
+        fake.verification = 200
+        with page.expect_response("**/api/auth/verify") as repeated:
+            page.locator("#verify-token").click()
+        assert_service_wait(repeated.value, 30)
+        expect(page.locator("#countdown")).to_have_text("0:30")
+        expect(page.locator("#retry")).to_have_text("Retry verification")
+        expect(page.locator("#dashboard")).to_be_visible()
+        advance(page, fake, 30)
+        expect(page.locator("#retry")).to_be_enabled()
+        assert fake.calls["/user"] == 1
+        page.locator("#retry").click()
+        expect(page.locator("#auth-status")).to_have_text("Token verified")
+        assert fake.calls["/user"] == 2
 
 
 def activate(button):

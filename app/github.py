@@ -623,6 +623,8 @@ def _merge_sample(api: httpx.Client, path: str, aliases: tuple[str, ...], now: d
         if error.retry_after:
             result["retry_after_seconds"] = error.retry_after
         return result
+    except httpx.ConnectTimeout:
+        return {"error": "github_timeout", "phase": "connect"}
     except httpx.TimeoutException:
         return {"error": "github_timeout"}
     except httpx.RequestError:

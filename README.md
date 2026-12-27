@@ -89,10 +89,15 @@ If a repository disables pull requests, Repo Pulse skips both PR lists.
 It still shows commits and releases. The combined open item count cannot
 reliably tell you how many issues are open, so that count is unavailable.
 
-**Closed PRs unavailable** means only the merge sample failed. Keep using
-the other cards. Once the connection or service recovers and any wait
-ends, select **Check pulse** to refresh the summary. A merge dated before
-its PR was created is excluded from the statistics and counted separately.
+**Partial results** near the search box means the closed PR sample failed.
+Follow the link to see what went wrong. The other cards remain available.
+If the connection timed out, check your network, VPN and firewall. If
+GitHub was slow to respond, check [GitHub Status](https://www.githubstatus.com/).
+After service recovers and any wait ends, select **Check pulse** to
+refresh the summary.
+
+A merge dated before its PR was created is excluded from the statistics
+and counted separately.
 
 ### Explore maintenance details
 
@@ -261,6 +266,14 @@ After several failed sign-ins, wait before trying again.
 ![Token verified appears above an error asking the user to check read access to pull requests](docs/images/verified-access-denied.jpg)
 
 </details>
+
+### GitHub service delays
+
+If GitHub asks you to wait during an outage, the dashboard pauses new
+requests on that page. Reloading or switching tabs won't shorten the
+wait for the failed operation. For example, if issue details fail,
+another tab can still load release details. When the countdown ends,
+retry the failed request manually.
 
 ### Other messages
 

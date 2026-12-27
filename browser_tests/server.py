@@ -159,6 +159,8 @@ class FakeGitHub:
         if self.joined is not None:
             assert self.joined.wait(timeout=5), "Expected a second tab to join the lookup"
         if path == "/user":
+            if self.verification == 503:
+                return httpx.Response(503, headers={"Retry-After": "45"})
             return httpx.Response(self.verification, json={"id": 1, "login": "hidden-login"})
 
         if path == "/repos/octo/renamed":
@@ -195,7 +197,7 @@ class FakeGitHub:
             return httpx.Response(200, text="<html>hidden-response</html>")
         if name == "badstatus":
             return httpx.Response(422)
-        if name == "outage":
+        if name == "outage" or (name == "outage-once" and not tail and self.calls[path] == 1):
             return httpx.Response(503, headers={"Retry-After": "45"})
         if name == "unavailable":
             return httpx.Response(502)
@@ -236,9 +238,13 @@ class FakeGitHub:
         if name == "secondary" or (name == "retry" and not tail and self.calls[path] == 1):
             return httpx.Response(429, headers={"Retry-After": "75"})
 
-        if (name == "evidence-outage" and tail == ["pulls"]
-                and request.url.params["state"] == "closed" and self.calls[path] == 2):
-            return httpx.Response(502, headers={"Retry-After": "35"})
+        if tail == ["pulls"] and request.url.params["state"] == "closed" and self.calls[path] == 2:
+            if name == "evidence-outage":
+                return httpx.Response(502, headers={"Retry-After": "35"})
+            if name == "evidence-connect":
+                raise httpx.ConnectTimeout("hidden-connection")
+            if name == "evidence-read":
+                raise httpx.ReadTimeout("hidden-timeout")
         if name.startswith("evidence-") and tail:
             return _evidence_response(name, tail, request)
         if tail in (["issues"], ["releases"]) and (

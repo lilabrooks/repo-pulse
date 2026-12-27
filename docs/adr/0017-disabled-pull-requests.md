@@ -4,12 +4,13 @@ title: Keep summaries available when pull requests are disabled
 description: Skip both PR lists when public metadata explicitly disables pull requests.
 tags: [adr, github, analytics, api]
 timestamp: 2026-12-27T04:17:41Z
-status: proposed
+status: accepted
 ---
 
 # Status
 
-Proposed for owner review.
+Accepted by Lila Brooks on 2026-12-26. The implementation shipped in
+[PR #36](https://github.com/lilabrooks/repo-pulse/pull/36).
 
 # Context
 

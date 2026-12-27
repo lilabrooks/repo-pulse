@@ -42,9 +42,10 @@ In `/docs`, expand **POST /api/auth/verify**, select **Try it out**, keep
 the `X-Repo-Pulse` value set to `verify` and select **Execute**.
 
 Without a token, return `{"status":"anonymous"}` locally. With a well-formed
-token, check the [shared cooldown](#shared-github-rate-limits) first. During
-an active wait, return HTTP 503 and the remaining delay without contacting
-GitHub. Otherwise, make one request to [GitHub's authenticated user endpoint](https://docs.github.com/en/rest/users/users#get-the-authenticated-user).
+token, check for a [verification service wait](#github-service-waits)
+(HTTP 502), then a [shared rate limit](#shared-github-rate-limits)
+(HTTP 503). If either applies, return the remaining delay locally.
+Otherwise, make one request to [GitHub's authenticated user endpoint](https://docs.github.com/en/rest/users/users#get-the-authenticated-user).
 Return only `{"status":"verified"}` on success. This confirms the personal
 token worked for this request, without testing repository permissions.
 Use the error codes below for rejected credentials, access failures, throttling
@@ -129,7 +130,9 @@ Check `pull_requests` before reading the merge sample.
 - **Temporarily unavailable** — A 5xx, timeout or connection failure
   limited to the closed PR request returns a 200 summary with an
   `error` in place of the sample. Its value is `github_unavailable`,
-  `github_timeout` or `github_connection`. For example, a delayed 5xx
+  `github_timeout` or `github_connection`. A timeout while connecting
+  adds `"phase":"connect"` inside `pull_requests`. A timeout waiting for
+  the response omits that field. For example, a delayed 5xx
   can return `"pull_requests":{"error":"github_unavailable","retry_after_seconds":35}`
   with a matching `Retry-After` header. Preserve all other results.
   Token, permission, rate-limit and validation failures still block the
@@ -191,6 +194,29 @@ For a known delay, include the same positive integer in
 `retry_after_seconds` and the HTTP `Retry-After` header.
 This also applies to delayed GitHub service failures. Omit both when timing is
 unknown. The client never needs to parse a deadline from prose.
+
+### GitHub service waits
+
+A GitHub 5xx with a positive `Retry-After` in seconds starts a wait for
+the affected operation in this server process. A repository summary,
+each maintenance section and token verification have separate deadlines.
+Repository keys ignore case. A delay for the closed PR list applies to
+the summary. The original response still includes the available data.
+
+After a cache miss, repeating the affected operation early returns HTTP
+502 with `github_unavailable` without contacting GitHub. For example,
+ten seconds into a 45-second wait, the response includes
+`"retry_after_seconds":35` and `Retry-After: 35`. Round remaining seconds
+up. Keep the later of overlapping deadlines. An early attempt never
+extends the wait or changes the rate-limit retry count. If both waits
+apply, report the service wait first. After it expires, a rate limit
+that is still active continues to block requests with HTTP 503.
+
+Other operations remain subject to their own waits and shared rate
+limits. Cached answers, local status and anonymous verification need no
+upstream call. Without a usable service delay, the server sets no deadline.
+Restarting the server clears the waits. Expiry never triggers a request.
+See [ADR 0019](../adr/0019-service-retry-deadlines.md).
 
 ### Shared GitHub rate limits
 
