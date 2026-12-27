@@ -4,12 +4,13 @@ title: Respect GitHub service retry delays across tabs
 description: Enforce explicit service waits for the affected operation without extending GitHub rate limits.
 tags: [adr, github, recovery, api]
 timestamp: 2026-12-27T04:31:44Z
-status: proposed
+status: accepted
 ---
 
 # Status
 
-Proposed for owner review.
+Accepted at Lila Brooks's direction on 2026-12-26. The implementation
+shipped in [PR #37](https://github.com/lilabrooks/repo-pulse/pull/37).
 
 # Context
 
@@ -48,6 +49,11 @@ Tabs using one process share deadlines. A restart clears them. An early
 repeat of a partial summary cannot redisplay the old data because the
 server never caches it. Once the wait expires, the user can retry manually.
 A service failure without a usable delay imposes no new deadline.
+
+When both waits apply, the server reports the service delay first.
+Once it expires, a remaining [shared rate limit](0011-recovery-policy.md)
+still blocks the request with HTTP 503. A local refusal does not count
+as another failed retry.
 
 # Rollback / revisit trigger
 

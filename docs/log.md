@@ -2,6 +2,14 @@
 
 ## 2026-12-26
 
+- Accepted [ADR 0019](adr/0019-service-retry-deadlines.md) after checking
+  the service waits implemented in PR #37. Clarified how service delays
+  interact with rate limits and how disabled PRs and incomplete merge
+  samples affect request counts and caching. ADR 0003 remains proposed.
+- Updated the README with separate dashboard and maintenance screenshots,
+  an example of partial results and an anonymous primary rate limit.
+  Checked the local rendering at 375px and 960px, the links and badges,
+  and the dashboard and API examples with mocked GitHub responses.
 - Accepted [ADR 0017](adr/0017-disabled-pull-requests.md) and
   [ADR 0018](adr/0018-partial-merge-samples.md) at Lila's direction.
   ADR 0003 remains proposed.

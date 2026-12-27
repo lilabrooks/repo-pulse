@@ -18,4 +18,4 @@
 - [0016 Use HTTPX2 for the FastAPI test client](0016-testclient-httpx2.md): Pin Starlette and HTTPX2 for API tests while retaining HTTPX for GitHub. Status: accepted.
 - [0017 Keep summaries available when pull requests are disabled](0017-disabled-pull-requests.md): Skip both PR lists only when public metadata disables them. Status: accepted.
 - [0018 Preserve summaries when closed pull request analytics fail](0018-partial-merge-samples.md): Keep other results on temporary failures and exclude inverted merge dates. Status: accepted.
-- [0019 Respect GitHub service retry delays across tabs](0019-service-retry-deadlines.md): Enforce service waits per operation across tabs. Status: proposed.
+- [0019 Respect GitHub service retry delays across tabs](0019-service-retry-deadlines.md): Enforce service waits per operation across tabs. Status: accepted.

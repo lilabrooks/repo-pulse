@@ -45,10 +45,10 @@ Static markup tests miss failures in JavaScript and timers.
 # Consequences
 
 The server controls when clients can retry. With a well-formed token,
-verification makes one GitHub API call unless a wait applies. During a
-[shared rate limit](0011-recovery-policy.md), the server returns HTTP 503
-and the remaining wait without contacting GitHub. [ADR 0019](0019-service-retry-deadlines.md)
-covers separate verification service waits (HTTP 502).
+verification makes one GitHub API call unless a wait applies. The server
+checks for a [verification service delay](0019-service-retry-deadlines.md)
+(HTTP 502) before a [shared rate limit](0011-recovery-policy.md) (HTTP 503).
+It reports any remaining wait without contacting GitHub.
 Successful verification confirms that GitHub
 accepted the token. It does not establish access to any specific repository.
 

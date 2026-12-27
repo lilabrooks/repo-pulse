@@ -37,8 +37,10 @@ Alternatives considered:
 The server reuses a result for up to five minutes. Originally, only a
 read of the same key removed an expired entry. [ADR 0015](0015-concurrent-lookups.md)
 extends this design with cleanup on other reads and writes and shares
-concurrent lookups. There is no size cap or background cleanup. Restarting
-the server clears the cache.
+concurrent lookups. Under [ADR 0018](0018-partial-merge-samples.md),
+callers share a summary with a failed closed PR sample or inverted
+merge dates without caching it. There is no size cap or background
+cleanup. Restarting the server clears the cache.
 
 # Rollback / revisit trigger
 

@@ -55,10 +55,11 @@ upstream messages could expose credentials or direct users to untrusted sites.
 
 # Consequences
 
-A shared cooldown can delay independent operations. During an active wait,
-the server blocks the verification request described in [ADR 0010](0010-guided-recovery.md)
-before it reaches GitHub. The client receives HTTP 503 and the remaining
-wait. Verification without a configured token still returns anonymous status
+A shared rate limit can delay independent operations, including
+[token verification](0010-guided-recovery.md). The server reports HTTP 503
+and the remaining wait unless a [service delay](0019-service-retry-deadlines.md)
+for that operation applies first. Neither response contacts GitHub.
+Verification without a configured token still returns anonymous status
 locally. The cooldown cannot coordinate multiple processes or other applications.
 Clients should use the returned wait and offer an explicit next action.
 Cover these cases in offline API tests and Chromium with controlled upstream responses.
