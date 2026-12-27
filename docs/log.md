@@ -2,6 +2,13 @@
 
 ## 2026-12-26
 
+- Lila Brooks accepted [ADR 0016](adr/0016-testclient-httpx2.md) for the
+  test client change in [PR #33](https://github.com/lilabrooks/repo-pulse/pull/33).
+  [ADR 0003](adr/0003-homepage-to-repo-resolution.md) remains proposed.
+- Clarified when to enter a renamed repository's new address and select
+  **Check pulse** in the [README](../README.md#error-recovery). The
+  dashboard's recovery behavior is unchanged.
+
 - Lila Brooks accepted [ADR 0015](adr/0015-concurrent-lookups.md) for the
   concurrent lookups and cache cleanup shipped in
   [PR #32](https://github.com/lilabrooks/repo-pulse/pull/32).

@@ -15,4 +15,4 @@
 - [0013 Load issue and release analytics on demand](0013-optional-maintenance-details.md): Load issue closure and release frequency independently with bounded public data. Status: accepted.
 - [0014 Report analytics coverage and validate time windows](0014-analytics-evidence.md): Show sample coverage and flag uncertain counts and dates. Status: accepted.
 - [0015 Share concurrent GitHub lookups and reclaim expired cache entries](0015-concurrent-lookups.md): Share concurrent requests per cache key and clear expired results in batches. Status: accepted.
-- [0016 Use HTTPX2 for the FastAPI test client](0016-testclient-httpx2.md): Pin Starlette and HTTPX2 for API tests while retaining HTTPX for GitHub. Status: proposed.
+- [0016 Use HTTPX2 for the FastAPI test client](0016-testclient-httpx2.md): Pin Starlette and HTTPX2 for API tests while retaining HTTPX for GitHub. Status: accepted.
