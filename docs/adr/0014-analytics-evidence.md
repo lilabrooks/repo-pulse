@@ -4,12 +4,13 @@ title: Report analytics coverage and validate time windows
 description: Expose when each sample was taken, which records contributed and when totals are uncertain.
 tags: [adr, analytics, api, frontend]
 timestamp: 2026-12-27T03:18:44Z
-status: proposed
+status: accepted
 ---
 
 # Status
 
-Proposed for owner review.
+Accepted by Lila Brooks on 2026-12-26. The implementation shipped in
+[PR #29](https://github.com/lilabrooks/repo-pulse/pull/29).
 
 # Context
 

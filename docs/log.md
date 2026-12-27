@@ -2,6 +2,11 @@
 
 ## 2026-12-26
 
+- Lila Brooks accepted [ADR 0014](adr/0014-analytics-evidence.md) for the
+  analytics coverage and time window checks shipped in
+  [PR #29](https://github.com/lilabrooks/repo-pulse/pull/29).
+  [ADR 0003](adr/0003-homepage-to-repo-resolution.md) remains proposed.
+
 - Corrected uncertain PR and issue totals, excluded out-of-window commits
   and future merges, and marked future pushes unknown unless archived.
   Updated the future-commit test with owner approval. The dashboard shows

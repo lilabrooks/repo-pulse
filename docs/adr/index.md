@@ -13,4 +13,4 @@
 - [0011 Enforce GitHub cooldowns and validate recovery inputs](0011-recovery-policy.md): Enforce server-side waits, validate repository inputs and handle trusted GitHub responses. Status: accepted.
 - [0012 Add bounded repository maintenance analytics](0012-maintenance-analytics.md): Reuse summary data and sample up to 50 recently updated closed PRs. Status: accepted.
 - [0013 Load issue and release analytics on demand](0013-optional-maintenance-details.md): Load issue closure and release frequency independently with bounded public data. Status: accepted.
-- [0014 Report analytics coverage and validate time windows](0014-analytics-evidence.md): Show sample coverage and flag uncertain counts and dates. Status: proposed.
+- [0014 Report analytics coverage and validate time windows](0014-analytics-evidence.md): Show sample coverage and flag uncertain counts and dates. Status: accepted.
