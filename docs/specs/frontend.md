@@ -16,7 +16,7 @@ The dashboard is hand-written static HTML/CSS/JS under `static/`, served by the 
 
 - A single form accepts a repository as bare `owner/repo`, `github.com/owner/repo`, or a full `https://github.com/owner/repo[/...]` URL. Client-side parsing strips the scheme, a leading `www.`, any `github.com` host, a trailing `.git`, and any path/query/fragment beyond `owner/repo`, then fetches `GET /api/repo/{owner}/{repo}` with both segments URL-encoded. A non-GitHub host (e.g. `example.com/a/b`) is rejected with a clear message rather than mis-parsed, since repository data comes from the GitHub REST API only. Fewer than two segments is rejected as `owner/repo`.
 - Reject unsafe owner and repository segments locally using the same character and length constraints as the API. Offer **Edit repository** for local input errors and server `invalid_repository` responses. Keep valid GitHub subpage and clone URLs usable.
-- A new lookup clears the prior error and hides old results. Discard stale lookup results after edits while retaining shared waits. Use a status region for loading, step-by-step recovery and the result of token verification.
+- A new lookup clears the prior error and hides old results. Discard stale lookup results after edits while retaining shared waits. Use a status region for loading, successful repository name and verdict, step-by-step recovery and the result of token verification.
 - Distinguish an unexpected upstream response from a local disconnect or a display error. For an unusable GitHub response, link to GitHub Status and offer a fresh lookup. For a display failure, suggest a page reload.
 - For a connection timeout, include network, VPN and firewall checks. For response timeouts, direct the user to GitHub Status. A 403 after repeated sign-in failures can be temporary. Give SSO instructions only when required, use fixed settings links and never advise granting write access. A successful rename displays the public destination.
 - Choose the recovery title and numbered instructions from the API error code. Display `detail` as plain text under **API details**. Every repository 404 gets the same correction steps and an **Edit repository** action that focuses and selects the input. Do not distinguish missing from non-public repositories.
@@ -26,10 +26,14 @@ The dashboard is hand-written static HTML/CSS/JS under `static/`, served by the 
 
 # Recovery controls
 
-On load and after each successful lookup, read `/api/auth/status` without
-contacting GitHub. Show **Anonymous** if the token was removed. When a token
-is present, preserve **Token verified** if already verified, otherwise show
-**Token configured**. A lookup can use the cache and never proves validity.
+On load and after successful or failed API lookups, read `/api/auth/status`
+without contacting GitHub. A direct `invalid_token` result sets **Token invalid**
+without a refresh. Show **Anonymous** if the token was removed. An unrelated
+failure preserves a known rejection while configured. After a successful
+lookup with a token, preserve **Token verified** if already verified, otherwise
+show **Token configured**. Explain that verification covers the last check
+only and must be repeated after replacement. A lookup can use the cache
+and never proves validity.
 Ignore late status responses that would overwrite a newer result.
 
 **Verify token** posts to `/api/auth/verify` with the
@@ -42,18 +46,24 @@ over a shell export. Remove both values for anonymous access.
 
 Only anonymous primary exhaustion suggests adding a token for a higher quota.
 In that case, tell the user to restart with `make run` and reload the page
-after adding the token. Restarting the server alone leaves the countdown active.
+after adding the token. Note that even a blank assignment in `.env` overrides
+the shell. Restarting the server alone leaves the countdown active.
 For secondary throttling, display the increasing wait supplied by FastAPI.
-When `stop` is true, hide **Retry** and ask the user to investigate traffic.
+When `stop` is true, hide **Retry**, label the remaining wait without inviting
+a retry, and ask the user to investigate traffic. Name the appropriate
+manual action only after traffic is under control and the wait ends.
 A late throttle still applies even if another lookup supersedes it. Keep the
-latest cards and display the longest applicable wait. After an edit, direct
+latest cards or current recovery steps, links and details visible alongside
+the longest applicable wait. After an edit, direct
 the user to **Check pulse** when the wait ends. A pending verification
 retains its own retry action.
 For a positive `retry_after_seconds`, show a live countdown and local deadline.
 Prevent early submission, verification and retries during the wait, including
 after an edit. Re-enable the controls at expiry without making a request.
 **Retry lookup** and **Retry verification** repeat only the named action on demand. When a primary reset is
-unknown, explain that timing is unavailable. See [ADR 0010](../adr/0010-guided-recovery.md).
+unknown and no delay is available, advise waiting at least one minute
+without disabling retry. See [ADR 0010](../adr/0010-guided-recovery.md)
+and [ADR 0011](../adr/0011-recovery-policy.md).
 
 # Verification
 

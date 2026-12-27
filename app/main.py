@@ -26,6 +26,12 @@ def _delay(seconds: int) -> str:
 def _rate_limit_guidance(error: github.RateLimited) -> str:
     kind = "secondary" if error.secondary else "API"
     detail = f"GitHub {kind} rate limit exceeded."
+    if error.stop:
+        return (
+            f"{detail} Stop retrying. Three retries have failed."
+            f" Investigate other GitHub traffic and wait at least {_delay(error.wait_seconds)}"
+            " before making another request."
+        )
     if error.retry_after:
         delay = _delay(error.retry_after)
         if error.reset_at:
@@ -40,17 +46,16 @@ def _rate_limit_guidance(error: github.RateLimited) -> str:
     elif error.secondary:
         detail += " Wait at least 1 minute before retrying."
     elif error.reset_elapsed:
-        detail += " The reported reset time has passed. Check your clock and try again later."
+        detail += " The reported reset time has passed. Check your clock, wait at least one minute and try again later."
     else:
-        detail += " No reliable reset time is available. Try again later."
-    if error.stop:
-        detail += " Stop retrying and investigate other GitHub traffic before trying again."
-    elif error.secondary:
-        detail += " If throttling continues, Repo Pulse will double the wait up to 15 minutes."
+        detail += " No reliable reset time is available. Wait at least one minute and try again later."
+    if error.secondary:
+        detail += " Repeated limits can double the wait up to 15 minutes. Longer GitHub waits still apply."
     elif not error.authenticated:
         detail += (
             " For a higher limit, set GITHUB_TOKEN in .env or your shell environment,"
             " restart Repo Pulse with `make run`, then reload the dashboard."
+            " Even a blank assignment in .env overrides the shell."
         )
     return detail
 
@@ -225,7 +230,7 @@ def repo_summary(owner: str, repo: str) -> dict | JSONResponse:
     """Normalized repository summary per docs/specs/api.md (cached, ADR 0002)."""
     if not github.valid_repository(owner, repo):
         return invalid_repository()
-    key = f"{owner}/{repo}"
+    key = f"{owner}/{repo}".lower()
     cached = cache.get(key)
     if cached is not None:
         return cached

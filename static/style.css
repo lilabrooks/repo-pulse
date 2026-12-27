@@ -40,7 +40,7 @@ button.outline:disabled { color: var(--muted); }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 a { color: var(--accent); text-underline-offset: 0.2em; }
 #status { color: var(--muted); }
-#status:empty { display: none; }
+#status:empty { margin: 0; }
 #recovery { padding: 1.25rem 1.375rem; background: var(--notice); border: 1px solid var(--notice-line);
   border-radius: 12px; }
 #recovery h2 { font-size: 1.25rem; margin: 0; letter-spacing: -0.02em; color: var(--quiet); }

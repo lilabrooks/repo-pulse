@@ -106,6 +106,14 @@ def test_invalid_token_lookup(browser, mode):
         lookup(page, "token")
         recovery(page, "GitHub token", "GITHUB_TOKEN")
         expect(page.locator("#auth-status")).to_have_text("Token invalid")
+        expect(page.locator("#recovery-steps li")).to_have_text([
+            "Repo Pulse caught a formatting error before contacting GitHub. "
+            "Copy the token again without spaces or extra characters."
+            if mode == "malformed" else "GitHub rejected the token. Check whether it expired or was revoked.",
+            ("Replace GITHUB_TOKEN in .env or your shell, or remove it from both for anonymous access. "
+             "With make run, a value in .env overrides the shell."),
+            "Stop the server with Ctrl+C, restart with make run, then select Verify token.",
+        ])
         expect(page.locator("#recovery-steps")).to_contain_text(
             "With make run, a value in .env overrides the shell."
         )
@@ -159,6 +167,32 @@ def test_lookup_after_token_removal_clears_previous_badge(browser, mode):
         expect(page.locator("#repo-name")).to_have_text("octo/hello")
         expect(page.locator("#auth-status")).to_have_text("Anonymous")
         assert fresh.calls["/user"] == 0
+
+
+@pytest.mark.parametrize("name", ["quota", "missing"])
+def test_failed_lookup_refreshes_removed_token(browser, name):
+    with restartable_dashboard(browser, "valid") as (page, _, restart):
+        page.locator("#verify-token").click()
+        expect(page.locator("#auth-status")).to_have_text("Token verified")
+        expect(page.locator("#verification-note")).to_contain_text("last check")
+        fresh = restart("anonymous")
+        lookup(page, name)
+        expect(page.locator("#auth-status")).to_have_text("Anonymous")
+        expect(page.locator("#verification-note")).to_be_hidden()
+        expect(page.locator("#recovery")).to_be_visible()
+        assert fresh.calls == {f"/repos/octo/{name}": 1}
+
+
+def test_failed_lookup_preserves_known_rejection(browser):
+    with dashboard(browser, "valid") as (page, fake):
+        lookup(page, "token")
+        expect(page.locator("#auth-status")).to_have_text("Token invalid")
+        with page.expect_response("**/api/auth/status") as refreshed:
+            lookup(page, "primary")
+        refreshed.value.finished()
+        expect(page.locator("#countdown")).to_be_visible()
+        expect(page.locator("#auth-status")).to_have_text("Token invalid")
+        assert fake.calls.total() == 2
 
 
 def test_cached_lookup_does_not_verify_token(browser):
@@ -258,11 +292,16 @@ def test_rate_limit_guidance(browser, mode, name):
         if name == "primary":
             advice = (
                 "For a higher limit, set GITHUB_TOKEN in .env or your shell, restart with make run, "
-                "then reload this page."
+                "then reload this page. Even a blank assignment in .env overrides the shell."
                 if mode == "anonymous" else "Pause other tools that share your GitHub quota."
             )
             expect(page.locator("#recovery-steps li")).to_have_text([
                 "Wait until the countdown ends, then retry.", advice,
+            ])
+        if not primary:
+            expect(page.locator("#recovery-steps li")).to_have_text([
+                "Pause GitHub requests and wait until the countdown ends before retrying.",
+                "Pause other tools using GitHub. Repeated limits can increase the wait.",
             ])
         if name == "no-reset":
             expect(page.locator("#countdown")).to_be_hidden()
@@ -273,6 +312,19 @@ def test_rate_limit_guidance(browser, mode, name):
                 expect(page.locator("#countdown")).to_have_text(re.compile(r"2:00|1:59"))
             if name == "fallback":
                 expect(page.locator("#countdown")).to_have_text("1:00")
+
+
+def test_primary_wait_uses_github_clock_and_manual_retry(browser):
+    with dashboard(browser, "valid") as (page, fake):
+        freeze_clock(page)
+        lookup(page, "clock-skew")
+        expect(page.locator("#countdown")).to_have_text("10:00")
+        advance(page, fake, 600)
+        expect(page.locator("#retry")).to_be_enabled()
+        assert fake.calls.total() == 1
+        lookup(page, "hello")
+        expect(page.locator("#repo-name")).to_have_text("octo/hello")
+        assert fake.calls.total() == 5
 
 
 def test_reload_after_adding_token_during_anonymous_limit(browser):
@@ -397,6 +449,7 @@ def test_local_disconnect(browser):
 @pytest.mark.parametrize("name, initial", [("fallback", 60), ("short-limit", 3)])
 def test_repeated_secondary_limits_extend_the_wait_and_advise_stopping(browser, name, initial):
     with dashboard(browser, "valid") as (page, fake):
+        page.set_viewport_size({"width": 375, "height": 720})
         freeze_clock(page)
         for attempt in range(4):
             with page.expect_response(f"**/api/repo/octo/{name}") as result:
@@ -410,6 +463,9 @@ def test_repeated_secondary_limits_extend_the_wait_and_advise_stopping(browser, 
             assert fake.calls == {f"/repos/octo/{name}": attempt + 1}
             if attempt == 3:
                 expect(page.locator("#recovery-steps")).to_contain_text("Stop")
+                expect(page.locator("#recovery-steps")).to_contain_text("Check pulse once")
+                expect(page.locator("#wait-label")).to_have_text("Wait remaining")
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 expect(page.locator("#retry")).to_be_hidden()
                 advance(page, fake, result.value.json()["retry_after_seconds"])
                 expect(page.locator("#status")).to_contain_text("Check other GitHub traffic")
@@ -425,6 +481,24 @@ def test_repeated_secondary_limits_extend_the_wait_and_advise_stopping(browser, 
             advance(page, fake, 1)
             expect(page.locator("#retry")).to_be_enabled()
             assert fake.calls.total() == attempt + 1
+
+
+def test_repeated_verification_limits_stop_with_the_right_action(browser):
+    with dashboard(browser, "valid") as (page, fake):
+        freeze_clock(page)
+        fake.verification = 429
+        for attempt, seconds in enumerate([60, 120, 240, 480]):
+            page.locator("#retry" if attempt else "#verify-token").click()
+            expect(page.locator("#countdown")).to_be_visible()
+            if attempt == 3:
+                expect(page.locator("#recovery-steps")).to_contain_text("Verify token once")
+                expect(page.locator("#retry")).to_be_hidden()
+            advance(page, fake, seconds)
+        assert fake.calls == {"/user": 4}
+        fake.verification = 200
+        page.locator("#verify-token").click()
+        expect(page.locator("#auth-status")).to_have_text("Token verified")
+        assert fake.calls == {"/user": 5}
 
 
 @pytest.mark.parametrize("name", ["primary", "fallback"])
@@ -466,6 +540,64 @@ def test_reload_preserves_server_wait_across_actions_and_cached_success(browser,
         if name == "fallback":
             lookup(page, name)
             expect(page.locator("#countdown")).to_have_text("1:00")
+
+
+def test_overlapping_limits_keep_the_full_later_wait_across_tabs(browser):
+    with dashboard(browser, "valid") as (held, fake):
+        first = held.context.new_page()
+        third = held.context.new_page()
+        for tab in (first, third):
+            tab.goto(held.url)
+        freeze_clock(held)
+        fake.late_delay = 3
+        lookup(held, "late-limit")
+        try:
+            assert fake.late_started.wait(timeout=5)
+            lookup(first, "short-limit")
+            expect(first.locator("#countdown")).to_have_text("0:03")
+            advance(held, fake, 0.9)
+        finally:
+            fake.release_late.set()
+        expect(held.locator("#countdown")).to_have_text("0:03")
+        advance(held, fake, 2.11)
+        expect(held.locator("#countdown")).to_have_text("0:01")
+        with third.expect_response("**/api/repo/octo/hello") as blocked:
+            lookup(third, "hello")
+        assert blocked.value.status == 503
+        assert blocked.value.json()["retry_after_seconds"] == 1
+        assert blocked.value.json()["attempts"] == 1
+        assert fake.calls.total() == 2
+        expect(third.locator("#countdown")).to_have_text("0:01")
+        advance(third, fake, 1)
+        third.locator("#retry").click()
+        expect(third.locator("#repo-name")).to_have_text("octo/hello")
+        assert fake.calls.total() == 6
+
+
+def test_late_limit_preserves_current_token_repair(browser):
+    with dashboard(browser, "valid") as (page, fake):
+        freeze_clock(page)
+        lookup(page, "late-limit")
+        try:
+            assert fake.late_started.wait(timeout=5)
+            lookup(page, "token")
+            recovery(page, "GitHub token", "GitHub rejected")
+        finally:
+            fake.release_late.set()
+        expect(page.locator("#countdown")).to_have_text("0:30")
+        expect(page.locator("#wait-label")).to_contain_text("GitHub rate limit")
+        expect(page.locator("#verify-token")).to_be_disabled()
+        for seconds in (0, 30):
+            if seconds:
+                advance(page, fake, seconds)
+            recovery(page, "GitHub token", "restart with make run")
+            expect(page.locator("#token-settings")).to_be_visible()
+            expect(page.locator("#token-docs")).to_be_visible()
+            expect(page.locator("#recovery-detail")).to_contain_text("GitHub rejected")
+            expect(page.locator("#auth-status")).to_have_text("Token invalid")
+        expect(page.locator("#status")).not_to_contain_text("Check pulse")
+        expect(page.locator("#verify-token")).to_be_enabled()
+        assert fake.calls.total() == 2
 
 
 def test_late_limit_keeps_new_cards_and_blocks_fresh_queries(browser):
@@ -512,6 +644,8 @@ def test_primary_limit_with_no_usable_future_reset(browser, name, guidance):
             advance(page, fake, 7)
         else:
             expect(page.locator("#countdown")).to_be_hidden()
+            expect(page.locator("#recovery-steps")).to_contain_text("at least one minute")
+            expect(page.locator("#recovery-detail")).to_contain_text("at least one minute")
         expect(page.locator("#retry")).to_be_enabled()
         assert fake.calls == {f"/repos/octo/{name}": 1}
 
@@ -533,7 +667,9 @@ def test_invalid_repository_stays_local_until_corrected(browser, address):
         assert fake.calls.total() == 4
 
 
-@pytest.mark.parametrize("name", ["null-stars", "null-issues", "invalid-date", "invalid-link"])
+@pytest.mark.parametrize("name", [
+    "null-stars", "null-issues", "invalid-date", "invalid-link", "bad-text", "mismatched-link", "bad-integer",
+])
 def test_bad_metadata_needs_fresh_data_not_a_server_restart(browser, name):
     with dashboard(browser) as (page, fake):
         lookup(page, name)
@@ -543,6 +679,7 @@ def test_bad_metadata_needs_fresh_data_not_a_server_restart(browser, name):
         assert fake.calls.total() == 1
         page.locator("#retry").click()
         expect(page.locator("#repo-name")).to_have_text("octo/" + name)
+        expect(page.locator("#status[role=status]")).to_contain_text(f"Loaded octo/{name}")
         expect(page.locator("#recovery")).to_be_hidden()
         assert fake.calls.total() == 5
 

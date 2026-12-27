@@ -1,6 +1,7 @@
 """Offline tests for /api/repo/{owner}/{repo}: GitHub is fully mocked."""
 
 from datetime import UTC, datetime, timedelta
+from email.utils import format_datetime
 from functools import partial
 
 import httpx
@@ -54,7 +55,8 @@ def fake_github(request: httpx.Request) -> httpx.Response:
             return httpx.Response(200, json=[])
         if path.endswith("/commits"):
             return httpx.Response(200, json=[])
-        return httpx.Response(200, json={**REPO_INFO, "full_name": "octo/norelease"})
+        return httpx.Response(200, json={**REPO_INFO, "full_name": "octo/norelease",
+                                         "html_url": "https://github.com/octo/norelease"})
     if path.startswith("/repos/octo/empty"):
         if path.endswith("/pulls"):
             return httpx.Response(200, json=[])
@@ -64,7 +66,8 @@ def fake_github(request: httpx.Request) -> httpx.Response:
             return httpx.Response(409, json={"message": "Git Repository is empty."})
         return httpx.Response(
             200,
-            json={**REPO_INFO, "full_name": "octo/empty", "open_issues_count": 0, "pushed_at": None},
+            json={**REPO_INFO, "full_name": "octo/empty", "html_url": "https://github.com/octo/empty",
+                  "open_issues_count": 0, "pushed_at": None},
         )
     if path.startswith("/repos/octo/attic"):
         if path.endswith("/pulls"):
@@ -73,7 +76,8 @@ def fake_github(request: httpx.Request) -> httpx.Response:
             return httpx.Response(200, json=RELEASE)
         if path.endswith("/commits"):
             return httpx.Response(200, json=[{"sha": "a"}])
-        return httpx.Response(200, json={**REPO_INFO, "full_name": "octo/attic", "archived": True})
+        return httpx.Response(200, json={**REPO_INFO, "full_name": "octo/attic",
+                                         "html_url": "https://github.com/octo/attic", "archived": True})
     if path.startswith("/repos/octo/slowdown"):
         if path.endswith("/commits"):
             return httpx.Response(
@@ -85,7 +89,8 @@ def fake_github(request: httpx.Request) -> httpx.Response:
             return httpx.Response(200, json=[])
         if path.endswith("/releases/latest"):
             return httpx.Response(404, json={"message": "Not Found"})
-        return httpx.Response(200, json={**REPO_INFO, "full_name": "octo/slowdown"})
+        return httpx.Response(200, json={**REPO_INFO, "full_name": "octo/slowdown",
+                                         "html_url": "https://github.com/octo/slowdown"})
     if path.startswith("/repos/octo/badtoken"):
         return httpx.Response(401, json={"message": "Bad credentials"})
     if path.startswith("/repos/octo/missing"):
@@ -177,6 +182,7 @@ def test_rate_limit_maps_to_503_with_guidance(monkeypatch):
     assert "retry-after" not in response.headers
     detail = response.json()["detail"]
     assert "rate limit" in detail and "try again later" in detail.lower()
+    assert "at least one minute" in detail.lower()
     assert "set GITHUB_TOKEN" in detail and ".env" in detail and "make run" in detail
     assert "remove" not in detail
 
@@ -249,6 +255,32 @@ def test_secondary_limit_with_exhausted_quota_respects_both_waits(monkeypatch):
     detail = response.json()["detail"]
     assert "75 seconds" in detail and "2100-01-01 00:00:00 UTC" in detail
     assert "whichever is later" in detail and "GITHUB_TOKEN" not in detail
+
+
+@pytest.mark.parametrize("skew", [-3600, 3600])
+def test_primary_reset_uses_upstream_date_despite_local_clock_skew(monkeypatch, skew):
+    upstream = datetime.now(UTC).replace(microsecond=0) + timedelta(seconds=skew)
+    headers = {
+        "Date": format_datetime(upstream, usegmt=True),
+        "X-RateLimit-Remaining": "0",
+        "X-RateLimit-Reset": str(int(upstream.timestamp()) + 600),
+        "Retry-After": "20",
+    }
+    use_fake_github(monkeypatch, lambda _: httpx.Response(403, headers=headers))
+    response = client.get("/api/repo/octo/limited")
+    assert response.json()["retry_after_seconds"] == 600
+    assert response.headers["retry-after"] == "600"
+
+
+def test_malformed_response_date_falls_back_to_current_time(monkeypatch):
+    headers = {
+        "Date": "not an HTTP date",
+        "X-RateLimit-Remaining": "0",
+        "X-RateLimit-Reset": str(int(datetime.now(UTC).timestamp()) + 600),
+    }
+    use_fake_github(monkeypatch, lambda _: httpx.Response(403, headers=headers))
+    response = client.get("/api/repo/octo/limited")
+    assert 595 <= response.json()["retry_after_seconds"] <= 600
 
 
 def test_retry_after_can_outlast_primary_reset(monkeypatch):
@@ -476,6 +508,8 @@ def test_invalid_repository_never_reads_cache_or_calls_github(monkeypatch, addre
     ("", {"archived": "no"}),
     ("", {"pushed_at": "2026-01-05"}),
     ("", {"pushed_at": "not-a-date"}),
+    ("", {"pushed_at": "2026-01-01Z12:00:00Z"}),
+    ("", {"html_url": "https://github.com/octo/different"}),
     ("", {"full_name": "octo/.."}),
     ("", {"html_url": "https://github.com.example.org/octo/hello"}),
     ("", {"html_url": "javascript:void(0)"}),

@@ -3,7 +3,8 @@
 from dataclasses import dataclass
 from math import ceil
 from threading import Lock
-from time import monotonic as now
+
+from app.clock import elapsed as now
 
 MAX_BACKOFF = 15 * 60
 MAX_RETRIES = 3
@@ -46,7 +47,9 @@ def record(secondary: bool, seconds: int | None) -> Wait:
         if secondary and seconds is None:
             seconds = 60
         current = _remaining(at)
-        if current and current.seconds >= (seconds or 0):
+        # Only round the wait for display. Equal rounded delays can end at
+        # different instants if two responses arrive within the same second.
+        if current and _until >= at + (seconds or 0):
             return current
         attempts = 0
         if secondary:

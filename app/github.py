@@ -9,7 +9,7 @@ import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from json import JSONDecodeError
+from email.utils import format_datetime, parsedate_to_datetime
 
 import httpx
 
@@ -46,7 +46,7 @@ class RateLimited(GitHubError):
     def from_response(cls, response: httpx.Response, *, secondary: bool):
         delay = _positive_seconds(response.headers.get("Retry-After"))
         reset = None
-        now = int(datetime.now(UTC).timestamp())
+        now = _response_time(response)
         if response.headers.get("X-RateLimit-Remaining") == "0":
             reset = _positive_seconds(response.headers.get("X-RateLimit-Reset"))
         minimum = max((reset or 0) - now, delay or 0) or None
@@ -132,9 +132,17 @@ def valid_repository(owner: str, repo: str) -> bool:
     )
 
 
+def _validate_text(value: object) -> None:
+    # JSON escapes can decode to lone surrogates that cannot be served as UTF-8.
+    if value is not None and (not isinstance(value, str) or re.search(r"[\ud800-\udfff]", value)):
+        raise UnexpectedResponse()
+
+
 def _validate_timestamp(value: object) -> None:
     if value is None:
         return
+    if not isinstance(value, str) or value[10:11] != "T":
+        raise UnexpectedResponse()
     try:
         stamp = datetime.fromisoformat(value)
     except (TypeError, ValueError):
@@ -148,23 +156,23 @@ def _validate_metadata(info: dict) -> None:
     full_name, url = info.get("full_name"), info.get("html_url")
     if not isinstance(full_name, str) or not isinstance(url, str) or not url.startswith("https://github.com/"):
         raise UnexpectedResponse()
-    for name in (full_name, url.removeprefix("https://github.com/")):
-        owner, _, repo = name.partition("/")
-        if not valid_repository(owner, repo):
-            raise UnexpectedResponse()
+    owner, _, repo = full_name.partition("/")
+    if not valid_repository(owner, repo):
+        raise UnexpectedResponse()
+    if not url.isascii() or url.lower() != f"https://github.com/{full_name.lower()}":
+        raise UnexpectedResponse()
     for field in ("stargazers_count", "forks_count", "subscribers_count", "open_issues_count"):
         count = info.get(field)
         if type(count) is not int or not 0 <= count < 2**53:
             raise UnexpectedResponse()
     if not isinstance(info.get("archived", False), bool):
         raise UnexpectedResponse()
-    if info.get("description") is not None and not isinstance(info["description"], str):
-        raise UnexpectedResponse()
+    _validate_text(info.get("description"))
     license_info = info.get("license")
-    if license_info is not None and (
-        not isinstance(license_info, dict) or not isinstance(license_info.get("spdx_id"), str | None)
-    ):
-        raise UnexpectedResponse()
+    if license_info is not None:
+        if not isinstance(license_info, dict):
+            raise UnexpectedResponse()
+        _validate_text(license_info.get("spdx_id"))
     _validate_timestamp(info.get("pushed_at"))
 
 
@@ -190,6 +198,19 @@ def make_client(transport: httpx.BaseTransport | None = None) -> httpx.Client:
     )
 
 
+def _response_time(response: httpx.Response) -> int:
+    """Compare absolute quota resets with GitHub's own clock when possible."""
+    date = response.headers.get("Date", "")
+    if len(date) == 29 and date.endswith(" GMT"):
+        try:
+            stamp = parsedate_to_datetime(date)
+            if format_datetime(stamp, usegmt=True) == date and stamp.year >= 1970:
+                return int(stamp.timestamp())
+        except (ValueError, OverflowError):
+            pass
+    return int(datetime.now(UTC).timestamp())
+
+
 def _positive_seconds(value: str | None) -> int | None:
     # Bound untrusted numbers before conversion, including UTC epoch seconds.
     if value and re.fullmatch(r"[0-9]{1,10}", value):
@@ -200,7 +221,7 @@ def _positive_seconds(value: str | None) -> int | None:
 def _secondary_limit_message(response: httpx.Response) -> bool:
     try:
         body = response.json()
-    except ValueError:
+    except (ValueError, RecursionError):
         return False
     message = body.get("message") if isinstance(body, dict) else None
     return isinstance(message, str) and "secondary rate limit" in message.lower()
@@ -265,8 +286,16 @@ def _repository_get(
     raise UnexpectedResponse()
 
 
+def _json(response: httpx.Response) -> object:
+    try:
+        return response.json()
+    except (ValueError, RecursionError):
+        # Includes malformed UTF-8, oversized integers and excessive nesting.
+        raise UnexpectedResponse() from None
+
+
 def _item_count(response: httpx.Response) -> int:
-    data = response.json()
+    data = _json(response)
     if not isinstance(data, list):
         raise UnexpectedResponse()
     return len(data)
@@ -289,15 +318,15 @@ def _open_pr_count(client: httpx.Client, path: str, aliases: tuple[str, ...]) ->
 def _latest_release(client: httpx.Client, path: str, aliases: tuple[str, ...]) -> dict | None:
     try:
         response = _repository_get(client, path, "/releases/latest", aliases)
-        data = _checked(response, "Contents").json()
+        data = _json(_checked(response, "Contents"))
     except RepoNotFound:
         return None  # repo exists but has no releases
     if not isinstance(data, dict):
         raise UnexpectedResponse()
     if not isinstance(data.get("tag_name"), str) or not data["tag_name"].strip():
         raise UnexpectedResponse()
-    if data.get("name") is not None and not isinstance(data["name"], str):
-        raise UnexpectedResponse()
+    _validate_text(data["tag_name"])
+    _validate_text(data.get("name"))
     _validate_timestamp(data.get("published_at"))
     return {
         "tag": data.get("tag_name"),
@@ -326,8 +355,6 @@ def _client(client: httpx.Client | None = None) -> Iterator[httpx.Client]:
         raise GitHubTimeout() from None
     except httpx.RequestError:
         raise ConnectionFailed() from None
-    except (JSONDecodeError, UnicodeDecodeError):
-        raise UnexpectedResponse() from None
     finally:
         if own_client:
             client.close()
@@ -342,7 +369,7 @@ def verify_token() -> None:
         _checked(response, None)
         if response.status_code != 200:
             raise UnexpectedResponse()
-        data = response.json()
+        data = _json(response)
         user_id = data.get("id") if isinstance(data, dict) else None
         if type(user_id) is not int or user_id <= 0:
             raise UnexpectedResponse()
@@ -353,7 +380,7 @@ def fetch_summary(owner: str, repo: str, client: httpx.Client | None = None) -> 
     with _client(client) as api:
         path = f"/repos/{owner}/{repo}"
         metadata = _checked(_repository_get(api, path), "Metadata")
-        info = metadata.json()
+        info = _json(metadata)
         # A configured token can read non-public repositories (ADR 0006).
         if (
             not isinstance(info, dict)
