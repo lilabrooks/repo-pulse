@@ -2,6 +2,14 @@
 
 ## 2026-12-26
 
+- Clarified how to recover from a token error without losing expanded
+  results and how the release sample relates to the 365-day metrics.
+  Updated [ADR 0002](adr/0002-in-memory-ttl-cache.md) to explain separate
+  cache keys and when expired entries leave memory. Verified in Chromium
+  with simulated GitHub responses that replacing or removing a token
+  preserves the other results across a server restart. No behavior or
+  policy changed. ADR 0003 remains proposed.
+
 - Lila Brooks accepted [ADR 0014](adr/0014-analytics-evidence.md) for the
   analytics coverage and time window checks shipped in
   [PR #29](https://github.com/lilabrooks/repo-pulse/pull/29).

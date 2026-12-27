@@ -19,7 +19,11 @@ Unauthenticated GitHub REST calls are limited to 60 requests/hour per IP. A fres
 
 # Decision
 
-- Cache normalized summaries in a process-local dict keyed by `owner/repo`, with a 300-second TTL and a small time-injection seam so tests control expiry. No size cap: a local single-user dashboard cannot realistically grow it beyond a handful of entries.
+- Cache successful results in a process-local dictionary with lowercase keys.
+  Each repository address can have three entries. The summary uses
+  `owner/repo`. The [optional maintenance sections](0013-optional-maintenance-details.md)
+  use `owner/repo/issues` and `owner/repo/releases`. Each entry has its
+  own 300-second TTL. Tests can supply the time to control expiry.
 - Support an optional `GITHUB_TOKEN` environment variable (a personal access token shares the [user’s 5,000 requests per hour](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)). The token is attached as a Bearer header at client construction, documented in a committed `.env.example`, and never tracked: `.env` and `.env.*` are git-ignored (with `!.env.example` kept trackable), per the security guardrail. `make run` sources `.env` when present, so the copy-and-fill flow documented in `.env.example` reaches the server environment; an invalid token maps to HTTP 502 with guidance instead of an unhandled 500.
 
 Alternatives considered:
@@ -30,4 +34,12 @@ Alternatives considered:
 
 # Consequences
 
-Summaries can be up to 5 minutes stale, which is acceptable for repository vital signs. Cache state vanishes on restart by design. Rollback/revisit trigger: if users need fresher data or memory ever matters, switch to ETag conditional requests behind the same `fetch_summary` seam — the cache is a wrapper, so the swap stays contained.
+The server reuses a result for up to five minutes. The next read of an
+expired key removes its entry and returns a cache miss. There is no size
+cap or background cleanup, so entries for repositories never revisited
+can remain in memory until the server restarts.
+
+# Rollback / revisit trigger
+
+If users need fresher data or memory use becomes a concern, switch to
+ETag conditional requests behind the existing `fetch_summary` interface.
