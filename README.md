@@ -234,6 +234,11 @@ edited the repository address, use **Check pulse**.
 
 ![Secondary rate limit with 75 seconds remaining, a local retry time and disabled request buttons](docs/images/rate-limit.jpg)
 
+If a rate limit arrives after you change the repository or verify a
+token, it still applies. A successful verification remains valid for
+that check. Once the wait ends, select **Check pulse** for the current
+address.
+
 The running server enforces rate limits across tabs. Reloading can hide
 the timer, but early requests still stop at the server. Cached summaries
 remain available. After three failed retries, **stop and check other
@@ -297,7 +302,9 @@ If GitHub asks you to wait during an outage, the dashboard pauses new
 requests on that page. The running server enforces the wait for the
 failed operation across reloads and tabs. For example, if issue details fail,
 another tab can still load release details. When the countdown ends,
-retry the failed request manually. The server keeps these waits in
+retry the failed request manually. If a rate limit also applies, wait
+for both countdowns to end and follow any stop instructions.
+The server keeps these waits in
 memory and clears them on restart.
 
 ### Other messages

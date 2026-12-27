@@ -32,6 +32,13 @@
   </form>
 
   <p id="status" role="status"></p>
+  <aside id="shared-limit" hidden>
+    <div role="status" id="shared-advice"></div>
+    <div class="row" id="shared-wait">
+      <span>Wait remaining <strong id="shared-countdown" role="timer"></strong></span>
+      <time id="shared-time"></time>
+    </div>
+  </aside>
   <section id="recovery" aria-labelledby="recovery-title" hidden>
     <div role="status" aria-atomic="true">
       <h2 id="recovery-title" tabindex="-1"></h2>

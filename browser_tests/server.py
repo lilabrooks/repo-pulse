@@ -150,6 +150,8 @@ class FakeGitHub:
         self.late_delay = 30
         self.late_started = threading.Event()
         self.release_late = threading.Event()
+        self.partial_started = threading.Event()
+        self.release_partial = threading.Event()
         self.joined = None
 
     def __call__(self, request):
@@ -239,7 +241,14 @@ class FakeGitHub:
             return httpx.Response(429, headers={"Retry-After": "75"})
 
         if tail == ["pulls"] and request.url.params["state"] == "closed" and self.calls[path] == 2:
-            if name == "evidence-outage":
+            if name == "evidence-disconnect":
+                raise httpx.RemoteProtocolError("hidden-transport-detail", request=request)
+            if name == "evidence-bad-redirect":
+                return httpx.Response(301, headers={"Location": "https://api.github.com:hidden/repos/octo/hello/pulls"})
+            if name == "evidence-late-outage":
+                self.partial_started.set()
+                assert self.release_partial.wait(timeout=10), "Expected quota response first"
+            if name in ("evidence-outage", "evidence-late-outage"):
                 return httpx.Response(502, headers={"Retry-After": "35"})
             if name == "evidence-connect":
                 raise httpx.ConnectTimeout("hidden-connection")

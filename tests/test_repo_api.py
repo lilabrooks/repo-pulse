@@ -339,6 +339,7 @@ def test_invalid_pull_request_setting_is_not_a_disabled_feature(monkeypatch, fla
     (502, "github_unavailable"), (httpx.ReadTimeout, "github_timeout"),
     (httpx.ConnectTimeout, "github_timeout"),
     (httpx.ConnectError, "github_connection"),
+    (httpx.RemoteProtocolError, "github_connection"),
 ])
 def test_closed_pr_outage_preserves_summary_and_recovers_without_a_cache_hit(monkeypatch, failure, code):
     attempts = 0
@@ -379,6 +380,32 @@ def test_closed_pr_outage_preserves_summary_and_recovers_without_a_cache_hit(mon
     repaired = client.get("/api/repo/octo/hello").json()
     assert repaired["pull_requests"]["sample_size"] == 0
     assert cache.get("octo/hello") == repaired and attempts == 2
+
+
+@pytest.mark.parametrize("closed_list", [False, True])
+def test_malformed_redirect_is_never_a_partial_connection_failure(monkeypatch, closed_list):
+    calls = []
+
+    def upstream(request):
+        calls.append(request.url.path)
+        if not closed_list or request.url.params.get("state") == "closed":
+            # HTTPX wraps a malformed Location in RemoteProtocolError even
+            # with follow_redirects=False. It must still block the summary.
+            return httpx.Response(301, headers={"Location": "https://api.github.com:hidden/repos/octo/new"})
+        return fake_github(request)
+
+    use_fake_github(monkeypatch, upstream, authenticated=True)
+    response = client.get("/api/repo/octo/hello")
+    assert response.status_code == 502 and response.json()["code"] == "github_response"
+    assert len(calls) == (5 if closed_list else 1)
+    assert "hidden" not in response.text and TEST_TOKEN not in response.text
+    assert cache.get("octo/hello") is None
+
+    calls.clear()
+    with httpx.Client(base_url=github.API_ROOT, transport=httpx.MockTransport(upstream)) as supplied:
+        with pytest.raises(github.UnexpectedResponse):
+            github.fetch_summary("octo", "hello", client=supplied)
+    assert len(calls) == (5 if closed_list else 1)
 
 
 @pytest.mark.parametrize("status, expected", [(401, 502), (403, 403), (404, 404), (429, 503)])
@@ -806,6 +833,7 @@ def test_github_outage_can_be_retried_manually(monkeypatch, status, suffix):
     [
         (httpx.ReadTimeout, 504, "github_timeout", "GitHub Status"),
         (httpx.ConnectError, 502, "github_connection", "api.github.com"),
+        (httpx.RemoteProtocolError, 502, "github_connection", "api.github.com"),
     ],
 )
 def test_transport_failures_give_safe_guidance(monkeypatch, error, status, code, remedy):

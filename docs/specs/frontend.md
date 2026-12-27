@@ -92,6 +92,9 @@ explicit request, using the repository returned by the summary.
 - Keep the summary and successful sibling section when a detail fails.
   Identify the affected section, give actionable recovery guidance and
   allow retry of that section alone. Verification stays explicit.
+  When verification confirms a working token or anonymous access, replace
+  obsolete token repair steps in failed sections with a manual section
+  retry. Keep loaded results and avoid claiming repository access.
   Distinguish a malformed section response from a disconnected local
   server. Only display metrics when the counts and medians are usable.
   Let users hide and show a loaded section without another request.
@@ -145,12 +148,20 @@ the longest applicable wait. After an edit, direct
 the user to **Check pulse** when the wait ends. If an issue or release
 request triggered a stop, keep the stop instructions and original deadline
 visible after the edit. Tell the user to check other GitHub traffic before
-starting a new lookup. A pending verification retains its own retry action.
+starting a new lookup. A late limit must never turn a successful
+verification into a failed one or offer to repeat it. Keep the current
+remedy and show any stop instructions alongside it, including after edits.
+Preserve the action for a verification that still needs to be retried.
 For a positive `retry_after_seconds`, show a live countdown and local deadline.
 Keep the current page locked during a service wait. After a reload or
 from another tab, the server enforces that wait only for the affected
 operation. Display the remaining wait as a service failure, separately
-from quota guidance. See [ADR 0019](../adr/0019-service-retry-deadlines.md).
+from quota guidance. If a late quota response overlaps a service wait,
+track each cause and deadline independently. Keep both partial-summary
+countdowns synchronized during their service wait. Remove expired
+countdowns and keep controls locked until the last wait expires.
+Keep the local time inside the countdown panel even at 320px.
+See [ADR 0019](../adr/0019-service-retry-deadlines.md).
 Prevent early submission, verification and retries during the wait, including
 after an edit. Re-enable the controls at expiry without making a request.
 **Retry lookup** and **Retry verification** repeat only the named action on demand. When a primary reset is

@@ -1,5 +1,23 @@
 # Log
 
+## 2026-12-27
+
+- Kept late rate limits separate from the current recovery action. The
+  dashboard now retains stop advice, shows overlapping service and quota
+  waits independently and returns users to failed sections after token
+  verification. Long local deadlines wrap on small screens.
+- Reproduced a dropped connection being reported as an invalid response.
+  The closed PR sample now reports a connection failure and preserves
+  the summary. Invalid redirect destinations still block the lookup.
+  Added a regression test for the secondary limit increasing from 75 to
+  150 seconds across a failed closed PR sample.
+- An additional Chromium case caught conflicting retry instructions
+  alongside a stop warning. Removed the conflicting service retry prompt.
+- Passed 233 offline tests and 141 Chromium tests with mocked GitHub.
+  All 14 new browser cases also passed after replacing a timing-sensitive
+  test setup with explicit control over response order. Compilation and
+  OKF checks passed.
+
 ## 2026-12-26
 
 - Accepted [ADR 0019](adr/0019-service-retry-deadlines.md) after checking

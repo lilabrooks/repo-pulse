@@ -41,8 +41,10 @@ button.outline:disabled { color: var(--muted); }
 a { color: var(--accent); text-underline-offset: 0.2em; }
 #status { color: var(--muted); }
 #status:empty { margin: 0; }
-#partial-summary { margin-top: 1rem; padding: 0.75rem 1rem; background: var(--notice);
+#partial-summary, #shared-limit { margin-top: 1rem; padding: 0.75rem 1rem; background: var(--notice);
   border: 1px solid var(--notice-line); border-radius: 8px; gap: 0.5rem 1rem; }
+#shared-limit { margin-bottom: 1rem; }
+#shared-wait { margin-top: 0.5rem; }
 #partial-summary strong { color: var(--quiet); }
 #partial-summary a { font-weight: 600; }
 #recovery { padding: 1.25rem 1.375rem; background: var(--notice); border: 1px solid var(--notice-line);
@@ -56,8 +58,8 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
   padding: 0.1em 0.25em; border-radius: 4px; background: var(--accent-bg); }
 #cooldown { margin-top: 1rem; padding: 0.625rem 0.875rem; border-radius: 8px;
   background: var(--bg); border: 1px solid var(--notice-line); gap: 0.125rem 0.75rem; }
-#countdown { font-size: 1.25rem; font-variant-numeric: tabular-nums; margin-left: 0.25rem; }
-#retry-time, details { font-size: 0.875rem; color: var(--muted); }
+#countdown, #shared-countdown { font-size: 1.25rem; font-variant-numeric: tabular-nums; margin-left: 0.25rem; }
+#retry-time, #shared-time, details { font-size: 0.875rem; color: var(--muted); }
 .actions { margin-top: 1.125rem; gap: 0.625rem 1rem; font-size: 0.9375rem; }
 .actions a { font-weight: 600; }
 details { border-top: 1px solid var(--notice-line); margin-top: 1rem; padding-top: 0.875rem; }
@@ -82,7 +84,7 @@ details p { margin: 0.5rem 0 0; }
 #indicators dd { font-weight: 650; margin-top: 0.125rem; }
 #indicators .basis { margin-top: 0.375rem; color: var(--muted); font-size: 0.8125rem; font-weight: 400; }
 #release-date { display: block; }
-#dashboard time { white-space: nowrap; }
+#dashboard time:not(#retry-time) { white-space: nowrap; }
 #merge-rate:not(:empty)::before { content: "· "; }
 #maintenance { margin-top: 1.5rem; }
 .detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }

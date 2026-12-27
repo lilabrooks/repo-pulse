@@ -166,7 +166,7 @@ function renderPullRequests(issues, pulls) {
       " Once service recovers,") + " select Check pulse to refresh the summary.");
     if (wait) {
       notice.append(cooldown);
-      startCooldown(wait, false);
+      startCooldown(wait, pulls.error);
     }
     return;
   }
@@ -323,10 +323,15 @@ const auth = document.getElementById("auth-status");
 const verify = document.getElementById("verify-token");
 const retry = document.getElementById("retry");
 const cooldown = document.getElementById("cooldown");
+const sharedLimit = document.getElementById("shared-limit");
+const sharedWait = document.getElementById("shared-wait");
 const submit = form.querySelector("button[type=submit]");
 let pending = false;
 let timer = null;
-let deadline = 0;
+let serviceDeadline = 0;
+let quotaDeadline = 0;
+let separateQuota = false;
+let stopRequired = false;
 let sectionStop = null;
 let requestId = 0;
 let retryVerification = false;
@@ -367,52 +372,85 @@ async function loadAuth(lookupId = null, failed = false) {
 
 function updateControls() {
   submit.disabled = verify.disabled = retry.disabled = pending || timer !== null;
+  if (stopRequired && !retry.hidden) {
+    retry.hidden = true;
+    // Keep the current diagnosis but remove conflicting retry prompts.
+    const steps = document.getElementById("recovery-steps");
+    if (recovery.dataset.code === "github_unavailable") {
+      steps.lastElementChild.textContent = "Wait for the service to recover.";
+    } else if (recovery.dataset.code === "secondary_rate_limit" || recovery.dataset.code === "primary_rate_limit") {
+      steps.firstElementChild.textContent = "Wait for the countdown to end and investigate GitHub traffic.";
+    }
+  }
   for (const section of Object.values(sections)) {
     section.button.disabled = !section.loaded && (pending || timer !== null);
   }
 }
 
-// The server determines the wait. Count down against a deadline so background
-// tabs don't extend the wait, and never submit a request on the user's behalf.
-function startCooldown(seconds, stop) {
-  if (!Number.isSafeInteger(seconds) || seconds <= 0 || seconds > 9999999999) return;
-  deadline = Math.max(deadline, Date.now() + seconds * 1000);
-  if (timer !== null) clearInterval(timer);
+function renderDeadline(id, deadline) {
   const until = new Date(deadline);
-  const local = document.getElementById("retry-time");
+  const local = document.getElementById(id);
   local.dateTime = until.toISOString();
   local.textContent = "Local time · " + until.toLocaleString(undefined, {
     month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit",
   });
-  cooldown.hidden = false;
-  setText("wait-label", stop ? "Wait remaining" :
-    dashboard.contains(cooldown) || recovery.dataset.timed === "true" ? "Retry in" : "GitHub rate limit · Wait remaining");
-  function tick() {
-    const left = Math.ceil((until.getTime() - Date.now()) / 1000);
-    if (left <= 0) {
-      clearInterval(timer);
-      timer = null;
-      cooldown.hidden = true;
-      partialWait.hidden = true;
-      deadline = 0;
-      sectionStop = null;
-      status.textContent = stop ? "Check other GitHub traffic before starting another request."
-        : cooldown.parentElement.id === "pr-recovery" ? "The wait has ended. Select Check pulse when GitHub recovers."
-        : dashboard.contains(cooldown) ? "The wait has ended. Retry the affected section when ready."
-        : recovery.dataset.timed !== "true" ? "The GitHub wait has ended. Follow the recovery steps below."
-        : retry.hidden ? "Select Check pulse to look up the current address."
-        : "The recommended wait has ended. " + retry.textContent + " when ready.";
-      updateControls();
-      return;
-    }
-    const minutes = Math.floor(left / 60);
-    const remaining = minutes + ":" + String(left % 60).padStart(2, "0");
-    setText("countdown", remaining);
-    partialWait.hidden = cooldown.parentElement.id !== "pr-recovery";
-    if (!partialWait.hidden) setText("partial-countdown", remaining);
+}
+
+function remainingTime(seconds) {
+  return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+}
+
+// The page stays locked until both waits end. A late quota response must
+// never take over a service countdown or extend it under the wrong label.
+function startCooldown(seconds, code, stop = false, separate = false) {
+  if (!Number.isSafeInteger(seconds) || seconds <= 0 || seconds > 9999999999) return;
+  const until = Date.now() + seconds * 1000;
+  if (code === "github_unavailable") {
+    serviceDeadline = Math.max(serviceDeadline, until);
+  } else {
+    quotaDeadline = Math.max(quotaDeadline, until);
+    // A second quota reply can extend a stop but cannot revoke it.
+    separateQuota = separate || (stopRequired && !stop);
+    stopRequired ||= stop;
   }
-  timer = setInterval(tick, 1000);
+  if (separateQuota) {
+    setText("shared-advice", stopRequired ?
+      "GitHub keeps limiting requests. Stop retrying. Pause other tools using GitHub. Wait for all countdowns to end and bring the traffic under control before making another request." :
+      "GitHub rate limit. Pause other tools using GitHub and wait for all countdowns to end.");
+    renderDeadline("shared-time", quotaDeadline);
+  }
+  if (serviceDeadline || !separateQuota) renderDeadline("retry-time", serviceDeadline || quotaDeadline);
+  setText("wait-label", stopRequired ? "Wait remaining" :
+    dashboard.contains(cooldown) || recovery.dataset.timed === "true" ? "Retry in" : "GitHub rate limit · Wait remaining");
+  if (timer === null) timer = setInterval(tick, 1000);
   tick();
+}
+
+function tick() {
+  const now = Date.now();
+  const left = Math.ceil(((serviceDeadline || quotaDeadline) - now) / 1000);
+  const quotaLeft = Math.ceil((quotaDeadline - now) / 1000);
+  sharedLimit.hidden = !separateQuota || (!stopRequired && quotaLeft <= 0);
+  sharedWait.hidden = quotaLeft <= 0;
+  if (separateQuota && quotaLeft > 0) setText("shared-countdown", remainingTime(quotaLeft));
+  cooldown.hidden = left <= 0 || (separateQuota && !serviceDeadline);
+  partialWait.hidden = cooldown.hidden || cooldown.parentElement.id !== "pr-recovery";
+  if (!cooldown.hidden) setText("countdown", remainingTime(left));
+  if (!partialWait.hidden) setText("partial-countdown", remainingTime(left));
+  if (left > 0 || quotaLeft > 0) return;
+
+  clearInterval(timer);
+  timer = null;
+  serviceDeadline = quotaDeadline = 0;
+  sectionStop = null;
+  status.textContent = stopRequired ? "Check other GitHub traffic before starting another request."
+    : !dashboard.hidden && cooldown.parentElement.id === "pr-recovery" ? "The wait has ended. Select Check pulse when GitHub recovers."
+    : !dashboard.hidden && dashboard.contains(cooldown) ? "The wait has ended. Retry the affected section when ready."
+    : recovery.hidden ? "The GitHub wait has ended. Select Check pulse to look up the current address."
+    : recovery.dataset.timed !== "true" ? "The GitHub wait has ended. Follow the recovery steps below."
+    : retry.hidden ? "Select Check pulse to look up the current address."
+    : "The recommended wait has ended. " + retry.textContent + " when ready.";
+  updateControls();
 }
 
 function guidance(httpStatus, body, verifying, section) {
@@ -543,6 +581,7 @@ function renderSteps(list, steps) {
 
 function showSectionError(section, [title, steps, controls], body) {
   const { error, button } = section;
+  section.needsTokenRepair = body?.code === "invalid_token";
   const heading = document.createElement("strong");
   heading.tabIndex = -1;
   heading.textContent = title;
@@ -564,7 +603,7 @@ function showSectionError(section, [title, steps, controls], body) {
   if (body?.retry_after_seconds) {
     sectionStop = body.stop ? body : null;
     error.append(cooldown);
-    startCooldown(body.retry_after_seconds, body.stop);
+    startCooldown(body.retry_after_seconds, body.code, body.stop);
   }
   if (body?.detail) {
     const details = document.createElement("details");
@@ -579,10 +618,24 @@ function showSectionError(section, [title, steps, controls], body) {
   error.hidden = false;
 }
 
-function showRecovery([title, steps, controls], detail = "", wait = 0, stop = false) {
+function finishTokenRepair() {
+  for (const section of Object.values(sections)) {
+    if (section.needsTokenRepair && !section.error.hidden) {
+      section.needsTokenRepair = false;
+      section.error.textContent = "The previous request failed. Select Retry " + section.label +
+        " to check access to this repository.";
+    }
+  }
+}
+
+function showRecovery([title, steps, controls], body, verifying = false) {
+  const wait = body?.retry_after_seconds;
+  const detail = body?.detail;
+  retryVerification = verifying;
   retry.textContent = retryVerification ? "Retry verification" : "Retry lookup";
   status.textContent = "";
   setText("recovery-title", title);
+  recovery.dataset.code = body?.code || "";
   renderSteps(document.getElementById("recovery-steps"), steps);
   recovery.querySelector(".actions").before(cooldown);
   for (const action of recovery.querySelectorAll(".actions > *")) {
@@ -592,11 +645,25 @@ function showRecovery([title, steps, controls], detail = "", wait = 0, stop = fa
   const details = document.getElementById("api-details");
   details.open = false;
   details.hidden = !detail;
-  setText("recovery-detail", detail);
+  setText("recovery-detail", detail || "");
   recovery.dataset.timed = String(wait > 0);
-  if (wait) startCooldown(wait, stop);
+  if (wait) startCooldown(wait, body.code, body.stop);
   else if (timer !== null) setText("wait-label", "GitHub rate limit · Wait remaining");
   recovery.hidden = false;
+}
+
+function applyLateLimit(body) {
+  // An abandoned lookup can impose a page-wide wait, but cannot fail
+  // another operation or turn a successful verification into a retry.
+  if (pending || serviceDeadline || body.stop || separateQuota) {
+    startCooldown(body.retry_after_seconds, body.code, body.stop, true);
+  } else if (recovery.hidden) {
+    showRecovery(guidance(503, body, false), body);
+    useCurrentAddress();
+  } else {
+    startCooldown(body.retry_after_seconds, body.code);
+  }
+  updateControls();
 }
 
 function useCurrentAddress() {
@@ -619,7 +686,7 @@ function clearLookup() {
   else if (dashboard.contains(cooldown)) {
     if (sectionStop) {
       // Move the stop advice to the new lookup without restarting the timer.
-      showRecovery(guidance(503, sectionStop, false), sectionStop.detail);
+      showRecovery(guidance(503, sectionStop, false), { detail: sectionStop.detail });
     } else {
       showRecovery(["Wait before checking another repository", [
         "Wait until the countdown ends.", "Select Check pulse for the current address.",
@@ -654,10 +721,9 @@ async function request(verifying, key = null) {
   // Disabling a button drops keyboard focus. Remember it before hiding recovery.
   const source = document.querySelector("button:focus-visible");
   const id = ++requestId;
-  if (!section) {
-    retryVerification = verifying;
-    recovery.hidden = true;
-  }
+  separateQuota = stopRequired = false;
+  sharedLimit.hidden = true;
+  if (!section) recovery.hidden = true;
   let url = "/api/auth/verify";
   let options;
   if (verifying) {
@@ -686,17 +752,7 @@ async function request(verifying, key = null) {
     const body = await response.json().catch(() => null);
     if (id !== requestId) {
       // Discard obsolete results, but a GitHub limit affects newer work too.
-      if (response.status === 503 && body?.retry_after_seconds) {
-        if (recovery.hidden) {
-          showRecovery(guidance(response.status, body, retryVerification),
-            body.detail, body.retry_after_seconds, body.stop);
-          useCurrentAddress();
-        } else {
-          // Keep the current remedy, actions and API details alongside the wait.
-          startCooldown(body.retry_after_seconds, body.stop);
-        }
-        updateControls();
-      }
+      if (response.status === 503 && body?.retry_after_seconds) applyLateLimit(body);
       return;
     }
     if (section) {
@@ -723,7 +779,7 @@ async function request(verifying, key = null) {
       if (body?.code !== "invalid_token") loadAuth(id, !response.ok);
     } else if (!response.ok || !body) {
       if (verifying) setAuth("unknown");
-      showRecovery(guidance(response.status, body, verifying), body?.detail, body?.retry_after_seconds, body?.stop);
+      showRecovery(guidance(response.status, body, verifying), body, verifying);
       if (!verifying && body?.code !== "invalid_token") loadAuth(id, true);
     } else if (!verifying) {
       try {
@@ -740,13 +796,15 @@ async function request(verifying, key = null) {
       loadAuth(id);
     } else if (body.status === "verified") {
       setAuth("verified");
+      finishTokenRepair();
       status.textContent = "GitHub accepted the token. Repository permissions may vary.";
     } else if (body.status === "anonymous") {
       setAuth("anonymous");
+      finishTokenRepair();
       status.textContent = "No token configured. You can check public repositories anonymously.";
     } else {
       setAuth("unknown");
-      showRecovery(guidance(response.status, body, verifying));
+      showRecovery(guidance(response.status, body, verifying), undefined, verifying);
     }
   } catch {
     if (id !== requestId) return;
@@ -755,7 +813,7 @@ async function request(verifying, key = null) {
       "Start the local server with make run.", "Retry once the server is running.",
     ], ["retry"]];
     if (section) showSectionError(section, message);
-    else showRecovery(message);
+    else showRecovery(message, undefined, verifying);
   } finally {
     if (id === requestId) {
       pending = false;
