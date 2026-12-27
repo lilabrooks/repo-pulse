@@ -95,15 +95,17 @@ show loaded results without spending more quota.
 | Action | What to look for |
 | --- | --- |
 | **Load issue details** | Median time to close and the share of sampled closed issues that closed within seven days. This excludes unresolved issues. Closures can include duplicates and declined requests. |
-| **Load release details** | Stable GitHub releases published in the past 365 days and the median gap between those publications. Two qualifying releases are needed to measure an interval. |
+| **Load release details** | The sample includes all stable releases with usable publication dates on the page. **Last 365 days** counts only those published in that window. The median interval requires at least two releases in the window. |
 
-Each section uses one page of up to 100 items. The issue sample starts with
-the most recently updated closed items and excludes pull requests. Release
-statistics exclude drafts and prereleases. A partial sample means there
-are more pages or some dates are unusable. Treat the figures as observations
-from that sample. A partial release count is a lower bound. Missing
-releases can change the median interval. Check how many issues remain
-after filtering. A page with 99 PRs and one issue can show **100% (1 of 1)**.
+Each section uses one page of up to 100 items. A **partial sample** means
+there are more pages or some dates are unusable.
+
+- **Issues** start with the most recently updated closed items and exclude
+  pull requests. A page with 99 PRs and one issue can show **100% (1 of 1)**.
+- **Releases** exclude drafts and prereleases. In the dashboard screenshot,
+  four of the five sampled releases fall within the past 365 days. The
+  median uses the three gaps between those four publications. A partial
+  annual count is a lower bound, and missing releases can change the median.
 
 <details>
 <summary>Screenshot · An issue lookup fails while release details remain available</summary>
@@ -123,6 +125,11 @@ Editing the address or running a new lookup clears the displayed results.
 
 A [personal access token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
 raises the primary request limit. Repo Pulse still shows only public repositories.
+
+If **Token invalid** interrupted an issue or release lookup, follow
+[the token recovery steps](#check-your-github-token) to keep your results.
+
+### Initial setup
 
 1. Stop the server. If you don't have a `.env` file, copy [`.env.example`](.env.example)
    to `.env` in the project root. Set `GITHUB_TOKEN` in that file. Keep the
@@ -150,9 +157,18 @@ lookup and clears expanded results.
 ### Check your GitHub token
 
 **Token invalid** means the value is malformed or GitHub rejected it.
-Check for extra spaces, expiration or revocation. [Replace or remove the token](#optional-github-token),
-restart with `make run` and select **Verify token**. Then retry the
-affected section, or select **Check pulse** if the summary failed.
+Check for extra spaces, expiration or revocation.
+
+1. **Keep the dashboard open.** Reloading or selecting **Check pulse**
+   clears expanded results.
+2. Stop the server. Replace `GITHUB_TOKEN` in `.env` or your shell.
+   To switch to anonymous access, remove it from both. A value in `.env`
+   overrides the shell, even when blank.
+3. Restart with `make run`. Once any countdown ends, select **Verify token**
+   in the same tab. Look for **Token verified** or **Anonymous**.
+4. Select **Retry issue details** or **Retry release details** in the
+   failed section. If the summary failed, select **Check pulse** instead.
+
 [View the rejected token screen](docs/images/invalid-token.jpg).
 
 **Authentication required** means the request went out without a token.
