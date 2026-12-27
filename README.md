@@ -89,6 +89,15 @@ tells you little about how quickly a new contribution might land today.
   The merge percentage uses the sampled closed PRs as its denominator.
   Neither measure tells you how quickly a reviewer first responded.
 
+If a repository disables pull requests, Repo Pulse skips both PR lists.
+It still shows commits and releases. The combined open item count cannot
+reliably tell you how many issues are open, so that count is unavailable.
+
+**Closed PRs unavailable** means only the merge sample failed. Keep using
+the other cards. Once the connection or service recovers and any wait
+ends, select **Check pulse** to refresh the summary. A merge dated before
+its PR was created is excluded from the statistics and counted separately.
+
 ### Explore maintenance details
 
 Select either section independently. If one fails, the summary and any
@@ -124,7 +133,8 @@ fetch the data. If two tabs ask the same server for the same summary or
 section at the same time, they share one lookup. Both see the same result
 or error. Retries stay manual.
 
-The server caches each successful result separately for five minutes,
+The server skips caching summaries with a closed PR request failure or
+inverted merge dates. It caches other successful results for five minutes,
 even if the repository becomes private during that time. Reusing a result
 preserves its original fetch time. The server removes expired entries in
 small batches as you use the dashboard.

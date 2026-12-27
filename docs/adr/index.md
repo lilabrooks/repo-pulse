@@ -16,3 +16,5 @@
 - [0014 Report analytics coverage and validate time windows](0014-analytics-evidence.md): Show sample coverage and flag uncertain counts and dates. Status: accepted.
 - [0015 Share concurrent GitHub lookups and reclaim expired cache entries](0015-concurrent-lookups.md): Share concurrent requests per cache key and clear expired results in batches. Status: accepted.
 - [0016 Use HTTPX2 for the FastAPI test client](0016-testclient-httpx2.md): Pin Starlette and HTTPX2 for API tests while retaining HTTPX for GitHub. Status: accepted.
+- [0017 Keep summaries available when pull requests are disabled](0017-disabled-pull-requests.md): Skip both PR lists only when public metadata disables them. Status: proposed.
+- [0018 Preserve summaries when closed pull request analytics fail](0018-partial-merge-samples.md): Keep other results on temporary failures and exclude inverted merge dates. Status: proposed.

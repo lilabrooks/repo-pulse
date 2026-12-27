@@ -30,6 +30,15 @@ The dashboard is hand-written static HTML/CSS/JS under `static/`, served by the 
 
 # Maintenance analytics
 
+Show **Pull requests are disabled** when GitHub disables the feature.
+Hide PR data and leave issue counts unavailable. If only the closed PR
+request fails temporarily, keep the open counts and other cards visible.
+Replace merge metrics with **Closed PRs unavailable**, the remedy and
+manual **Check pulse** instructions. Respect a service wait. Count
+merges dated before creation separately from future merges.
+See [ADR 0017](../adr/0017-disabled-pull-requests.md) and
+[ADR 0018](../adr/0018-partial-merge-samples.md).
+
 Keep push recency and archival as the verdict criteria. Display the latest
 release's publication age when available and the longest inactivity among
 open PRs. Show the closed PR sample size, merged and unmerged counts and
@@ -92,6 +101,11 @@ See [ADR 0013](../adr/0013-optional-maintenance-details.md) and
 [ADR 0014](../adr/0014-analytics-evidence.md).
 
 # Recovery controls
+
+After a keyboard request, restore focus to the initiating button when
+available. If it disappears or stays disabled, use the visible result,
+recovery heading or replacement action. Preserve focus when the user
+moves to another control during the request.
 
 On load and after successful or failed API lookups, read `/api/auth/status`
 without contacting GitHub. A direct `invalid_token` result sets **Token invalid**

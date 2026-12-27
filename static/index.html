@@ -34,7 +34,7 @@
   <p id="status" role="status"></p>
   <section id="recovery" aria-labelledby="recovery-title" hidden>
     <div role="status" aria-atomic="true">
-      <h2 id="recovery-title"></h2>
+      <h2 id="recovery-title" tabindex="-1"></h2>
       <ol id="recovery-steps"></ol>
     </div>
     <div id="cooldown" hidden>
@@ -62,7 +62,7 @@
   <section id="dashboard" hidden>
     <div id="pulse-banner" class="banner"></div>
     <div class="row">
-      <h2 id="repo-name"></h2>
+      <h2 id="repo-name" tabindex="-1"></h2>
       <a id="repo-link" target="_blank" rel="noopener">View on GitHub</a>
     </div>
     <p id="repo-description" class="sub"></p>
@@ -129,10 +129,15 @@
 
     <section class="panel">
       <h3>Pull requests</h3>
-      <div class="split">
+      <p id="prs-disabled" hidden>Pull requests are disabled for this repository.</p>
+      <div class="split" id="pr-summary">
         <div>
           <strong id="pr-sample"></strong>
-          <dl class="metrics">
+          <div id="pr-recovery" class="detail-error" role="status" hidden>
+            <p id="pr-remedy"></p>
+            <a href="https://www.githubstatus.com/" target="_blank" rel="noopener noreferrer">View GitHub Status</a>
+          </div>
+          <dl class="metrics" id="closed-metrics">
             <div class="row"><dt>Merged</dt><dd><span id="pr-merged"></span> <span id="merge-rate"></span></dd></div>
             <div class="row"><dt>Closed without merging</dt><dd id="pr-unmerged"></dd></div>
           </dl>

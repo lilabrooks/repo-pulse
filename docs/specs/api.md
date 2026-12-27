@@ -118,9 +118,28 @@ Contract notes:
 
 ### Maintenance analytics
 
+Check `pull_requests` before reading the merge sample.
+
+- **Disabled** — If public metadata has `has_pull_requests: false`, skip
+  both PR requests and return `{"enabled":false}` for `pull_requests`.
+  The open issue count, PR count and inactivity are null. Omit
+  `open_prs_min`. A missing flag defaults to enabled. Other non-boolean
+  values give `github_response`. A 404 alone never signals a disabled
+  feature. See [ADR 0017](../adr/0017-disabled-pull-requests.md).
+- **Temporarily unavailable** — A 5xx, timeout or connection failure
+  limited to the closed PR request returns a 200 summary with an
+  `error` in place of the sample. Its value is `github_unavailable`,
+  `github_timeout` or `github_connection`. For example, a delayed 5xx
+  can return `"pull_requests":{"error":"github_unavailable","retry_after_seconds":35}`
+  with a matching `Retry-After` header. Preserve all other results.
+  Token, permission, rate-limit and validation failures still block the
+  lookup. See [ADR 0018](../adr/0018-partial-merge-samples.md).
+- **Available** — Use the sample described below, including its coverage
+  and exclusions. A zero sample size differs from both states above.
+
 [ADR 0012](../adr/0012-maintenance-analytics.md) adds one request to the
 four existing GitHub requests on a cache miss, before any redirect hops.
-The same visibility, cooldown, error and cache rules govern the whole lookup.
+The same visibility and cooldown checks govern every request.
 Each summary and optional section has its own UTC `fetched_at` time.
 Use it as the reference for that sample and preserve it on cache hits.
 See [ADR 0014](../adr/0014-analytics-evidence.md).
@@ -133,8 +152,10 @@ See [ADR 0014](../adr/0014-analytics-evidence.md).
   sampled and how many merged or closed without merging. Take the median
   of elapsed seconds from creation to merge among merges only. Without
   merges, return `null` for the median and the earliest and latest merge
-  timestamps (`first_merge_at`, `last_merge_at`). Omit future merges from
-  the sample and report their count in `excluded`. Set `pull_requests.partial`
+  timestamps (`first_merge_at`, `last_merge_at`). Omit future merges and
+  merges before creation. Count excluded rows once in `excluded` and
+  include `inverted` only for a nonzero count of merges before creation.
+  Set `pull_requests.partial`
   if any merges were excluded or GitHub indicates another page.
 - Set `since` and `until` on the commit request. Exclude committer dates
   at or before the start of the 30-day window or after `fetched_at` from
@@ -209,13 +230,14 @@ from an invalid token without matching message text.
 | Other transport error reaching GitHub | 502 | `github_connection` | Check the network connection to `api.github.com` and try again. |
 | Unexpected HTTP response, invalid JSON or unusable summary | 502 | `github_response` | Check GitHub Status, confirm the public repository URL for a lookup and try again. |
 
-Apply the public visibility check first. Before caching, require usable
+The [closed PR exception](#maintenance-analytics) applies only to its
+three transient failures. Apply the public visibility check first. Before caching, require usable
 repository names, a GitHub HTTPS link matching the returned full name,
 nonnegative integer counts and UTF-8 encodable display strings. Require
 zoned timestamps with a `T` separator when present. Reject invalid JSON
 and incomplete release records. Each sampled closed PR must specify
-`merged_at`, with `null` meaning unmerged. A merge requires a creation
-time at or before that merge. These errors never
+`merged_at`, with `null` meaning unmerged. A merge requires a valid creation
+time. Exclude inverted dates as described above. Validation errors never
 populate the cache and a corrected response can succeed on a fresh lookup.
 
 Access denials include `authenticated`. When GitHub explicitly requires SSO
@@ -336,7 +358,10 @@ Serves the dashboard `static/index.html`. Static assets are mounted under `/stat
 
 On a cache miss, require GitHub repository metadata with both `visibility: "public"` and `private: false` before fetching issues, pull requests, releases or commits, even with an authenticated request. Reject other responses using the generic 404 above. Cached public summaries can remain available until expiry if visibility changes. See [ADR 0006](../adr/0006-public-repository-visibility.md).
 
-Successful summaries are cached in process memory for 300 seconds per
+Summaries with `pull_requests.error` or `pull_requests.inverted` use
+`Cache-Control: no-store`. Overlapping callers still share the result,
+but the next manual lookup fetches fresh data. Disabled PRs remain cacheable.
+Other successful summaries are cached in process memory for 300 seconds per
 case-insensitive `owner/repo` (ADR 0002). Cache each successful maintenance
 section separately for 300 seconds using the repository and section.
 Preserve the spelling GitHub returns.

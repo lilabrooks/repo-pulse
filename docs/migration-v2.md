@@ -32,17 +32,25 @@ For example, this `issues` object means at least two PRs are open.
 {"open_issues": null, "open_prs": null, "open_prs_min": 2, "longest_inactivity_days": 28}
 ```
 
-In Python, format each count independently. Exact counts omit `open_prs_min`.
+In Python, format each count independently. Exact counts and repositories
+with pull requests disabled omit `open_prs_min`.
 
 ```python
 def count_labels(issues):
     opened = issues["open_issues"]
     prs = issues["open_prs"]
+    lower = issues.get("open_prs_min")
+    pr_label = "Unavailable" if lower is None else f"At least {lower}"
     return (
         "Unavailable" if opened is None else str(opened),
-        f"At least {issues['open_prs_min']}" if prs is None else str(prs),
+        pr_label if prs is None else str(prs),
     )
 ```
+
+Before reading merge statistics, check `pull_requests`. If `enabled` is
+false, show **Disabled**. If `error` is present, keep the other cards and
+offer a manual refresh after any `retry_after_seconds` delay. Both states
+can appear in a 200 response. See the [response variants](specs/api.md#maintenance-analytics).
 
 ## Update error handling
 
@@ -70,8 +78,8 @@ still vary.
 
 ## Upgrade and verify
 
-1. Stop the old server with **Ctrl+C**. Once v2.0.0 is published, download
-   its source from [GitHub Releases](https://github.com/lilabrooks/repo-pulse/releases)
+1. Stop the old server with **Ctrl+C**. Download the v2.0.0 source
+   from [GitHub Releases](https://github.com/lilabrooks/repo-pulse/releases)
    and unpack it in a new directory. From that directory, run
    `make test` and then `make run` with Python 3.12+. The Makefile installs
    the updated dependencies. Keep any optional `GITHUB_TOKEN` on the server.

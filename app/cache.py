@@ -52,8 +52,10 @@ def put(key: str, value: dict, now: float | None = None) -> None:
         _put(key, value, elapsed() if now is None else now)
 
 
-def get_or_load(key: str, load: Callable[[], dict]) -> dict:
-    """Share one outcome among overlapping callers. Only successes enter the cache."""
+def get_or_load(
+    key: str, load: Callable[[], dict], *, cacheable: Callable[[dict], bool] | None = None,
+) -> dict:
+    """Share one outcome among overlapping callers, even when it should not be stored."""
     with _lock:
         cached = _get(key, elapsed())
         if cached is not None:
@@ -69,10 +71,12 @@ def get_or_load(key: str, load: Callable[[], dict]) -> dict:
 
     try:
         value = load()
+        store = cacheable is None or cacheable(value)
         with _lock:
             # A clear can detach this lookup while it is fetching.
             if _inflight.get(key) is pending:
-                _put(key, value, elapsed())
+                if store:
+                    _put(key, value, elapsed())
                 del _inflight[key]
     except BaseException as error:
         # Wake waiters even when the loader aborts or storing the result fails.

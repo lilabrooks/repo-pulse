@@ -123,6 +123,16 @@ function renderActivity(activity) {
 }
 
 function renderPullRequests(issues, pulls) {
+  const disabled = pulls.enabled === false;
+  document.getElementById("prs-disabled").hidden = !disabled;
+  document.getElementById("pr-summary").hidden = disabled;
+  if (disabled) {
+    setText("stat-issues", "Unavailable");
+    setText("counts-note", "Pull requests are disabled. GitHub’s combined count cannot be split into issues and PRs.");
+    setText("merge-time", "Disabled");
+    setText("merge-basis", "");
+    return;
+  }
   const estimated = issues.open_prs === null;
   setText("stat-issues", issues.open_issues === null ? "Unavailable" : issues.open_issues.toLocaleString());
   setText("counts-note", estimated ? "GitHub omitted the exact PR count, so the open issue count is unavailable." :
@@ -131,6 +141,28 @@ function renderPullRequests(issues, pulls) {
   setText("pr-inactivity", issues.open_prs === 0 ? "No open PRs" :
     issues.longest_inactivity_days == null ? "Unavailable" : age(issues.longest_inactivity_days));
   document.getElementById("inactivity-note").hidden = issues.open_prs === 0;
+  const notice = document.getElementById("pr-recovery");
+  notice.hidden = !pulls.error;
+  document.getElementById("closed-metrics").hidden = Boolean(pulls.error);
+  document.getElementById("merge-note").hidden = pulls.median_merge_seconds == null;
+  if (pulls.error) {
+    setText("merge-time", "Unavailable");
+    setText("merge-basis", "");
+    setText("pr-sample", "Closed PRs unavailable");
+    setText("merge-range", "");
+    setText("pr-excluded", "");
+    const advice = pulls.error === "github_connection" ? "Check your connection to api.github.com." :
+      pulls.error === "github_timeout" ? "The request timed out. Check GitHub Status." :
+      "GitHub could not return closed PRs. Check GitHub Status.";
+    const wait = pulls.retry_after_seconds;
+    setText("pr-remedy", advice + (wait ? " After the wait ends and service recovers," :
+      " Once service recovers,") + " select Check pulse to refresh the summary.");
+    if (wait) {
+      notice.append(cooldown);
+      startCooldown(wait, false);
+    }
+    return;
+  }
   setText("pr-sample", sampleLabel(pulls, "most recently updated closed PR", "No closed PRs"));
   setText("pr-merged", pulls.merged);
   setText("pr-unmerged", pulls.closed_unmerged);
@@ -143,8 +175,12 @@ function renderPullRequests(issues, pulls) {
   if (pulls.merged === 1) basis.push("Limited evidence");
   setText("merge-basis", basis.join(" · "));
   renderDates("merge-range", "Merged", pulls.first_merge_at, pulls.last_merge_at);
-  setText("pr-excluded", pulls.excluded ? "Excluded " + quantity(pulls.excluded, "future-dated merge") + "." : "");
-  document.getElementById("merge-note").hidden = pulls.median_merge_seconds == null;
+  const inverted = pulls.inverted || 0;
+  const future = pulls.excluded - inverted;
+  const exclusions = [];
+  if (future) exclusions.push("Excluded " + quantity(future, "future-dated merge") + ".");
+  if (inverted) exclusions.push("Excluded " + quantity(inverted, "PR") + " with a merge date before creation.");
+  setText("pr-excluded", exclusions.join(" "));
 }
 
 function render(data) {
@@ -353,6 +389,7 @@ function startCooldown(seconds, stop) {
       deadline = 0;
       sectionStop = null;
       status.textContent = stop ? "Check other GitHub traffic before starting another request."
+        : cooldown.parentElement.id === "pr-recovery" ? "The wait has ended. Select Check pulse when GitHub recovers."
         : dashboard.contains(cooldown) ? "The wait has ended. Retry the affected section when ready."
         : recovery.dataset.timed !== "true" ? "The GitHub wait has ended. Follow the recovery steps below."
         : retry.hidden ? "Select Check pulse to look up the current address."
@@ -496,6 +533,7 @@ function renderSteps(list, steps) {
 function showSectionError(section, [title, steps, controls], body) {
   const { error, button } = section;
   const heading = document.createElement("strong");
+  heading.tabIndex = -1;
   heading.textContent = title;
   const list = document.createElement("ol");
   renderSteps(list, steps);
@@ -581,10 +619,27 @@ function clearLookup() {
   updateControls();
 }
 
+function restoreFocus(source, section, verifying) {
+  if (!source || document.activeElement !== document.body) return;
+  if (!source.disabled && !source.closest("[hidden]")) {
+    source.focus();
+  } else if (section) {
+    (section.error.querySelector("button") || section.error.querySelector("strong"))?.focus();
+  } else if (!recovery.hidden) {
+    document.getElementById("recovery-title").focus();
+  } else if (verifying) {
+    verify.focus();
+  } else {
+    document.getElementById("repo-name").focus();
+  }
+}
+
 async function request(verifying, key = null) {
   if (pending || timer !== null) return;
   const section = sections[key];
   if (section && !currentRepo) return;
+  // Disabling a button drops keyboard focus. Remember it before hiding recovery.
+  const source = document.querySelector("button:focus-visible");
   const id = ++requestId;
   if (!section) {
     retryVerification = verifying;
@@ -691,6 +746,7 @@ async function request(verifying, key = null) {
     if (id === requestId) {
       pending = false;
       updateControls();
+      restoreFocus(source, section, verifying);
     }
   }
 }

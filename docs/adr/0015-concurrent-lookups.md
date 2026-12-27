@@ -28,6 +28,8 @@ for that key share its outcome. Never hold the cache lock during a network
 call or while waiting for another caller.
 
 Cache only successful aggregates with the original observation time.
+See [ADR 0018](0018-partial-merge-samples.md) for results that callers
+share without storing when the closed PR sample is degraded.
 On failure release every waiter and remove the in-progress entry. A later
 manual retry starts fresh subject to [ADR 0011](0011-recovery-policy.md).
 The caller doing the work handles public visibility and cooldown accounting
