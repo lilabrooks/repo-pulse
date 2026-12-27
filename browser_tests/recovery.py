@@ -1219,19 +1219,68 @@ def test_maintenance_details_from_previous_repository_only_keep_waits(browser, n
         expect(page.locator("#issues-details")).to_contain_text("No closed issues")
 
 
-def test_maintenance_details_after_rename_do_not_mix_repositories(browser):
+@pytest.mark.parametrize("section, metric, value", [
+    ("issues", "#close-time", "6 days"),
+    ("releases", "#release-count", "4"),
+])
+def test_maintenance_details_after_rename_do_not_mix_repositories(browser, section, metric, value):
     with dashboard(browser) as (page, _):
         lookup(page, "details-moved")
-        page.locator("#load-issues").click()
-        expect(page.locator("#issues-error")).to_contain_text("Repository name changed")
-        expect(page.locator("#issues-details")).to_be_hidden()
+        button = page.locator(f"#load-{section}")
+        button.click()
+        error = page.locator(f"#{section}-error")
+        expect(error).to_contain_text("Repository name changed")
+        expect(error).to_contain_text("Check pulse")
+        expect(button).to_be_hidden()
+        expect(page.locator(f"#{section}-details")).to_be_hidden()
         expect(page.locator("#repo-name")).to_have_text("octo/details-moved")
-        page.locator("#issues-error").get_by_role("button", name="Edit repository").click()
+        error.get_by_role("button", name="Edit repository").click()
         expect(page.locator("#repo-input")).to_be_focused()
         lookup(page, "analytics")
-        page.locator("#load-issues").click()
+        button.click()
         expect(page.locator("#repo-name")).to_have_text("octo/analytics")
-        expect(page.locator("#close-time")).to_have_text("6 days")
+        expect(page.locator(metric)).to_have_text(value)
+        expect(error).to_be_hidden()
+
+
+@pytest.mark.parametrize("section", ["issues", "releases"])
+def test_maintenance_stop_guidance_survives_address_edits(browser, section):
+    with dashboard(browser) as (page, fake):
+        freeze_clock(page)
+        lookup(page, "details-throttled")
+        button = page.locator(f"#load-{section}")
+        for seconds in (75, 150, 300):
+            button.click()
+            expect(page.locator("#countdown")).to_have_text(f"{seconds // 60}:{seconds % 60:02}")
+            advance(page, fake, seconds)
+
+        button.click()
+        expect(page.locator(f"#{section}-error")).to_contain_text("Stop retrying")
+        expect(page.locator("#countdown")).to_have_text("10:00")
+        assert fake.calls[f"/repos/octo/details-throttled/{section}"] == 4
+        calls = fake.calls.copy()
+        advance(page, fake, 10)
+        address = page.locator("#repo-input")
+        address.fill("octo/hello")
+        address.fill("octo/empty")
+        recovery(page, "GitHub keeps limiting requests", "Stop retrying")
+        steps = page.locator("#recovery-steps")
+        expect(steps).to_contain_text("Pause other tools")
+        expect(steps).to_contain_text("traffic is under control and the wait has ended, select Check pulse once")
+        expect(page.locator("#rate-docs")).to_be_visible()
+        expect(page.locator("#retry")).to_be_hidden()
+        expect(page.locator("#wait-label")).to_have_text("Wait remaining")
+        expect(page.locator("#recovery #countdown")).to_have_text("9:50")
+        advance(page, fake, 589)
+        expect(page.locator("#verify-token")).to_be_disabled()
+        expect(page.get_by_role("button", name="Check pulse")).to_be_disabled()
+        address.press("Enter")
+        advance(page, fake, 1)
+        expect(page.locator("#status")).to_contain_text("Check other GitHub traffic")
+        assert fake.calls == calls
+        page.get_by_role("button", name="Check pulse").click()
+        expect(page.locator("#repo-name")).to_have_text("octo/empty")
+        expect(page.locator("#recovery")).to_be_hidden()
 
 
 def test_maintenance_details_wait_survives_edit(browser):

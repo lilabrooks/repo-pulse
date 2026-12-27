@@ -15,6 +15,10 @@ permissions or wait out a rate limit.
 
 ## Quickstart
 
+**Upgrading from v1.0.0?** [Check the migration guide](docs/migration-v2.md)
+before updating. API clients need to handle unavailable totals and a new
+`unknown` verdict.
+
 Start without a token. You need Git, Python 3.12+ (`python3` with `venv`),
 `make`, a POSIX shell and internet access.
 
@@ -88,8 +92,8 @@ tells you little about how quickly a new contribution might land today.
 ### Explore maintenance details
 
 Select either section independently. If one fails, the summary and any
-other results stay visible. Follow the steps in the affected section
-and retry it when ready. A rate limit can pause all requests. Hide and
+other results stay visible. Follow the [recovery steps](#error-recovery)
+in the affected section. A rate limit can pause all requests. Hide and
 show loaded results without spending more quota.
 
 | Action | What to look for |
@@ -159,6 +163,8 @@ If only an optional section fails, follow the message in that section.
 - **Repository name changed** — Verify the new public address on GitHub.
   Select **Edit repository**, enter the new `owner/repo`, then select
   **Check pulse**. This refreshes the summary and clears expanded results.
+- **GitHub keeps limiting requests** — [Check other GitHub traffic](#github-secondary-rate-limit)
+  and wait for the countdown to end, even if you edit the address.
 - **Other errors** — After fixing the problem, select **Retry issue details**
   or **Retry release details** to keep the other results visible.
 
@@ -288,6 +294,8 @@ curl http://localhost:8000/api/maintenance/psf/requests/releases
 ```
 
 See the [API reference](docs/specs/api.md) for JSON examples and error codes.
+With the server running, [open the interactive API docs](http://localhost:8000/docs)
+to try individual requests.
 
 Run `make test` from the project root. After installation the Python
 suite runs offline.

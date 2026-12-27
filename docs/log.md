@@ -2,6 +2,26 @@
 
 ## 2026-12-26
 
+- Prepared the [v2.0.0 release notes](releases/v2.0.0.md) and
+  [migration guide](migration-v2.md) for nullable counts and the new
+  verdict in [ADR 0014](adr/0014-analytics-evidence.md). Updated OpenAPI
+  to 2.0.0 and documented the verification header and error responses.
+  The existing API validation, credential policy, cache and storage
+  behavior are unchanged. ADR 0003 remains proposed.
+- Fixed two recovery paths for both issue and release details. Editing
+  an address preserves the stop advice and deadline after repeated
+  throttling. A name mismatch now offers **Edit repository** and hides
+  the ineffective section retry until a new summary loads. Four Chromium
+  cases reproduced these problems before the fixes and passed afterward.
+- Ran the README quickstart in a fresh clone and repeated installation
+  from a clean export of the v2 changes on Python 3.15. Verified health,
+  anonymous verification in Swagger UI, a live public `psf/requests`
+  lookup by name and URL, both detail sections, invalid input and recovery
+  from a missing repository. Checked both fixes in a narrow Chromium
+  viewport with mocked GitHub responses. All 209 offline tests and 116
+  Chromium tests passed in the clean environment. Dependency, compile
+  and documentation mapping checks passed.
+
 - Lila Brooks accepted [ADR 0016](adr/0016-testclient-httpx2.md) for the
   test client change in [PR #33](https://github.com/lilabrooks/repo-pulse/pull/33).
   [ADR 0003](adr/0003-homepage-to-repo-resolution.md) remains proposed.

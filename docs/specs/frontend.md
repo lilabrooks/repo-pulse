@@ -83,8 +83,10 @@ explicit request, using the repository returned by the summary.
   Apply shared waits to all controls. Never start a request at expiry.
   Invalidate expanded results on input edits and new lookups. Ignore late
   responses for the old repository while honoring throttling.
-  If the verified repository name changes between requests, ask the user
-  to check the new address instead of combining results across names.
+  If the verified repository name changes between requests, keep results
+  from different names separate. Hide the affected section's retry button.
+  Offer **Edit repository** and direct the user to verify the new address
+  and select **Check pulse**. Restore the section control on the new summary.
 
 See [ADR 0013](../adr/0013-optional-maintenance-details.md) and
 [ADR 0014](../adr/0014-analytics-evidence.md).
@@ -120,8 +122,10 @@ manual action only after traffic is under control and the wait ends.
 A late throttle still applies even if another lookup supersedes it. Keep the
 latest cards or current recovery steps, links and details visible alongside
 the longest applicable wait. After an edit, direct
-the user to **Check pulse** when the wait ends. A pending verification
-retains its own retry action.
+the user to **Check pulse** when the wait ends. If an issue or release
+request triggered a stop, keep the stop instructions and original deadline
+visible after the edit. Tell the user to check other GitHub traffic before
+starting a new lookup. A pending verification retains its own retry action.
 For a positive `retry_after_seconds`, show a live countdown and local deadline.
 Prevent early submission, verification and retries during the wait, including
 after an edit. Re-enable the controls at expiry without making a request.
