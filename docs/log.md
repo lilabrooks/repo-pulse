@@ -2,6 +2,21 @@
 
 ## 2026-12-26
 
+- Added a rolling 30-day commit chart, active days, linked author share,
+  release age, longest open PR inactivity and median time to merge among
+  up to 50 recently updated closed PRs. Suppress incomplete charts and
+  distinguish exactly 100 commits from 100+. Proposed [ADR 0012](adr/0012-maintenance-analytics.md)
+  for the API extension. Updated the README screenshot and specs. The OKF
+  cache suggestion reflects the new five-request test count. The cache
+  policy, visibility guard, verdict criteria and retry controls are unchanged.
+  Checked light and dark Chromium layouts at widths from 320 to 980 pixels
+  with simulated GitHub responses, including empty and truncated results
+  and a fifth-request throttle. The sandboxed installer stalled. Installation
+  with access to the browser cache succeeded. A new missing-date test
+  initially received the empty fixture. Added the missing mock response.
+  All 165 core tests and 83 browser tests passed, along with compilation
+  and OKF checks. The existing Starlette deprecation warning remains.
+
 - Moved the README quickstart above the first screenshot and grouped
   recovery instructions by dashboard message. Added expandable Chromium
   screenshots of a rejected token during a wait, repeated throttling and

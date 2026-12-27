@@ -24,6 +24,21 @@ The dashboard is hand-written static HTML/CSS/JS under `static/`, served by the 
 - Rendered view: a pulse banner colored by verdict (`active` green, `quiet` amber, `dormant` red, `archived` gray) with the verdict reasons, stat cards (stars, forks, watchers, open issues, open PRs, commits in 30 days, latest release or "none", license or "none detected"), and a link to the repository on GitHub.
 - Dark and light color schemes follow `prefers-color-scheme`.
 
+# Maintenance analytics
+
+Keep push recency and archival as the verdict criteria. Display the latest
+release's publication age when available and the longest inactivity among
+open PRs. Show the closed PR sample size, merged and unmerged counts and
+median time from creation to merge for merged PRs. Explain the update
+ordering and distinguish an empty sample from a zero duration.
+
+Show daily commit counts in chronological order with an accessible text
+alternative and the number of active days. Suppress an incomplete chart.
+When more commits exist, show 100+ and scope contributor statistics to the
+sample. Compute the largest author's percentage over linked user commits,
+excluding bots and unlinked commits. Explain exclusions and avoid a
+percentage when the denominator is zero. See [ADR 0012](../adr/0012-maintenance-analytics.md).
+
 # Recovery controls
 
 On load and after successful or failed API lookups, read `/api/auth/status`

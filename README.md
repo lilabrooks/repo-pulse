@@ -6,11 +6,12 @@
 [![MIT license](https://img.shields.io/badge/MIT-green)](LICENSE)
 
 Repo Pulse is a local Python dashboard built with FastAPI. Check a public
-GitHub repository's activity, open issues, pull requests and latest release.
+GitHub repository's commit activity, contributors, open issues, time to
+merge pull requests and latest release.
 If a lookup fails, Repo Pulse explains how to fix a rejected token, check
 permissions or wait out a rate limit.
 
-[Quickstart](#quickstart) · [Activity verdicts](#activity-verdicts) · [Optional GitHub token](#optional-github-token) · [Error recovery](#error-recovery) · [API and tests](#api-and-tests) · [Project docs](#project-docs)
+[Quickstart](#quickstart) · [Activity verdicts](#activity-verdicts) · [Maintenance](#maintenance) · [Optional GitHub token](#optional-github-token) · [Error recovery](#error-recovery) · [API and tests](#api-and-tests) · [Project docs](#project-docs)
 
 ## Quickstart
 
@@ -33,7 +34,7 @@ terminal running.
 If you see an error, [find the matching dashboard message](#error-recovery).
 When you're done, press **Ctrl+C** in the terminal to stop the server.
 
-![An active repository with a push two days ago, 47 recent commits, 31 open issues and 8 open pull requests](docs/images/dashboard.jpg)
+![Repo Pulse shows 80 commits across 21 active days, five linked authors and a median merge time of 2.5 days for 42 merged pull requests](docs/images/dashboard.jpg)
 
 *All screenshots show the running app with simulated GitHub responses.*
 
@@ -50,7 +51,28 @@ not affect the verdict.
 | Dormant | Last push was over 90 days ago, or no push was recorded. |
 | Archived | GitHub marks the repository as archived. This overrides the other verdicts. |
 
-A fresh lookup normally takes four GitHub requests. The server reuses
+## Maintenance
+
+Read these measures alongside the verdict. A recent push can earn an
+**Active** label even when contributions have been waiting for months.
+
+- **Commit activity** shows the distribution of default-branch commit dates.
+  Each bar covers 24 hours. If there are more than 100 commits, the
+  dashboard shows **100+** and hides the incomplete chart.
+- **Contributors** shows how much of the work comes from one account.
+  The top author's share uses only commits linked to individual users.
+  Bots and unlinked authors are counted separately. On busy projects,
+  the sample covers only the first 100 commits GitHub returns.
+- **Release age** measures time since publication of the release GitHub
+  marks as latest. Some projects publish packages without GitHub releases.
+- **Open pull requests** show how long the least recently updated PR
+  has gone without an update. A single old draft can dominate this number.
+- **Time to merge** uses up to 50 closed PRs ordered by their last update.
+  The median runs from creation to merge, including draft time. PRs closed
+  without merging count toward the sample but don't affect the median.
+  A PR can sit in draft for days before anyone requests a review.
+
+A fresh lookup normally takes five GitHub requests. The server reuses
 the result for five minutes, even if the repository becomes private.
 The page keeps showing its last result until you edit the address or
 run another lookup.

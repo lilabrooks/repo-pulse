@@ -6,6 +6,7 @@ import threading
 import time
 from collections import Counter
 from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from email.utils import formatdate
 from functools import partial
 
@@ -15,6 +16,37 @@ import uvicorn
 
 from app import cache, cooldown, github
 from app.main import app
+
+
+def _activity_response(tail, request, busy):
+    now = datetime.now(UTC)
+
+    def ago(days):
+        return (now - timedelta(days=days, hours=1)).isoformat()
+
+    if tail == ["releases", "latest"]:
+        return httpx.Response(200, json={"tag_name": "v2.8.4", "published_at": ago(12)})
+    if tail == ["pulls"]:
+        if request.url.params["state"] == "open":
+            return httpx.Response(200, json=[{"updated_at": ago(47)}],
+                                  headers={"Link": f'<{request.url}&page=24>; rel="last"'})
+        return httpx.Response(200, json=[
+            {"created_at": ago(i + 2.5), "merged_at": ago(i) if i % 6 else None,
+             "closed_at": ago(i)}
+            for i in range(1, 51)
+        ])
+    assert tail == ["commits"]
+    counts = [2, 0, 3, 5, 0, 1, 4, 7, 1, 0, 0, 5, 3, 6, 0,
+              4, 0, 2, 3, 0, 0, 6, 4, 8, 2, 3, 1, 0, 7, 3]
+    authors = [{"type": "User", "id": i} for i in (1, 1, 1, 1, 2, 3, 4, 5)]
+    authors.extend([{"type": "Bot", "id": 10}, None])
+    commits = []
+    for day, count in enumerate([10] * 10 if busy else reversed(counts)):
+        for _ in range(count):
+            author = authors[len(commits) % len(authors)]
+            commits.append({"commit": {"committer": {"date": ago(day)}}, "author": author})
+    headers = {"Link": f'<{request.url}&page=2>; rel="next"'} if busy else {}
+    return httpx.Response(200, json=commits, headers=headers)
 
 
 class FakeGitHub:
@@ -108,6 +140,16 @@ class FakeGitHub:
         if name == "secondary" or (name == "retry" and not tail and self.calls[path] == 1):
             return httpx.Response(429, headers={"Retry-After": "75"})
 
+        if name in ("analytics", "busy") and tail:
+            return _activity_response(tail, request, name == "busy")
+        if name == "incomplete":
+            if tail == ["commits"]:
+                return httpx.Response(200, json=[{"author": None}])
+            if tail == ["pulls"] and request.url.params["state"] == "closed":
+                return httpx.Response(200, json=[{"merged_at": None}])
+        if (name == "merge-limit" and tail == ["pulls"]
+                and request.url.params["state"] == "closed" and self.calls[path] == 2):
+            return httpx.Response(429, headers={"Retry-After": "75"})
         if tail == ["releases", "latest"]:
             return httpx.Response(404)
         if tail:
@@ -124,6 +166,13 @@ class FakeGitHub:
             "subscribers_count": 1,
             "open_issues_count": 3,
         }
+        if name in ("analytics", "busy"):
+            metadata.update(
+                description="A toolkit for exploring and visualizing public datasets.",
+                stargazers_count=12458, forks_count=1582, subscribers_count=280,
+                open_issues_count=166, license={"spdx_id": "MIT"},
+                pushed_at=(datetime.now(UTC) - timedelta(hours=2)).isoformat(),
+            )
         if self.calls[path] == 1:
             if name == "null-stars":
                 metadata["stargazers_count"] = None

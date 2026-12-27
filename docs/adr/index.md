@@ -11,3 +11,4 @@
 - [0009 Run CodeQL on pull requests from forks](0009-codeql-fork-pull-requests.md): Scan fork contributions using a read-only pull request job. Status: accepted.
 - [0010 Guide recovery with structured errors and credential checks](0010-guided-recovery.md): Use structured errors, local retry timing and server-side token verification. Status: accepted.
 - [0011 Enforce GitHub cooldowns and validate recovery inputs](0011-recovery-policy.md): Enforce server-side waits, validate repository inputs and handle trusted GitHub responses. Status: accepted.
+- [0012 Add bounded repository maintenance analytics](0012-maintenance-analytics.md): Reuse summary data and sample up to 50 recently updated closed PRs. Status: proposed.

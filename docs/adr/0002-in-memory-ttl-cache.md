@@ -15,7 +15,7 @@ Accepted by Lila Brooks on 2026-07-11. Authored by Claude Code per the decision 
 
 # Context
 
-Unauthenticated GitHub REST calls are limited to 60 requests/hour per IP. A fresh summary normally takes four calls, plus one per redirect under [ADR 0011](0011-recovery-policy.md). Repeated lookups of the same repository can quickly exhaust this budget. The goal requires rate-limit friendliness with no database and no persistence beyond memory.
+Unauthenticated GitHub REST calls are limited to 60 requests/hour per IP. A fresh summary normally takes five calls with [maintenance analytics](0012-maintenance-analytics.md), plus one per redirect under [ADR 0011](0011-recovery-policy.md). Repeated lookups of the same repository can quickly exhaust this budget. The goal requires rate-limit friendliness with no database and no persistence beyond memory.
 
 # Decision
 
@@ -24,7 +24,7 @@ Unauthenticated GitHub REST calls are limited to 60 requests/hour per IP. A fres
 
 Alternatives considered:
 
-- No cache, token only. Rejected: 15 uncached four-request lookups would consume the entire hourly anonymous quota.
+- No cache, token only. Rejected: 12 uncached five-request lookups would consume the entire hourly anonymous quota.
 - Disk cache (sqlite or JSON file). Rejected: persistence is a stated non-goal, and stale-on-restart semantics are fine for a local tool.
 - HTTP-level caching with ETag/If-None-Match. GitHub [exempts correctly authenticated 304 responses from the primary quota](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests-if-appropriate). A TTL cache hit avoids the network request entirely.
 

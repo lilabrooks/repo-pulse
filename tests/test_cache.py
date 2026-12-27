@@ -36,7 +36,7 @@ def test_second_query_is_served_from_cache(monkeypatch):
 
     assert first.status_code == second.status_code == 200
     assert first.json() == second.json()
-    assert calls_after_first == 4  # repo, pulls, release, commits
+    assert calls_after_first == 5  # repo, open PRs, release, commits, closed PRs
     assert len(calls) == calls_after_first  # cache hit: zero new upstream calls
     mixed_case = client.get("/api/repo/OCTO/Hello")
     assert mixed_case.json() == first.json()

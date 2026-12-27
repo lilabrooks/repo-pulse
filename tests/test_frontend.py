@@ -25,6 +25,16 @@ def test_recovery_panel_and_actions_are_wired():
     assert 'href="https://www.githubstatus.com/"' in page
 
 
+def test_dashboard_includes_maintenance_metrics_and_accessible_chart():
+    page = client.get("/").text
+    for hook in (
+        "active-days", "author-share", "author-exclusions", "release-age",
+        "pr-inactivity", "pr-sample", "pr-merged", "pr-unmerged", "merge-time",
+    ):
+        assert f'id="{hook}"' in page
+    assert 'id="commit-chart" role="img" hidden' in page
+
+
 def test_static_assets_are_served():
     js = client.get("/static/app.js")
     assert js.status_code == 200

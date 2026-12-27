@@ -67,10 +67,20 @@ Fetches the repository from the GitHub REST API v3 and returns a normalized summ
     "archived": false,
     "license": "MIT"
   },
-  "issues": {"open_issues": 8, "open_prs": 4},
-  "release": {"tag": "v1.2.3", "name": "One point two three", "published_at": "2026-06-30T12:00:00Z"},
-  "activity": {"commits_last_30d": 3, "last_push": "2026-07-07T09:00:00Z"},
-  "pulse": {"verdict": "active", "reasons": ["last push 2 day(s) ago", "3 commit(s) in the last 30 days"]}
+  "issues": {"open_issues": 8, "open_prs": 4, "longest_inactivity_days": 28},
+  "pull_requests": {"sample_size": 12, "merged": 9, "closed_unmerged": 3, "median_merge_seconds": 5400},
+  "release": {"tag": "v1.2.3", "name": "One point two three", "published_at": "2026-06-30T12:00:00Z", "age_days": 9},
+  "activity": {
+    "commits_last_30d": 3, "last_push": "2026-07-07T09:00:00Z",
+    "commits_truncated": false,
+    "daily_commits": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,2,0,0],
+    "active_days": 2,
+    "contributors": {
+      "linked_authors": 1, "linked_commits": 2, "top_author_commits": 2,
+      "bot_commits": 0, "unlinked_commits": 1
+    }
+  },
+  "pulse": {"verdict": "active", "reasons": ["last push 2 days ago", "3 commits in the last 30 days"]}
 }
 ```
 
@@ -78,11 +88,33 @@ Contract notes:
 
 - `watchers` is GitHub's `subscribers_count` (true watchers, not stargazers).
 - GitHub's `open_issues_count` includes PRs; `open_issues` here subtracts open PRs (floor 0). Open PRs are counted with the `per_page=1` Link-header technique, not the search API.
-- `release` is `null` when the repository has no releases.
+- `release` is `null` when GitHub reports no latest release.
 - `commits_last_30d` counts commits on the default branch in the last 30 days, capped at 100; empty repositories count 0.
 - `pulse.verdict` is one of `active` (push within 7 days), `quiet` (within 90), `dormant` (older or never), `archived` (overrides all).
 
-Errors:
+### Maintenance analytics
+
+[ADR 0012](../adr/0012-maintenance-analytics.md) adds one request to the
+four existing GitHub requests on a cache miss, before any redirect hops.
+The same visibility, cooldown, error and cache rules govern the whole lookup.
+
+- Sort the open PR page by ascending update time. Use its first item for
+  `issues.longest_inactivity_days` in whole days since the last update.
+  With no open PRs, return `null`. Release `age_days` uses whole days since
+  publication. Missing or future dates give a `null` age for both measures.
+- Fetch up to 50 closed PRs sorted by most recent update. Report the number
+  sampled and how many merged or closed without merging. Take the median
+  of elapsed seconds from creation to merge among merges only. Without
+  merges, return `null` for the median.
+- A next page of commits sets `commits_truncated`. Aggregate committer
+  timestamps into 30 rolling 24-hour buckets, oldest first. Count nonempty
+  buckets as active days. Missing or out-of-window timestamps leave both
+  `daily_commits` and `active_days` as `null`. A truncated sample covers only the fetched page.
+- Count distinct linked user accounts by author ID and their commits.
+  Report the largest individual count, bot commits and unlinked commits.
+  Keep author identities out of responses and cached summaries.
+
+### Errors
 
 - Unknown repository, private or internal repository, or missing or inconsistent visibility fields -> HTTP 404, `{"detail": "repository not found"}`.
 - Malformed local token or GitHub 401 with credentials → HTTP 502, `invalid_token`. Set `malformed` to true for a local error (non-ASCII, whitespace or control characters) and false for a rejection by GitHub. Reject malformed tokens before sending a request. Replace or remove the token in `.env` or the shell and restart with `make run`.
@@ -143,7 +175,9 @@ Apply the public visibility check first. Before caching, require usable
 repository names, a GitHub HTTPS link matching the returned full name,
 nonnegative integer counts and UTF-8 encodable display strings. Require
 zoned timestamps with a `T` separator when present. Reject invalid JSON
-and incomplete release records. These errors never
+and incomplete release records. Each sampled closed PR must specify
+`merged_at`, with `null` meaning unmerged. A merge requires a creation
+time at or before that merge. These errors never
 populate the cache and a corrected response can succeed on a fresh lookup.
 
 Access denials include `authenticated`. When GitHub explicitly requires SSO
