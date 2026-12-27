@@ -13,7 +13,7 @@ Accepted by Lila Brooks on 2026-12-26. The implementation shipped in
 [PR #23](https://github.com/lilabrooks/repo-pulse/pull/23).
 
 For v2.0.0, [ADR 0017](0017-disabled-pull-requests.md) covers repositories
-that disable PRs. [ADR 0018](0018-partial-merge-samples.md) proposes a
+that disable PRs. [ADR 0018](0018-partial-merge-samples.md) defines a
 narrow exception to the summary failure rule for the closed PR sample.
 
 # Context

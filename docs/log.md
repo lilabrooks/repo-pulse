@@ -2,6 +2,20 @@
 
 ## 2026-12-26
 
+- Accepted [ADR 0017](adr/0017-disabled-pull-requests.md) and
+  [ADR 0018](adr/0018-partial-merge-samples.md) at Lila's direction.
+  ADR 0003 remains proposed.
+- Proposed [ADR 0019](adr/0019-service-retry-deadlines.md). A GitHub
+  service delay now applies across tabs and reloads for the failed
+  operation in one server process. Early retries report the remaining
+  wait locally. Rate limits continue to apply independently.
+- Added a partial-results notice near search with a synchronized timer
+  and keyboard link to the closed PR recovery steps. Connection timeouts
+  now suggest network checks and read timeouts point to GitHub Status.
+- Passed 228 offline tests and 127 Chromium tests with deprecation
+  warnings treated as errors. Checked the mobile layout, keyboard focus,
+  both timeout messages, cross-tab waits and manual recovery with mocked
+  GitHub responses. Python compilation and OKF mapping checks passed.
 - Removed the standalone upgrade guide at Lila's request. The release
   notes summarize the API changes.
 - Rechecked the release review after PR #35. The stop guidance and

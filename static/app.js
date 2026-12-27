@@ -6,6 +6,9 @@ const status = document.getElementById("status");
 const recovery = document.getElementById("recovery");
 const editRepo = document.getElementById("edit-repo");
 const dashboard = document.getElementById("dashboard");
+const partialSummary = document.getElementById("partial-summary");
+const partialWait = document.getElementById("partial-wait");
+const connectionChecks = "Check your internet connection and whether a VPN or firewall blocks network access to api.github.com.";
 
 function setText(id, value) {
   document.getElementById(id).textContent = value;
@@ -124,6 +127,7 @@ function renderActivity(activity) {
 
 function renderPullRequests(issues, pulls) {
   const disabled = pulls.enabled === false;
+  partialSummary.hidden = !pulls.error;
   document.getElementById("prs-disabled").hidden = !disabled;
   document.getElementById("pr-summary").hidden = disabled;
   if (disabled) {
@@ -151,11 +155,14 @@ function renderPullRequests(issues, pulls) {
     setText("pr-sample", "Closed PRs unavailable");
     setText("merge-range", "");
     setText("pr-excluded", "");
-    const advice = pulls.error === "github_connection" ? "Check your connection to api.github.com." :
+    const connectTimeout = pulls.error === "github_timeout" && pulls.phase === "connect";
+    const advice = connectTimeout ? "Connection timed out. " + connectionChecks :
+      pulls.error === "github_connection" ? "Check your connection to api.github.com." :
       pulls.error === "github_timeout" ? "The request timed out. Check GitHub Status." :
       "GitHub could not return closed PRs. Check GitHub Status.";
     const wait = pulls.retry_after_seconds;
     setText("pr-remedy", advice + (wait ? " After the wait ends and service recovers," :
+      connectTimeout || pulls.error === "github_connection" ? " Once you can reach GitHub," :
       " Once service recovers,") + " select Check pulse to refresh the summary.");
     if (wait) {
       notice.append(cooldown);
@@ -386,6 +393,7 @@ function startCooldown(seconds, stop) {
       clearInterval(timer);
       timer = null;
       cooldown.hidden = true;
+      partialWait.hidden = true;
       deadline = 0;
       sectionStop = null;
       status.textContent = stop ? "Check other GitHub traffic before starting another request."
@@ -398,7 +406,10 @@ function startCooldown(seconds, stop) {
       return;
     }
     const minutes = Math.floor(left / 60);
-    setText("countdown", minutes + ":" + String(left % 60).padStart(2, "0"));
+    const remaining = minutes + ":" + String(left % 60).padStart(2, "0");
+    setText("countdown", remaining);
+    partialWait.hidden = cooldown.parentElement.id !== "pr-recovery";
+    if (!partialWait.hidden) setText("partial-countdown", remaining);
   }
   timer = setInterval(tick, 1000);
   tick();
@@ -490,7 +501,7 @@ function guidance(httpStatus, body, verifying, section) {
     case "github_timeout":
       if (body.phase === "connect") {
         return ["Connection timed out", [
-          "Check your internet connection and whether a VPN or firewall blocks access to api.github.com.",
+          connectionChecks,
           "Check GitHub Status for an incident, then retry when the connection is available.",
         ], ["retry", "github-status"]];
       }
@@ -629,6 +640,8 @@ function restoreFocus(source, section, verifying) {
     document.getElementById("recovery-title").focus();
   } else if (verifying) {
     verify.focus();
+  } else if (!dashboard.hidden && !partialSummary.hidden) {
+    partialSummary.querySelector("a").focus();
   } else {
     document.getElementById("repo-name").focus();
   }
@@ -722,7 +735,8 @@ async function request(verifying, key = null) {
         ], ["retry"]]);
         return;
       }
-      status.textContent = "Loaded " + body.repo.full_name + ". Pulse is " + body.pulse.verdict + ".";
+      status.textContent = body.pull_requests.error ? "Showing " + body.repo.full_name + " without merge data." :
+        "Loaded " + body.repo.full_name + ". Pulse is " + body.pulse.verdict + ".";
       loadAuth(id);
     } else if (body.status === "verified") {
       setAuth("verified");

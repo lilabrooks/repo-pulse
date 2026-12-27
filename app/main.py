@@ -1,5 +1,6 @@
 """Repo Pulse backend: JSON API plus the static dashboard."""
 
+from contextlib import contextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -263,6 +264,20 @@ def auth_status() -> JSONResponse:
     return _auth_state("configured" if github.token_configured() else "anonymous")
 
 
+@contextmanager
+def _service_guard(operation: str):
+    remaining = cooldown.service_wait(operation)
+    if remaining:
+        # A local refusal must never restart the original wait.
+        raise github.GitHubUnavailable(remaining)
+    try:
+        yield
+    except github.GitHubUnavailable as error:
+        if error.retry_after:
+            error.retry_after = cooldown.service_wait(operation, retry_after=error.retry_after)
+        raise
+
+
 @app.post(
     "/api/auth/verify",
     # Keep manual validation below so a missing or incorrect header still returns 400.
@@ -299,7 +314,8 @@ def verify_auth(request: Request) -> JSONResponse:
     if not github.token_configured():
         return _auth_state("anonymous")
     started = cooldown.generation()
-    github.verify_token()
+    with _service_guard("verify"):
+        github.verify_token()
     cooldown.succeeded(started)
     return _auth_state("verified")
 
@@ -319,13 +335,18 @@ def _repository_data(owner: str, repo: str, section: str | None = None) -> dict 
 
     def load() -> dict:
         started = cooldown.generation()
-        if section is None:
-            result = github.fetch_summary(owner, repo)
-            result["pulse"] = pulse.verdict(result)
-            if result["pull_requests"].get("error"):
-                return result
-        else:
-            result = github.fetch_maintenance(owner, repo, section)
+        with _service_guard(key):
+            if section is None:
+                result = github.fetch_summary(owner, repo)
+                result["pulse"] = pulse.verdict(result)
+                sample = result["pull_requests"]
+                if sample.get("error"):
+                    # The closed PR failure is data in a partial 200 response.
+                    if delay := sample.get("retry_after_seconds"):
+                        cooldown.service_wait(key, retry_after=delay)
+                    return result
+            else:
+                result = github.fetch_maintenance(owner, repo, section)
         cooldown.succeeded(started)
         return result
 

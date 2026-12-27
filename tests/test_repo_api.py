@@ -337,10 +337,13 @@ def test_invalid_pull_request_setting_is_not_a_disabled_feature(monkeypatch, fla
 
 @pytest.mark.parametrize("failure, code", [
     (502, "github_unavailable"), (httpx.ReadTimeout, "github_timeout"),
+    (httpx.ConnectTimeout, "github_timeout"),
     (httpx.ConnectError, "github_connection"),
 ])
 def test_closed_pr_outage_preserves_summary_and_recovers_without_a_cache_hit(monkeypatch, failure, code):
     attempts = 0
+    elapsed = 0
+    monkeypatch.setattr(cooldown, "now", lambda: elapsed)
 
     def upstream(request):
         nonlocal attempts
@@ -362,8 +365,17 @@ def test_closed_pr_outage_preserves_summary_and_recovers_without_a_cache_hit(mon
     if failure == 502:
         assert result.headers["Retry-After"] == "35"
         expected["retry_after_seconds"] = 35
+    elif failure == httpx.ConnectTimeout:
+        expected["phase"] = "connect"
     assert data["pull_requests"] == expected
     assert cache.get("octo/hello") is None
+    if failure == 502:
+        elapsed = 1.25
+        early = client.get("/api/repo/OCTO/Hello")
+        assert early.status_code == 502 and early.json()["code"] == "github_unavailable"
+        assert int(early.headers["Retry-After"]) == early.json()["retry_after_seconds"] == 34
+        assert attempts == 1
+        elapsed = 35
     repaired = client.get("/api/repo/octo/hello").json()
     assert repaired["pull_requests"]["sample_size"] == 0
     assert cache.get("octo/hello") == repaired and attempts == 2
@@ -752,9 +764,13 @@ def test_permission_denial_is_not_a_rate_limit(monkeypatch, suffix, permission):
 )
 def test_github_outage_can_be_retried_manually(monkeypatch, status, suffix):
     failed = False
+    elapsed = 0
+    monkeypatch.setattr(cooldown, "now", lambda: elapsed)
+    calls = []
 
     def outage(request):
         nonlocal failed
+        calls.append(request.url.path)
         if request.url.path == "/repos/octo/hello" + suffix and not failed:
             failed = True
             headers = {"Retry-After": "45"} if status == 503 else {}
@@ -766,6 +782,13 @@ def test_github_outage_can_be_retried_manually(monkeypatch, status, suffix):
     assert response.status_code == 502 and response.json()["code"] == "github_unavailable"
     if status == 503:
         assert response.json()["retry_after_seconds"] == int(response.headers["retry-after"]) == 45
+        first_calls = calls.copy()
+        for elapsed, remaining in [(1.25, 44), (44.99, 1)]:
+            blocked = client.get("/api/repo/octo/hello")
+            assert blocked.status_code == 502 and blocked.json()["code"] == "github_unavailable"
+            assert int(blocked.headers["retry-after"]) == blocked.json()["retry_after_seconds"] == remaining
+            assert calls == first_calls
+        elapsed = 45
     else:
         assert "retry_after_seconds" not in response.json()
         assert "retry-after" not in response.headers

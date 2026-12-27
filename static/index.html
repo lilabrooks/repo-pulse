@@ -60,6 +60,11 @@
   </section>
 
   <section id="dashboard" hidden>
+    <div id="partial-summary" class="row" hidden>
+      <span role="status"><strong>Partial results</strong> · Closed PRs unavailable</span>
+      <span id="partial-wait" hidden>Retry in <strong id="partial-countdown" role="timer"></strong></span>
+      <a href="#pr-recovery">See recovery steps</a>
+    </div>
     <div id="pulse-banner" class="banner"></div>
     <div class="row">
       <h2 id="repo-name" tabindex="-1"></h2>
@@ -133,7 +138,7 @@
       <div class="split" id="pr-summary">
         <div>
           <strong id="pr-sample"></strong>
-          <div id="pr-recovery" class="detail-error" role="status" hidden>
+          <div id="pr-recovery" class="detail-error" role="region" aria-labelledby="pr-sample" tabindex="-1" hidden>
             <p id="pr-remedy"></p>
             <a href="https://www.githubstatus.com/" target="_blank" rel="noopener noreferrer">View GitHub Status</a>
           </div>

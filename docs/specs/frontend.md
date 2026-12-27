@@ -34,7 +34,13 @@ Show **Pull requests are disabled** when GitHub disables the feature.
 Hide PR data and leave issue counts unavailable. If only the closed PR
 request fails temporarily, keep the open counts and other cards visible.
 Replace merge metrics with **Closed PRs unavailable**, the remedy and
-manual **Check pulse** instructions. Respect a service wait. Count
+manual **Check pulse** instructions. Show **Partial results** near the
+repository form, including in a narrow viewport. Name the missing data
+and link to the recovery instructions. Keyboard activation moves focus
+there. If GitHub requested a wait, show the same remaining time in both
+places. Hide the old notice when the address changes or a new lookup starts.
+For a closed PR connection timeout, explain network, VPN and firewall
+checks. For a read timeout, direct the user to GitHub Status. Count
 merges dated before creation separately from future merges.
 See [ADR 0017](../adr/0017-disabled-pull-requests.md) and
 [ADR 0018](../adr/0018-partial-merge-samples.md).
@@ -141,6 +147,10 @@ request triggered a stop, keep the stop instructions and original deadline
 visible after the edit. Tell the user to check other GitHub traffic before
 starting a new lookup. A pending verification retains its own retry action.
 For a positive `retry_after_seconds`, show a live countdown and local deadline.
+Keep the current page locked during a service wait. After a reload or
+from another tab, the server enforces that wait only for the affected
+operation. Display the remaining wait as a service failure, separately
+from quota guidance. See [ADR 0019](../adr/0019-service-retry-deadlines.md).
 Prevent early submission, verification and retries during the wait, including
 after an edit. Re-enable the controls at expiry without making a request.
 **Retry lookup** and **Retry verification** repeat only the named action on demand. When a primary reset is

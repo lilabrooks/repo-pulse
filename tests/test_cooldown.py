@@ -1,5 +1,7 @@
-"""Exercise shared rate limits with a deterministic monotonic clock."""
+"""Exercise shared quota and per-operation service waits with a deterministic clock."""
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from types import SimpleNamespace
 
 import httpx
@@ -12,6 +14,129 @@ from app.main import app
 from tests.test_repo_api import fake_github, use_fake_github
 
 client = TestClient(app)
+
+
+def test_service_wait_only_blocks_the_failed_section_and_repository(monkeypatch):
+    elapsed = 0
+    monkeypatch.setattr(cooldown, "now", lambda: elapsed)
+    calls = []
+
+    def upstream(request):
+        path = request.url.path
+        calls.append(path)
+        if path == "/repos/octo/hello/issues" and calls.count(path) == 1:
+            return httpx.Response(503, headers={"Retry-After": "30"})
+        if path.endswith(("/issues", "/releases")):
+            return httpx.Response(200, json=[])
+        return fake_github(request)
+
+    use_fake_github(monkeypatch, upstream)
+    section = "/api/maintenance/octo/hello/issues"
+    assert client.get(section).status_code == 502
+    assert client.get("/api/repo/octo/hello").status_code == 200
+    assert client.get("/api/maintenance/octo/hello/releases").status_code == 200
+    assert client.get("/api/maintenance/octo/empty/issues").status_code == 200
+    before = calls.copy()
+    elapsed = 10.1
+    early = client.get("/api/maintenance/Octo/HELLO/issues")
+    assert early.status_code == 502 and early.json()["code"] == "github_unavailable"
+    assert int(early.headers["Retry-After"]) == early.json()["retry_after_seconds"] == 20
+    assert calls == before
+    elapsed = 30
+    assert client.get(section).status_code == 200
+
+
+def test_service_wait_for_verification_leaves_local_checks_and_lookups_available(monkeypatch):
+    elapsed = 0
+    monkeypatch.setattr(cooldown, "now", lambda: elapsed)
+    attempts = 0
+
+    def upstream(request):
+        nonlocal attempts
+        if request.url.path == "/user":
+            attempts += 1
+            if attempts == 1:
+                return httpx.Response(502, headers={"Retry-After": "12"})
+            return httpx.Response(200, json={"id": 1})
+        return fake_github(request)
+
+    def verify():
+        return client.post("/api/auth/verify", headers={"X-Repo-Pulse": "verify"})
+
+    use_fake_github(monkeypatch, upstream, authenticated=True)
+    assert verify().status_code == 502
+    assert client.get("/api/auth/status").json() == {"status": "configured"}
+    assert client.get("/api/repo/octo/hello").status_code == 200
+    with monkeypatch.context() as anonymous:
+        anonymous.delenv("GITHUB_TOKEN")
+        assert verify().json() == {"status": "anonymous"}
+    elapsed = 11.75
+    blocked = verify()
+    assert blocked.status_code == 502 and blocked.json()["code"] == "github_unavailable"
+    assert int(blocked.headers["Retry-After"]) == blocked.json()["retry_after_seconds"] == 1
+    assert attempts == 1
+    elapsed = 12
+    assert verify().json() == {"status": "verified"} and attempts == 2
+
+
+def test_service_wait_and_quota_expire_independently_without_resetting_streak(monkeypatch):
+    elapsed = 0
+    monkeypatch.setattr(cooldown, "now", lambda: elapsed)
+    calls = []
+
+    def upstream(request):
+        calls.append(request.url.path)
+        return httpx.Response(429)
+
+    use_fake_github(monkeypatch, upstream)
+    cache.put("octo/hello", {"stars": 1})
+    cooldown.service_wait("octo/hello", retry_after=20)
+    cooldown.service_wait("octo/empty", retry_after=5)
+    cooldown.record(True, 10)
+    assert client.get("/api/repo/octo/hello").json() == {"stars": 1}
+    assert client.get("/api/repo/octo/empty").status_code == 502
+    elapsed = 5
+    limited = client.get("/api/repo/octo/empty")
+    assert limited.status_code == 503 and limited.json()["retry_after_seconds"] == 5
+    elapsed = 10
+    cache.clear()
+    assert client.get("/api/repo/octo/hello").status_code == 502
+    assert calls == []
+    assert client.get("/api/repo/octo/empty").json()["attempts"] == 2
+    assert calls == ["/repos/octo/empty"]
+
+
+def test_concurrent_service_responses_keep_longest_deadline_and_reclaim_expired_keys(monkeypatch):
+    elapsed = 0
+    monkeypatch.setattr(cooldown, "now", lambda: elapsed)
+    cooldown.service_wait("verify", retry_after=10)
+    elapsed = 0.5
+    barrier = Barrier(3)
+
+    def update(delay):
+        barrier.wait(timeout=5)
+        cooldown.service_wait("verify", retry_after=delay)
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        list(pool.map(update, [10, 3, 8]))
+    elapsed = 10
+    assert cooldown.service_wait("verify") == 1
+    elapsed = 10.5
+    assert cooldown.service_wait("other/repo") is None
+    assert not cooldown._service_until and not cooldown._expiries
+
+
+def test_service_expiry_is_immediate_even_beyond_cleanup_budget(monkeypatch):
+    elapsed = 0
+    monkeypatch.setattr(cooldown, "now", lambda: elapsed)
+    for index in range(cooldown.SERVICE_CLEANUP_LIMIT):
+        cooldown.service_wait(f"octo/repo-{index}", retry_after=1)
+    cooldown.service_wait("octo/hello", retry_after=2)
+    elapsed = 2
+    assert cooldown.service_wait("octo/hello") is None
+    assert len(cooldown._expiries) == 1
+    assert cooldown.service_wait("octo/hello", retry_after=3) == 3
+    assert len(cooldown._expiries) == 1
 
 
 def test_shared_wait_does_not_count_blocked_calls_or_cache_hits(monkeypatch):

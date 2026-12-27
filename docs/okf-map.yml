@@ -26,6 +26,7 @@ mappings:
 
   - source: "tests/test_cooldown.py"
     docs:
+      - "docs/adr/0019-service-retry-deadlines.md"
       - "docs/specs/api.md"
       - "docs/adr/0011-recovery-policy.md"
 
@@ -36,6 +37,7 @@ mappings:
 
   - source: "app/**"
     docs:
+      - "docs/adr/0019-service-retry-deadlines.md"
       - "docs/adr/0018-partial-merge-samples.md"
       - "docs/adr/0017-disabled-pull-requests.md"
       - "docs/adr/0015-concurrent-lookups.md"
@@ -53,6 +55,7 @@ mappings:
 
   - source: "tests/test_repo_api.py"
     docs:
+      - "docs/adr/0019-service-retry-deadlines.md"
       - "docs/adr/0018-partial-merge-samples.md"
       - "docs/adr/0017-disabled-pull-requests.md"
       - "docs/adr/0015-concurrent-lookups.md"
@@ -67,6 +70,7 @@ mappings:
 
   - source: "static/**"
     docs:
+      - "docs/adr/0019-service-retry-deadlines.md"
       - "docs/adr/0018-partial-merge-samples.md"
       - "docs/adr/0017-disabled-pull-requests.md"
       - "docs/adr/0014-analytics-evidence.md"
@@ -92,6 +96,7 @@ mappings:
 
   - source: "browser_tests/**"
     docs:
+      - "docs/adr/0019-service-retry-deadlines.md"
       - "docs/adr/0018-partial-merge-samples.md"
       - "docs/adr/0017-disabled-pull-requests.md"
       - "docs/adr/0015-concurrent-lookups.md"

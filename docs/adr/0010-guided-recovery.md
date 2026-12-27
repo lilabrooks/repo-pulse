@@ -45,9 +45,11 @@ Static markup tests miss failures in JavaScript and timers.
 # Consequences
 
 The server controls when clients can retry. With a well-formed token,
-verification makes one GitHub API call unless the [shared cooldown](0011-recovery-policy.md)
-is active. During a cooldown, the server returns HTTP 503 and the remaining
-wait without contacting GitHub. Successful verification confirms that GitHub
+verification makes one GitHub API call unless a wait applies. During a
+[shared rate limit](0011-recovery-policy.md), the server returns HTTP 503
+and the remaining wait without contacting GitHub. [ADR 0019](0019-service-retry-deadlines.md)
+covers separate verification service waits (HTTP 502).
+Successful verification confirms that GitHub
 accepted the token. It does not establish access to any specific repository.
 
 Browser tests need a separate installation and maintenance of the browser
