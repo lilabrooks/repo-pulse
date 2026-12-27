@@ -10,10 +10,69 @@ from app import cache, cooldown, github, pulse
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
-app = FastAPI(title="Repo Pulse")
+app = FastAPI(title="Repo Pulse", version="2.0.0")
 
 
-@app.get("/api/health")
+def _status_doc(description: str, *states: str) -> dict:
+    schema = {
+        "type": "object",
+        "required": ["status"],
+        "properties": {"status": {"type": "string", "enum": list(states)}},
+    }
+    return {"description": description, "content": {"application/json": {"schema": schema}}}
+
+
+def _error_doc(description: str, *codes: str, retry: bool = False) -> dict:
+    fields = {"detail": {"type": "string"}}
+    if codes:  # The public-only 404 has just a detail string.
+        fields["code"] = {"type": "string", "enum": list(codes)}
+    required = list(fields)
+    if "secondary_rate_limit" in codes:
+        fields["authenticated"] = {"type": "boolean"}
+        required.append("authenticated")
+        fields["stop"] = {"type": "boolean", "description": "Secondary limits only."}
+    response = {"description": description}
+    if retry:
+        seconds = {"type": "integer", "minimum": 1}
+        fields["retry_after_seconds"] = seconds
+        response["headers"] = {
+            "Retry-After": {"description": "Minimum wait in seconds, when known.", "schema": seconds}
+        }
+    schema = {"type": "object", "required": required, "properties": fields}
+    response["content"] = {"application/json": {"schema": schema}}
+    return response
+
+
+def _github_errors(*, verifying: bool) -> dict:
+    gateway_codes = ["invalid_token", "github_unavailable", "github_connection", "github_response"]
+    if not verifying:
+        gateway_codes.append("authentication_required")
+    return {
+        403: _error_doc("Check account access and any required SSO authorization.", "access_denied"),
+        502: _error_doc(
+            "For invalid_token, replace or remove the server token and restart. "
+            "For GitHub errors, follow the returned detail before retrying.",
+            *gateway_codes, retry=True,
+        ),
+        503: _error_doc(
+            "Wait before retrying. If stop is true, investigate other GitHub traffic first.",
+            "primary_rate_limit", "secondary_rate_limit", retry=True,
+        ),
+        504: _error_doc("Check connectivity and GitHub Status before retrying.", "github_timeout"),
+    }
+
+
+_REPOSITORY_ERRORS = {
+    **_github_errors(verifying=False),
+    400: _error_doc("Check the owner and repository name.", "invalid_repository"),
+    404: _error_doc("Check that the repository address is correct and public."),
+    # Path segments are validated by the app (400). A fallback prevents FastAPI
+    # from advertising the automatic 422 used for typed request validation.
+    "4XX": {"description": "Other HTTP client errors outside the repository lookup."},
+}
+
+
+@app.get("/api/health", responses={200: _status_doc("Server is running.", "ok")})
 def health() -> dict:
     """Liveness check per docs/specs/api.md."""
     return {"status": "ok"}
@@ -197,13 +256,33 @@ def _auth_state(status: str) -> JSONResponse:
     return JSONResponse({"status": status}, headers={"Cache-Control": "no-store"})
 
 
-@app.get("/api/auth/status")
+@app.get("/api/auth/status", responses={
+    200: _status_doc("Local configuration only. No GitHub request.", "configured", "anonymous"),
+})
 def auth_status() -> JSONResponse:
     return _auth_state("configured" if github.token_configured() else "anonymous")
 
 
-@app.post("/api/auth/verify")
+@app.post(
+    "/api/auth/verify",
+    # Keep manual validation below so a missing or incorrect header still returns 400.
+    openapi_extra={"parameters": [{
+        "name": "X-Repo-Pulse", "in": "header", "required": True,
+        "schema": {"type": "string", "enum": ["verify"]}, "example": "verify",
+    }]},
+    responses={
+        200: _status_doc(
+            "GitHub accepted the server token or none is configured.", "verified", "anonymous"
+        ),
+        400: _error_doc(
+            "Send only the verification header, without credentials, query or body.",
+            "invalid_verification_request",
+        ),
+        **_github_errors(verifying=True),
+    },
+)
 def verify_auth(request: Request) -> JSONResponse:
+    """Check the server's GitHub token. Omit the body, query string and Authorization header."""
     # Reject simple cross-origin form posts and any client-supplied credentials.
     if (
         request.headers.get("X-Repo-Pulse") != "verify"
@@ -246,15 +325,28 @@ def _repository_data(owner: str, repo: str, section: str | None = None) -> dict 
     return cache.get_or_load(key, load)
 
 
-@app.get("/api/repo/{owner}/{repo}", response_model=dict)
+@app.get(
+    "/api/repo/{owner}/{repo}", response_model=dict, responses=_REPOSITORY_ERRORS,
+    response_description="Public summary. Open counts can be null and the pulse can be unknown.",
+)
 def repo_summary(owner: str, repo: str) -> dict | JSONResponse:
     """Normalized repository summary per docs/specs/api.md (cached, ADR 0002)."""
     return _repository_data(owner, repo)
 
 
-@app.get("/api/maintenance/{owner}/{repo}/{section}", response_model=dict)
+@app.get(
+    "/api/maintenance/{owner}/{repo}/{section}", response_model=dict,
+    response_description="Issue closure or release frequency with sample coverage.",
+    responses={
+        **_REPOSITORY_ERRORS,
+        400: _error_doc(
+            "Check the owner and repository name and choose issues or releases.",
+            "invalid_repository", "invalid_section",
+        ),
+    },
+)
 def maintenance(owner: str, repo: str, section: str) -> dict | JSONResponse:
-    """Load one optional maintenance section (ADR 0013)."""
+    """Load one optional maintenance section, either issues or releases."""
     if section not in ("issues", "releases"):
         return _error(400, "invalid_section", "Choose issues or releases.")
     return _repository_data(owner, repo, section)

@@ -25,6 +25,8 @@ def _maintenance_response(name, section, request, first):
         return (now - timedelta(days=days)).isoformat()
 
     headers = {"Link": f'<{request.url}&page=2>; rel="next"'} if name == "busy" else {}
+    if name == "details-throttled":
+        return httpx.Response(429, headers={"Retry-After": "75"})
     if section == "issues":
         if first:
             if name == "details-primary":

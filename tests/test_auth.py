@@ -47,6 +47,48 @@ def test_status_is_local_and_verification_sends_only_server_token(upstream):
     assert client.get("/api/auth/status").json() == {"status": "configured"}
 
 
+def test_openapi_verification_example_works_without_client_credentials(upstream):
+    doc = client.get("/openapi.json").json()
+    assert doc["info"]["version"] == "2.0.0"
+    operation = doc["paths"][VERIFY]["post"]
+    assert "requestBody" not in operation and not operation.get("security")
+    (header,) = operation["parameters"]
+    assert header["in"] == "header" and header["required"] is True
+    assert header["schema"]["enum"] == [header["example"]] == ["verify"]
+    headers = {header["name"]: header["example"]}
+    assert headers == HEADERS
+    responses = operation["responses"]
+    assert set(responses) == {"200", "400", "403", "502", "503", "504"}
+    success = responses["200"]["content"]["application/json"]["schema"]
+    assert set(success["properties"]["status"]["enum"]) == {"verified", "anonymous"}
+
+    rejected = client.post(VERIFY)
+    assert rejected.status_code == 400 and upstream == []
+    error = responses["400"]["content"]["application/json"]["schema"]
+    assert error["properties"]["code"]["enum"] == [rejected.json()["code"]]
+    verified = client.post(VERIFY, headers=headers)
+    assert verified.status_code == 200 and verified.json() == {"status": "verified"}
+    assert len(upstream) == 1
+
+
+def test_openapi_lookup_errors_distinguish_tokens_limits_and_missing_repositories():
+    paths = client.get("/openapi.json").json()["paths"]
+    for path in ["/api/repo/{owner}/{repo}", "/api/maintenance/{owner}/{repo}/{section}"]:
+        responses = paths[path]["get"]["responses"]
+        assert {"200", "400", "403", "404", "502", "503", "504"} <= responses.keys()
+        assert "422" not in responses
+        missing = responses["404"]["content"]["application/json"]["schema"]
+        assert set(missing["properties"]) == {"detail"}
+        gateway = responses["502"]["content"]["application/json"]["schema"]
+        assert "invalid_token" in gateway["properties"]["code"]["enum"]
+        limits = responses["503"]["content"]["application/json"]["schema"]
+        assert set(limits["properties"]["code"]["enum"]) == {
+            "primary_rate_limit", "secondary_rate_limit",
+        }
+        assert "stop" in limits["properties"]
+        assert "Retry-After" in responses["503"]["headers"]
+
+
 def test_anonymous_state_does_not_spend_quota(monkeypatch, upstream):
     monkeypatch.delenv("GITHUB_TOKEN")
     for response in [

@@ -240,6 +240,7 @@ function resetSections() {
   for (const section of Object.values(sections)) {
     section.loaded = false;
     section.result.hidden = section.error.hidden = true;
+    section.button.hidden = false;
     section.button.textContent = "Load " + section.label;
     section.button.setAttribute("aria-expanded", "false");
   }
@@ -283,6 +284,7 @@ const submit = form.querySelector("button[type=submit]");
 let pending = false;
 let timer = null;
 let deadline = 0;
+let sectionStop = null;
 let requestId = 0;
 let retryVerification = false;
 
@@ -349,6 +351,7 @@ function startCooldown(seconds, stop) {
       timer = null;
       cooldown.hidden = true;
       deadline = 0;
+      sectionStop = null;
       status.textContent = stop ? "Check other GitHub traffic before starting another request."
         : dashboard.contains(cooldown) ? "The wait has ended. Retry the affected section when ready."
         : recovery.dataset.timed !== "true" ? "The GitHub wait has ended. Follow the recovery steps below."
@@ -510,6 +513,7 @@ function showSectionError(section, [title, steps, controls], body) {
   }
   if (actions.childElementCount) error.append(actions);
   if (body?.retry_after_seconds) {
+    sectionStop = body.stop ? body : null;
     error.append(cooldown);
     startCooldown(body.retry_after_seconds, body.stop);
   }
@@ -564,9 +568,14 @@ function clearLookup() {
   // Editing a name cannot lift a shared GitHub limit.
   if (timer === null) recovery.hidden = true;
   else if (dashboard.contains(cooldown)) {
-    showRecovery(["Wait before checking another repository", [
-      "Wait until the countdown ends.", "Select Check pulse for the current address.",
-    ], []]);
+    if (sectionStop) {
+      // Move the stop advice to the new lookup without restarting the timer.
+      showRecovery(guidance(503, sectionStop, false), sectionStop.detail);
+    } else {
+      showRecovery(["Wait before checking another repository", [
+        "Wait until the countdown ends.", "Select Check pulse for the current address.",
+      ], []]);
+    }
     setText("wait-label", "Wait remaining");
   } else useCurrentAddress();
   updateControls();
@@ -634,6 +643,7 @@ async function request(verifying, key = null) {
         showSectionError(section, ["Repository name changed", [
           "Verify the public repository address.", "Select Check pulse to refresh the summary.",
         ], ["edit-repo"]]);
+        section.button.hidden = true;
       } else {
         section.render(body);
         renderCoverage(key, body);

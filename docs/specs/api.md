@@ -12,6 +12,11 @@ deciders: [Lila Brooks]
 
 The backend exposes a small JSON API consumed by the static dashboard. This spec is the contract; the frontend and tests depend on it.
 
+The interactive reference at `/docs` uses `/openapi.json` (API version
+`2.0.0`). It lists the required verification header, status values, error
+codes and optional retry timing. The summary and maintenance examples below
+describe the full shape of successful repository responses.
+
 # Endpoints
 
 ## GET /api/health
@@ -33,6 +38,8 @@ It never contacts GitHub or asserts that a token is valid.
 Send the header `X-Repo-Pulse: verify` with no request body, query string or
 Authorization header. The dashboard never accepts a token. Invalid verification
 requests return HTTP 400 with code `invalid_verification_request`.
+In `/docs`, expand **POST /api/auth/verify**, select **Try it out**, keep
+the `X-Repo-Pulse` value set to `verify` and select **Execute**.
 
 Without a token, return `{"status":"anonymous"}` locally. With a well-formed
 token, check the [shared cooldown](#shared-github-rate-limits) first. During
