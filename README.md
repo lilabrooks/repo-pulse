@@ -5,11 +5,13 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)](docs/adr/0001-python-web-stack.md)
 [![MIT license](https://img.shields.io/badge/MIT-green)](LICENSE)
 
-Repo Pulse is a local Python dashboard built with FastAPI. Check how often
-a public GitHub project receives commits and publishes releases, and how
-long it takes to close issues and merge pull requests.
-If a lookup fails, Repo Pulse explains how to fix a rejected token, check
-permissions or wait out a rate limit.
+Repo Pulse is a local Python dashboard built with FastAPI. Enter a public
+GitHub repository to see recent commits, pull request (PR) merge times,
+issue closure times and release frequency.
+
+If a lookup fails, the dashboard shows how to [fix a rejected token](#check-your-github-token),
+[check permissions](#check-repository-permissions) or [wait out a rate limit](#github-api-rate-limit-reached).
+If only the closed PR request times out, you can still [use the other results](#partial-results).
 
 [Quickstart](#quickstart) · [Activity verdicts](#activity-verdicts) · [Maintenance](#maintenance) · [Optional GitHub token](#optional-github-token) · [Error recovery](#error-recovery) · [API and tests](#api-and-tests) · [Project docs](#project-docs)
 
@@ -30,15 +32,15 @@ terminal running.
 1. Open [localhost:8000](http://localhost:8000).
 2. Enter `psf/requests` or paste a URL such as `github.com/psf/requests`.
 3. Select **Check pulse**. Look for the repository name, a verdict and the summary cards.
-4. To check how quickly issues close or how often releases ship, choose
-   the relevant section under **Explore maintenance details**.
+4. Under **Explore maintenance details**, select **Load issue details**
+   or **Load release details** to see more.
 
 If you see an error, [find the matching dashboard message](#error-recovery).
 When you're done, press **Ctrl+C** in the terminal to stop the server.
 
-![Repo Pulse shows 21 active days, five linked authors, a median merge time of 2.5 days and a release 12 days ago](docs/images/dashboard.jpg)
-
 *All screenshots show the running app with simulated GitHub responses.*
+
+![Repo Pulse shows 21 active days, five linked authors, a median merge time of 2.5 days and a release 12 days ago](docs/images/dashboard.jpg)
 
 ## Activity verdicts
 
@@ -58,16 +60,19 @@ not affect the verdict.
 
 Read these measures alongside the verdict. A recent push can earn an
 **Active** label even when contributions have been waiting for months.
-Check the fetch time and the dates of the events behind each result.
-For example, a one-day median based on a single merge two years ago
-tells you little about how quickly a new contribution might land today.
+In this example, 42 of the last 50 closed PRs by update time merged,
+yet one open PR has gone 47 days without an update. Check the date range
+and sample size before drawing conclusions.
+
+![Pull requests and optional details show 42 merges, a six-day median issue closure time and a 30-day median interval between releases](docs/images/maintenance.jpg)
 
 - **Commit activity** shows the distribution of default-branch commit dates.
   Each bar covers 24 hours. A **+** means more commits exist beyond the
   first page. Repo Pulse hides incomplete charts and excludes dates outside
   the 30-day window. It flags undated commits that GitHub returned for
   that window and includes them in totals and participation.
-- **Contributors** shows the largest share of commits linked to one user.
+- **Top author share** shows the largest share of linked user commits
+  by a single author.
   This measures commit concentration. It cannot tell you how much work
   each person did or who maintains the project.
   Bots and unlinked authors are counted separately. On busy projects,
@@ -82,22 +87,14 @@ tells you little about how quickly a new contribution might land today.
 - **Time to merge** uses up to 50 closed PRs ordered by their last update.
   The median runs from creation to merge, including draft time. PRs closed
   without merging count toward the sample but don't affect the median.
+  Repo Pulse counts merges dated before PR creation separately and
+  excludes them from the statistics.
   The merge percentage uses the sampled closed PRs as its denominator.
   Neither measure tells you how quickly a reviewer first responded.
 
 If a repository disables pull requests, Repo Pulse skips both PR lists.
 It still shows commits and releases. The combined open item count cannot
 reliably tell you how many issues are open, so that count is unavailable.
-
-**Partial results** near the search box means the closed PR sample failed.
-Follow the link to see what went wrong. The other cards remain available.
-If the connection timed out, check your network, VPN and firewall. If
-GitHub was slow to respond, check [GitHub Status](https://www.githubstatus.com/).
-After service recovers and any wait ends, select **Check pulse** to
-refresh the summary.
-
-A merge dated before its PR was created is excluded from the statistics
-and counted separately.
 
 ### Explore maintenance details
 
@@ -116,7 +113,7 @@ there are more pages or some dates are unusable.
 
 - **Issues** start with the most recently updated closed items and exclude
   pull requests. A page with 99 PRs and one issue can show **100% (1 of 1)**.
-- **Releases** exclude drafts and prereleases. In the dashboard screenshot,
+- **Releases** exclude drafts and prereleases. In the maintenance screenshot,
   four of the five sampled releases fall within the past 365 days. The
   median uses the three gaps between those four publications. A partial
   annual count is a lower bound, and missing releases can change the median.
@@ -128,7 +125,10 @@ there are more pages or some dates are unusable.
 
 </details>
 
-A fresh summary normally costs five GitHub requests. Each additional
+### Requests and caching
+
+A fresh summary normally costs five GitHub requests, or three when
+the repository disables pull requests. Each additional
 section normally costs two, one to recheck public visibility and one to
 fetch the data. If two tabs ask the same server for the same summary or
 section at the same time, they share one lookup. Both see the same result
@@ -169,6 +169,8 @@ access, clear both values, restart and reload.
 Follow the dashboard message. A 502 can mean a rejected token or a GitHub
 outage. Open **API details** for the server's explanation when available.
 
+[Token errors](#check-your-github-token) · [Primary limit](#github-api-rate-limit-reached) · [Secondary limit](#github-secondary-rate-limit) · [Permissions](#check-repository-permissions) · [Partial results](#partial-results) · [Service delays](#github-service-delays) · [Other messages](#other-messages)
+
 If only an optional section fails, follow the message in that section.
 
 - **Repository name changed** — Verify the new public address on GitHub.
@@ -194,7 +196,7 @@ Check for extra spaces, expiration or revocation.
 4. Select **Retry issue details** or **Retry release details** in the
    failed section. If the summary failed, select **Check pulse** instead.
 
-[View the rejected token screen](docs/images/invalid-token.jpg).
+![A rejected token prompts the user to replace or remove it, restart the server and select Verify token](docs/images/invalid-token.jpg)
 
 **Authentication required** means the request went out without a token.
 Check that the repository opens while signed out of GitHub. If it does,
@@ -216,6 +218,13 @@ You've used up the primary quota. Wait for the countdown to end, then
 retry. If there's no countdown, **wait at least one minute** even if the
 button is enabled. If you're anonymous, you can [add a token](#optional-github-token)
 for a higher limit. Restart the server and reload the page after adding it.
+
+<details>
+<summary>Screenshot · Anonymous lookup with two minutes until the quota resets</summary>
+
+![The primary limit pauses lookups and offers a token setup guide for a higher quota](docs/images/primary-rate-limit.jpg)
+
+</details>
 
 ### GitHub secondary rate limit
 
@@ -267,13 +276,29 @@ After several failed sign-ins, wait before trying again.
 
 </details>
 
+### Partial results
+
+**Partial results** appears near the search box when a timeout,
+connection failure or GitHub server error affects only the closed PR
+sample. You can still read the other cards. Select **See recovery steps**
+to jump to the affected card. Invalid tokens, access failures and rate
+limits still block the whole summary.
+
+![A 35-second wait appears above the usable summary. Only the median PR merge time is unavailable among the four indicators.](docs/images/partial-results.jpg)
+
+For a connection timeout, check your network, VPN and firewall. If
+GitHub was slow to respond, check [GitHub Status](https://www.githubstatus.com/).
+Once service recovers and any wait ends, select **Check pulse** to
+refresh the summary.
+
 ### GitHub service delays
 
 If GitHub asks you to wait during an outage, the dashboard pauses new
-requests on that page. Reloading or switching tabs won't shorten the
-wait for the failed operation. For example, if issue details fail,
+requests on that page. The running server enforces the wait for the
+failed operation across reloads and tabs. For example, if issue details fail,
 another tab can still load release details. When the countdown ends,
-retry the failed request manually.
+retry the failed request manually. The server keeps these waits in
+memory and clears them on restart.
 
 ### Other messages
 

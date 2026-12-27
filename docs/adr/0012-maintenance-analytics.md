@@ -46,8 +46,10 @@ different maintenance practices.
 
 # Consequences
 
-A fresh summary normally costs five requests plus redirects. A failed
-request follows the same recovery flow as the other summary requests.
+A fresh summary normally costs five requests plus redirects. With
+[PRs disabled](0017-disabled-pull-requests.md), it takes three. A
+[temporary closed PR failure](0018-partial-merge-samples.md) preserves
+the other results. Other failures follow the usual recovery flow.
 A truncated sample cannot establish the full activity pattern. Linked
 authors exclude bots and unknown accounts. Draft time counts toward
 time to merge, and an old PR may reenter the sample after an update.
