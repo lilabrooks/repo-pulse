@@ -2,8 +2,10 @@
 
 ## 2026-12-26
 
-- Rechecked the release review after PR #35. The upgrade guide, stop
-  guidance and rename handling were already in place. Restored keyboard
+- Removed the standalone upgrade guide at Lila's request. The release
+  notes summarize the API changes.
+- Rechecked the release review after PR #35. The stop guidance and
+  rename handling were already in place. Restored keyboard
   focus after verification, retries and section loads, including when an
   action disappears. Initial keyboard probes pressed hidden buttons or
   matched the timer. Waiting for visible controls confirmed the bug on
@@ -15,14 +17,13 @@
 - With Lila's approval, proposed [ADR 0018](adr/0018-partial-merge-samples.md)
   for the exception to ADR 0012. A transient closed-list failure preserves
   the other results. Merges dated before creation are counted and excluded.
-  Overlapping callers share these responses without caching them. Updated
-  the migration example and v2.0.0 notes. No stored data needs migration.
+  Overlapping callers share these responses without caching them.
   ADR 0003 remains proposed.
 - All 222 offline tests and 121 Chromium tests passed. Compile and
   documentation mapping checks passed.
 
-- Prepared the [v2.0.0 release notes](releases/v2.0.0.md) and
-  [migration guide](migration-v2.md) for nullable counts and the new
+- Prepared the [v2.0.0 release notes](releases/v2.0.0.md) and an
+  upgrade guide for nullable counts and the new
   verdict in [ADR 0014](adr/0014-analytics-evidence.md). Updated OpenAPI
   to 2.0.0 and documented the verification header and error responses.
   The existing API validation, credential policy, cache and storage

@@ -15,10 +15,6 @@ permissions or wait out a rate limit.
 
 ## Quickstart
 
-**Upgrading from v1.0.0?** [Check the migration guide](docs/migration-v2.md)
-before updating. API clients need to handle unavailable totals and a new
-`unknown` verdict.
-
 Start without a token. You need Git, Python 3.12+ (`python3` with `venv`),
 `make`, a POSIX shell and internet access.
 
