@@ -232,18 +232,18 @@ def _repository_data(owner: str, repo: str, section: str | None = None) -> dict 
     key = f"{owner}/{repo}".lower()
     if section is not None:
         key += f"/{section}"
-    cached = cache.get(key)
-    if cached is not None:
-        return cached
-    started = cooldown.generation()
-    if section is None:
-        result = github.fetch_summary(owner, repo)
-        result["pulse"] = pulse.verdict(result)
-    else:
-        result = github.fetch_maintenance(owner, repo, section)
-    cooldown.succeeded(started)
-    cache.put(key, result)
-    return result
+
+    def load() -> dict:
+        started = cooldown.generation()
+        if section is None:
+            result = github.fetch_summary(owner, repo)
+            result["pulse"] = pulse.verdict(result)
+        else:
+            result = github.fetch_maintenance(owner, repo, section)
+        cooldown.succeeded(started)
+        return result
+
+    return cache.get_or_load(key, load)
 
 
 @app.get("/api/repo/{owner}/{repo}", response_model=dict)

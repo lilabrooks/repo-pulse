@@ -334,7 +334,21 @@ case-insensitive `owner/repo` (ADR 0002). Cache each successful maintenance
 section separately for 300 seconds using the repository and section.
 Preserve the spelling GitHub returns.
 Cache hits cost zero GitHub calls and responses may be up to 5 minutes stale.
-Errors are never cached. An optional `GITHUB_TOKEN` environment variable
+The lifetime begins when the successful result is stored. A hit preserves
+the original `fetched_at` and the deadline. An entry is still usable at
+exactly 300 seconds and expires once its age exceeds 300 seconds.
+Each cache read or write also removes up
+to eight expired entries, oldest first. Always reject an expired entry for
+the requested key, even if cleanup has not reached it.
+
+Within one server process, overlapping misses for the same key share one
+fetch, including its public visibility check and cooldown accounting.
+Other keys can load independently. Waiting callers receive the same result
+or error, including any retry guidance. Errors are never cached. A later
+manual retry can fetch again once any shared wait ends. Verification and
+local status requests stay separate. See [ADR 0015](../adr/0015-concurrent-lookups.md).
+
+An optional `GITHUB_TOKEN` environment variable
 (see `.env.example`) raises the upstream rate limit. It is attached as a
 Bearer header and must never appear in tracked files.
 

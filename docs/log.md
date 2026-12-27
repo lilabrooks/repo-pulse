@@ -2,6 +2,17 @@
 
 ## 2026-12-26
 
+- Combined simultaneous lookups for the same summary or maintenance
+  section. One fetch supplies the result or error to all waiting callers.
+  Cache reads and writes now reclaim expired entries in batches of eight.
+  Proposed [ADR 0015](adr/0015-concurrent-lookups.md) for the cache change
+  flagged by OKF. The API spec and mapping now cover the concurrent HTTP
+  tests. ADR 0003 remains proposed.
+- All 207 offline tests and 113 Chromium tests passed with mocked GitHub
+  responses. Two tabs shared five calls for a cold summary and two per
+  optional section. Verified shared throttling, manual retry, independent
+  expiry and cleanup. The existing Starlette test client warning remains.
+
 - Clarified how to recover from a token error without losing expanded
   results and how the release sample relates to the 365-day metrics.
   Updated [ADR 0002](adr/0002-in-memory-ttl-cache.md) to explain separate
