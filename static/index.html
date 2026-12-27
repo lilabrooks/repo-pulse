@@ -22,6 +22,7 @@
       <button id="verify-token" class="outline" type="button">Verify token</button>
     </div>
   </header>
+  <p id="verification-note" class="sub" hidden>Verified at the last check only. After changing tokens, select Verify token again.</p>
   <p class="sub">Vital signs for any public GitHub repository.</p>
 
   <form id="repo-form" autocomplete="off">
@@ -37,7 +38,7 @@
       <ol id="recovery-steps"></ol>
     </div>
     <div id="cooldown" hidden>
-      <span>Retry in <strong id="countdown" role="timer"></strong></span>
+      <span><span id="wait-label">Retry in</span> <strong id="countdown" role="timer"></strong></span>
       <time id="retry-time"></time>
     </div>
     <div class="actions">

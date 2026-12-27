@@ -44,7 +44,8 @@ FastAPI serves the HTML, CSS, and JavaScript directly. Press Ctrl+C to stop it.
 - **Repeat lookups** — A fresh summary normally takes four GitHub REST
   API calls. Following a redirect adds a call for each hop.
   Repo Pulse caches the summary in memory for five minutes. Repeating the
-  same query during that time uses no additional GitHub requests.
+  same query during that time uses no additional GitHub requests, even if
+  the capitalization of the owner or repository name changes.
 
 ### Activity verdicts
 
@@ -62,7 +63,7 @@ and does not affect the verdict.
 
 For a higher primary request limit, export `GITHUB_TOKEN` in your shell or set
 it in `.env`. If you don't have a local file, copy `.env.example` to `.env`.
-An assignment in `.env` overrides a shell export when you start the server
+Even a blank assignment in `.env` overrides a shell export when you start the server
 with `make run`. After a change, stop the server with Ctrl+C and restart it
 with `make run`. Keep the token out of Git and the browser.
 [GitHub's token guide](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
@@ -70,11 +71,14 @@ explains how to create or replace a personal access token.
 
 **Token configured** means the server found a value. Select **Verify token**
 to check it with GitHub. **Token verified** confirms that GitHub accepted
-the token for the account check. A repository can still require additional
+the token at the last account check. After replacing a token, verify again.
+The page cannot detect a swap between two configured tokens.
+A repository can still require additional
 permissions. With no token, the dashboard shows **Anonymous** and verification
-uses no GitHub requests. After a successful lookup the dashboard checks the
-server's token configuration again. Even a cached lookup can refresh this
-badge, but only **Verify token** checks the token with GitHub. If you try
+uses no GitHub requests. A failed lookup can also detect token removal.
+An unrelated failure keeps **Token invalid** while a token is configured.
+Even a cached success can return the badge to **Token configured**.
+Only **Verify token** checks the account with GitHub. If you try
 to verify during an active server cooldown, Repo Pulse returns the remaining
 wait without contacting GitHub. Wait for the countdown to end before retrying.
 
@@ -108,7 +112,9 @@ keeps showing its last result until you edit the address or run another lookup.
   repository URL or configure a personal access token.
 - **Quota exhausted (503).** Wait until the countdown ends. The local time
   shows when to retry. GitHub can specify a minimum wait without giving a
-  quota reset time. If there’s no countdown, try again later.
+  quota reset time. If there’s no countdown, wait at least one minute
+  before retrying. This is a precaution. The button stays available
+  because the server has no reliable deadline to enforce.
   If you hit the limit while anonymous, you can set `GITHUB_TOKEN`
   for a higher limit. Restart with `make run`, then **reload the dashboard**
   to pick up the new configuration before checking the repository again.
@@ -116,7 +122,8 @@ keeps showing its last result until you edit the address or run another lookup.
   the countdown. Without timing information the first wait is one minute.
   Repeated limits double the wait up to 15 minutes. Longer GitHub deadlines
   always take precedence. After three failed retries, stop and investigate
-  other GitHub traffic before trying again.
+  other GitHub traffic. Once that traffic is under control and the wait
+  has ended, select **Check pulse** or **Verify token** once.
 - **GitHub service error or timeout (502 or 504).** Check [GitHub Status](https://www.githubstatus.com/)
   for an incident. Wait for the service to recover and any countdown to end,
   then select **Retry lookup** or **Retry verification**.
@@ -137,6 +144,8 @@ page can clear the display, but an early request returns the remaining wait
 without contacting GitHub. Cached results and local token status remain
 available. Restarting the server clears its in-memory state.
 When a wait applies, the dashboard shows a countdown and a local deadline.
+A delayed limit from an earlier lookup can pause requests while the page
+keeps the current error's instructions visible.
 If you edit the address during a lookup countdown, select **Check pulse**
 when the countdown ends to check the new address. Retries are always manual.
 Repo Pulse only caches successful lookups.

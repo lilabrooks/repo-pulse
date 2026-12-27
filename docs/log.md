@@ -2,6 +2,34 @@
 
 ## 2026-12-26
 
+- Consolidated the two follow-up reviews at `6749ec3`. Compare exact
+  overlapping deadlines, use a valid GitHub response date for quota resets
+  and count suspend time on supported clocks. Protect cache expiry and
+  reuse summaries across case variants. The OKF suggestion flagged cache
+  files. These corrections preserve ADR 0002's process-local five-minute
+  policy and ADR 0011's shared waits. Primary exhaustion without usable
+  timing gets one-minute advice only. A primary limit after expiry breaks
+  a consecutive secondary streak.
+- Keep current repair instructions when older requests return limits.
+  Refresh local configuration after lookup failures, preserve known
+  rejection on unrelated failures and describe verification as the last
+  account check. Keep the specified cached-success badge. A replacement
+  token still requires explicit verification. Clarified stop actions,
+  announced successful lookups, rejected unusable text, dates, links and
+  JSON before caching, and refreshed examples. No new API fields,
+  credential tracking or ADR changes. Reload still clears the form.
+  The behavior of disabled pull requests on GitHub remains unverified.
+- All 206 original tests passed with four deliberate regressions in a
+  disposable copy. New assertions caught all four. The updated app passed
+  148 core and 79 Chromium tests with GitHub mocked, including a three-tab
+  overlap, clock skew, token removal and stop guidance for both operations.
+  Compile, changed-file Ruff, diff and OKF checks passed after resolving
+  lint findings and updating the mapped specs. A scratch screenshot run
+  initially imported the archived app. Repeated it against the checkout
+  and verified the captures. The Starlette deprecation warning and unmapped
+  local CodeGraph path remain. Sleep was simulated. No live credentials,
+  real GitHub failures or screen reader were used.
+
 - Lila Brooks accepted ADR 0011 for GitHub cooldowns, validation and diagnostics, implemented in PRs #17–#19. Updated the decision index and both agent playbooks. The documentation audit clarified cache expiry, retry timing, redirect costs, blocked token verification and display errors in the README, API spec and decisions. ADR 0003 remains proposed and unimplemented. The OKF helper flagged caching because ADR 0002 was edited. The cache policy and implementation are unchanged.
 
 - The first CodeQL check on PR #19 flagged a hostname substring assertion in the new connection timeout test. Strengthened the assertion to compare the complete expected guidance. No scanner rule, production logic or branch protection changed.

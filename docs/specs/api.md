@@ -89,7 +89,7 @@ Errors:
 - GitHub 401 without credentials → HTTP 502, `authentication_required`. Explain that the request was anonymous.
 - Rate limits on any upstream call -> HTTP 503. A 403 or 429 with zero remaining requests signals an exhausted primary quota. Only for anonymous primary exhaustion, suggest setting `GITHUB_TOKEN`, restarting with `make run` and reloading the dashboard.
 - A secondary-limit message on 403 or 429, a 429 without a depleted quota, or a 403 with `Retry-After` and no depleted quota -> HTTP 503 with wait guidance. An unrelated 403 alone does not indicate throttling.
-- Show a positive `Retry-After` in seconds. When the primary quota is exhausted, show a future `X-RateLimit-Reset` timestamp in UTC. If both apply, wait for the later time. Without usable timing, wait at least one minute for secondary limits or retry later for primary exhaustion.
+- Show a positive `Retry-After` in seconds. When the primary quota is exhausted, show a future `X-RateLimit-Reset` timestamp in UTC. If both apply, wait for the later time. Compare the reset with the response's valid HTTP `Date` when available, otherwise use local UTC. Without usable timing, enforce the initial one-minute wait for secondary limits. For primary exhaustion, advise waiting at least one minute and leave retry manual without returning a deadline.
 
 Both kinds of throttling return a `code` of `primary_rate_limit` or
 `secondary_rate_limit` and an `authenticated` boolean indicating whether
@@ -106,8 +106,10 @@ unknown. The client never needs to parse a deadline from prose.
 The server checks the remaining wait before each outbound GitHub request.
 An early attempt returns a 503 with the remaining whole seconds rounded up.
 It spends no quota and does not extend the wait. Local status and cached
-summaries bypass the guard. The longest overlapping deadline applies. This
-state lives in one process and clears on restart.
+summaries bypass the guard. Compare overlapping deadlines before rounding
+to retain the full later wait. This state lives in one process and clears
+on restart. The cooldown and cache use elapsed time including system sleep
+on macOS and systems with `CLOCK_BOOTTIME`, with a monotonic fallback elsewhere.
 
 For primary limits, `reset_elapsed` distinguishes a past timestamp from a
 missing or unusable one. A positive delay can apply without a known reset.
@@ -115,7 +117,9 @@ For secondary limits, `attempts` starts at one and `stop` becomes true after
 three unsuccessful manual retries. Double the preceding wait up to 900
 seconds, always honoring a longer GitHub delay. Concurrent failures within
 the same wait count once. A successful fresh operation clears the streak,
-as do 15 idle minutes after expiry. See [ADR 0011](../adr/0011-recovery-policy.md).
+as do 15 idle minutes after expiry. A new primary limit after expiry
+interrupts the sequence of consecutive secondary failures.
+See [ADR 0011](../adr/0011-recovery-policy.md).
 
 The responses above retain their existing `detail` field. The dashboard adds
 the same editing instructions to every repository 404. A missing latest
@@ -136,9 +140,10 @@ from an invalid token without matching message text.
 | Unexpected HTTP response, invalid JSON or unusable summary | 502 | `github_response` | Check GitHub Status, confirm the public repository URL for a lookup and try again. |
 
 Apply the public visibility check first. Before caching, require usable
-repository names, a GitHub HTTPS repository link, nonnegative integer counts
-and valid types for optional display fields. Validate timestamps with time
-zones when present. Reject incomplete release records. These errors never
+repository names, a GitHub HTTPS link matching the returned full name,
+nonnegative integer counts and UTF-8 encodable display strings. Require
+zoned timestamps with a `T` separator when present. Reject invalid JSON
+and incomplete release records. These errors never
 populate the cache and a corrected response can succeed on a fresh lookup.
 
 Access denials include `authenticated`. When GitHub explicitly requires SSO
@@ -175,7 +180,12 @@ Serves the dashboard `static/index.html`. Static assets are mounted under `/stat
 
 On a cache miss, require GitHub repository metadata with both `visibility: "public"` and `private: false` before fetching pull requests, releases or commits, even with an authenticated request. Reject other responses using the generic 404 above. Cached public summaries can remain available until expiry if visibility changes. See [ADR 0006](../adr/0006-public-repository-visibility.md).
 
-Successful summaries are cached in process memory for 300 seconds per `owner/repo` (ADR 0002), so repeated queries cost zero GitHub calls and responses may be up to 5 minutes stale. Errors are never cached. An optional `GITHUB_TOKEN` environment variable (see `.env.example`) raises the upstream rate limit; it is attached as a Bearer header and must never appear in tracked files.
+Successful summaries are cached in process memory for 300 seconds per
+case-insensitive `owner/repo` (ADR 0002). Preserve the spelling GitHub returns.
+Cache hits cost zero GitHub calls and responses may be up to 5 minutes stale.
+Errors are never cached. An optional `GITHUB_TOKEN` environment variable
+(see `.env.example`) raises the upstream rate limit. It is attached as a
+Bearer header and must never appear in tracked files.
 
 # Testability
 

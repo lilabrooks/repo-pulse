@@ -1,10 +1,12 @@
 """Run the real FastAPI app with a local GitHub double for browser checks."""
 
 import argparse
+import json
 import threading
 import time
 from collections import Counter
 from contextlib import contextmanager
+from email.utils import formatdate
 from functools import partial
 
 import httpx
@@ -22,6 +24,7 @@ class FakeGitHub:
         self.calls = Counter()
         self.verification = 200
         self.elapsed = 0.0
+        self.late_delay = 30
         self.late_started = threading.Event()
         self.release_late = threading.Event()
 
@@ -78,6 +81,13 @@ class FakeGitHub:
                 headers["Retry-After"] = "75"
                 return httpx.Response(403, headers=headers, json={"message": "Secondary rate limit"})
             return httpx.Response(403, headers=headers)
+        if name == "clock-skew":
+            now = int(time.time()) + 3600
+            return httpx.Response(403, headers={
+                "Date": formatdate(now, usegmt=True),
+                "X-RateLimit-Remaining": "0",
+                "X-RateLimit-Reset": str(now + 600),
+            })
         if name in ("past-reset", "bad-reset", "delay-only"):
             headers = {"X-RateLimit-Remaining": "0"}
             if name == "delay-only":
@@ -90,7 +100,7 @@ class FakeGitHub:
         if name == "late-limit":
             self.late_started.set()
             assert self.release_late.wait(timeout=10), "Expected second lookup to finish"
-            return httpx.Response(429, headers={"Retry-After": "30"})
+            return httpx.Response(429, headers={"Retry-After": str(self.late_delay)})
         if name == "short-limit":
             return httpx.Response(429, headers={"Retry-After": "3"})
         if name == "fallback":
@@ -123,6 +133,12 @@ class FakeGitHub:
                 metadata["pushed_at"] = "hidden-date"
             elif name == "invalid-link":
                 metadata["html_url"] = "https://example.com/hidden-link"
+            elif name == "mismatched-link":
+                metadata["html_url"] = "https://github.com/octo/different"
+            elif name == "bad-text":
+                return httpx.Response(200, text=json.dumps({**metadata, "description": "\ud800"}))
+            elif name == "bad-integer":
+                return httpx.Response(200, text='{"count":' + "9" * 5000 + "}")
         return httpx.Response(200, json=metadata)
 
 

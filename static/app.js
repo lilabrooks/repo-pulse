@@ -48,8 +48,9 @@ function render(data) {
   setText("stat-issues", data.issues.open_issues.toLocaleString());
   setText("stat-prs", data.issues.open_prs.toLocaleString());
   setText("stat-commits", data.activity.commits_last_30d.toLocaleString());
+  const date = data.release?.published_at;
   setText("stat-release", data.release
-    ? data.release.tag + " (" + (data.release.published_at || "").slice(0, 10) + ")"
+    ? data.release.tag + (date ? " (" + date.slice(0, 10) + ")" : "")
     : "none");
   setText("stat-license", data.repo.license || "none detected");
   document.getElementById("repo-link").href = data.repo.html_url;
@@ -78,9 +79,10 @@ function setAuth(state) {
   };
   auth.dataset.state = state;
   auth.textContent = labels[state];
+  document.getElementById("verification-note").hidden = state !== "verified";
 }
 
-async function loadAuth(lookupId = null) {
+async function loadAuth(lookupId = null, failed = false) {
   let state = "unknown";
   try {
     const response = await fetch("/api/auth/status");
@@ -94,8 +96,9 @@ async function loadAuth(lookupId = null) {
     if (!auth.dataset.state) setAuth(state);
     return;
   }
-  if (lookupId !== requestId || state === "unknown") return;
+  if (lookupId !== requestId) return;
   // A lookup can hit the cache. Only explicit verification proves token validity.
+  if (failed && auth.dataset.state === "invalid" && state !== "anonymous") return;
   if (state === "configured" && auth.dataset.state === "verified") return;
   setAuth(state);
 }
@@ -107,6 +110,7 @@ function updateControls() {
 // The server determines the wait. Count down against a deadline so background
 // tabs don't extend the wait, and never submit a request on the user's behalf.
 function startCooldown(seconds, stop) {
+  if (!Number.isSafeInteger(seconds) || seconds <= 0 || seconds > 9999999999) return;
   deadline = Math.max(deadline, Date.now() + seconds * 1000);
   if (timer !== null) clearInterval(timer);
   const until = new Date(deadline);
@@ -116,6 +120,8 @@ function startCooldown(seconds, stop) {
     month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit",
   });
   cooldown.hidden = false;
+  setText("wait-label", stop ? "Wait remaining" :
+    recovery.dataset.timed === "true" ? "Retry in" : "GitHub rate limit · Wait remaining");
   function tick() {
     const left = Math.ceil((until.getTime() - Date.now()) / 1000);
     if (left <= 0) {
@@ -124,6 +130,7 @@ function startCooldown(seconds, stop) {
       cooldown.hidden = true;
       deadline = 0;
       status.textContent = stop ? "Check other GitHub traffic before starting another request."
+        : recovery.dataset.timed !== "true" ? "The GitHub wait has ended. Follow the recovery steps below."
         : retry.hidden ? "Select Check pulse to look up the current address."
         : "The recommended wait has ended. " + retry.textContent + " when ready.";
       updateControls();
@@ -170,22 +177,25 @@ function guidance(httpStatus, body, verifying) {
     case "primary_rate_limit":
       return ["GitHub API rate limit reached", [
         wait ? "Wait until the countdown ends, then retry."
-          : body.reset_elapsed ? "The reported reset time has passed. Check your clock and retry later."
-          : "No reliable reset time is available. Wait before retrying.",
+          : body.reset_elapsed ? "The reported reset time has passed. Check your clock and wait at least one minute before retrying."
+          : "No reliable reset time is available. Wait at least one minute before retrying.",
         body.authenticated
           ? "Pause other tools that share your GitHub quota."
-          : "For a higher limit, set GITHUB_TOKEN in .env or your shell, restart with make run, then reload this page.",
+          : "For a higher limit, set GITHUB_TOKEN in .env or your shell, restart with make run, then reload this page. " +
+            "Even a blank assignment in .env overrides the shell.",
       ], body.authenticated ? ["retry", "rate-docs"] : ["retry", "rate-docs", "token-docs"]];
     case "secondary_rate_limit":
       if (body.stop) {
         return ["GitHub keeps limiting requests", [
           "Stop retrying. Three retries have failed.",
-          "Pause other tools using GitHub. Check their request frequency before trying again later.",
+          "Pause other tools using GitHub and check how often they send requests.",
+          "Once the traffic is under control and the wait has ended, select " +
+            (verifying ? "Verify token" : "Check pulse") + " once.",
         ], ["rate-docs"]];
       }
       return ["GitHub secondary rate limit", [
         "Pause GitHub requests and wait until the countdown ends before retrying.",
-        "Repo Pulse increases the wait for repeated limits. Pause other tools using GitHub.",
+        "Pause other tools using GitHub. Repeated limits can increase the wait.",
       ], ["retry", "rate-docs"]];
     case "access_denied": {
       if (body.sso_required) {
@@ -269,12 +279,14 @@ function showRecovery([title, steps, controls], detail = "", wait = 0, stop = fa
   details.open = false;
   details.hidden = !detail;
   setText("recovery-detail", detail);
-  if (Number.isSafeInteger(wait) && wait > 0 && wait <= 9999999999) startCooldown(wait, stop);
+  recovery.dataset.timed = String(wait > 0);
+  if (wait) startCooldown(wait, stop);
+  else if (timer !== null) setText("wait-label", "GitHub rate limit · Wait remaining");
   recovery.hidden = false;
 }
 
 function useCurrentAddress() {
-  if (retryVerification || retry.hidden) return;
+  if (retryVerification || retry.hidden || recovery.dataset.timed !== "true") return;
   retry.hidden = true;
   document.querySelector("#recovery-steps li").textContent =
     "Wait until the countdown ends, then select Check pulse for the current address.";
@@ -321,9 +333,14 @@ async function request(verifying) {
     if (id !== requestId) {
       // Discard obsolete results, but a GitHub limit affects newer work too.
       if (response.status === 503 && body?.retry_after_seconds) {
-        showRecovery(guidance(response.status, body, retryVerification),
-          body.detail, body.retry_after_seconds, body.stop);
-        useCurrentAddress();
+        if (recovery.hidden) {
+          showRecovery(guidance(response.status, body, retryVerification),
+            body.detail, body.retry_after_seconds, body.stop);
+          useCurrentAddress();
+        } else {
+          // Keep the current remedy, actions and API details alongside the wait.
+          startCooldown(body.retry_after_seconds, body.stop);
+        }
         updateControls();
       }
       return;
@@ -331,6 +348,7 @@ async function request(verifying) {
     if (!response.ok || !body) {
       if (verifying) setAuth("unknown");
       showRecovery(guidance(response.status, body, verifying), body?.detail, body?.retry_after_seconds, body?.stop);
+      if (!verifying && body?.code !== "invalid_token") loadAuth(id, true);
     } else if (!verifying) {
       try {
         render(body);
@@ -341,7 +359,7 @@ async function request(verifying) {
         ], ["retry"]]);
         return;
       }
-      status.textContent = "";
+      status.textContent = "Loaded " + body.repo.full_name + ". Pulse is " + body.pulse.verdict + ".";
       loadAuth(id);
     } else if (body.status === "verified") {
       setAuth("verified");
