@@ -68,7 +68,7 @@ Fetches the repository from the GitHub REST API v3 and returns a normalized summ
     "license": "MIT"
   },
   "issues": {"open_issues": 8, "open_prs": 4, "longest_inactivity_days": 28},
-  "pull_requests": {"sample_size": 12, "merged": 9, "closed_unmerged": 3, "median_merge_seconds": 5400},
+  "pull_requests": {"sample_size": 12, "merged": 9, "closed_unmerged": 3, "median_merge_seconds": 5400, "partial": false},
   "release": {"tag": "v1.2.3", "name": "One point two three", "published_at": "2026-06-30T12:00:00Z", "age_days": 9},
   "activity": {
     "commits_last_30d": 3, "last_push": "2026-07-07T09:00:00Z",
@@ -105,7 +105,8 @@ The same visibility, cooldown, error and cache rules govern the whole lookup.
 - Fetch up to 50 closed PRs sorted by most recent update. Report the number
   sampled and how many merged or closed without merging. Take the median
   of elapsed seconds from creation to merge among merges only. Without
-  merges, return `null` for the median.
+  merges, return `null` for the median. Set `pull_requests.partial` when
+  GitHub indicates another page of closed PRs.
 - A next page of commits sets `commits_truncated`. Aggregate committer
   timestamps into 30 rolling 24-hour buckets, oldest first. Count nonempty
   buckets as active days. Missing or out-of-window timestamps leave both
@@ -183,7 +184,7 @@ populate the cache and a corrected response can succeed on a fresh lookup.
 Access denials include `authenticated`. When GitHub explicitly requires SSO
 for a credentialed request, return `sso_required: true` and omit the header
 URL. Otherwise a credentialed repository denial includes a read `permission`.
-Use a single recognized read hint (Metadata, Pull requests or Contents) from
+Use a single recognized read hint (Metadata, Pull requests, Issues or Contents) from
 `X-Accepted-GitHub-Permissions`, falling back to the endpoint hint for other
 values. Verification has no repository permission to recommend. Repeated
 failed sign-ins are a possible reason for a temporary denial. Check rate
@@ -206,16 +207,82 @@ Never include token values, exception text or raw upstream error bodies.
 The app does not automatically retry. See [ADR 0005](../adr/0005-github-recovery-guidance.md),
 [ADR 0007](../adr/0007-repository-error-recovery.md) and [ADR 0010](../adr/0010-guided-recovery.md).
 
+## GET /api/maintenance/{owner}/{repo}/{section}
+
+Fetch one optional section. The dashboard requests each independently.
+Accept only `issues` and `releases` for the section. Other values return
+HTTP 400 with `invalid_section` before any cache or GitHub access.
+Use the same repository validation, public visibility check, manual retry
+policy and error responses as a summary. On a cache miss, fetch metadata
+again even if the summary is cached. After confirming public visibility,
+fetch at most one page for the requested section. Each request follows
+the same redirect rules as a summary. Return only the verified repository
+name and aggregate values. See [ADR 0013](../adr/0013-optional-maintenance-details.md).
+
+### Issue closure
+
+`GET /api/maintenance/octo/hello/issues`
+
+```json
+{
+  "full_name": "octo/hello",
+  "enabled": true,
+  "sample_size": 20,
+  "closed_within_7d": 12,
+  "median_close_seconds": 259200,
+  "partial": false
+}
+```
+
+If GitHub reports issues disabled, skip the list request. Return
+`enabled: false`, zero counts and a null median. Otherwise request up to
+100 [closed items](https://docs.github.com/en/rest/issues/issues#list-repository-issues)
+ordered by most recent update. Exclude every row containing `pull_request`
+before counting issues. Use the elapsed seconds from creation to closure
+to calculate the median and count durations of at most seven days.
+An empty sample has no median. A closure need not indicate a fix.
+
+### Release frequency
+
+`GET /api/maintenance/octo/hello/releases`
+
+```json
+{
+  "full_name": "octo/hello",
+  "sample_size": 9,
+  "releases_last_year": 6,
+  "median_interval_seconds": 3456000,
+  "partial": false
+}
+```
+
+Read at most 100 [GitHub releases](https://docs.github.com/en/rest/releases/releases#list-releases).
+Exclude drafts and prereleases. The sample size counts usable stable
+releases across the page. Restrict the count and interval calculation
+to publication times within the past 365 days. Sort those times and
+take the median of the consecutive gaps in seconds. Fewer than two
+qualifying dates yield a null median.
+
+For both sections, `sample_size` counts the usable rows after exclusions.
+Mark `partial` if a next page exists, required dates are missing, or a
+closure or publication is in the future. Exclude those undated or future
+rows. A closure before creation or an invalid timestamp gives
+`github_response`. An incomplete sample can establish only a lower
+bound on the total. Calculate medians only within the sample.
+A failed section returns its own HTTP error and never enters the cache.
+
 ## GET /
 
 Serves the dashboard `static/index.html`. Static assets are mounted under `/static/`.
 
 # Caching and rate limits
 
-On a cache miss, require GitHub repository metadata with both `visibility: "public"` and `private: false` before fetching pull requests, releases or commits, even with an authenticated request. Reject other responses using the generic 404 above. Cached public summaries can remain available until expiry if visibility changes. See [ADR 0006](../adr/0006-public-repository-visibility.md).
+On a cache miss, require GitHub repository metadata with both `visibility: "public"` and `private: false` before fetching issues, pull requests, releases or commits, even with an authenticated request. Reject other responses using the generic 404 above. Cached public summaries can remain available until expiry if visibility changes. See [ADR 0006](../adr/0006-public-repository-visibility.md).
 
 Successful summaries are cached in process memory for 300 seconds per
-case-insensitive `owner/repo` (ADR 0002). Preserve the spelling GitHub returns.
+case-insensitive `owner/repo` (ADR 0002). Cache each successful maintenance
+section separately for 300 seconds using the repository and section.
+Preserve the spelling GitHub returns.
 Cache hits cost zero GitHub calls and responses may be up to 5 minutes stale.
 Errors are never cached. An optional `GITHUB_TOKEN` environment variable
 (see `.env.example`) raises the upstream rate limit. It is attached as a

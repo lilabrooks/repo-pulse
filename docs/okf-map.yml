@@ -6,6 +6,11 @@
 # `*` as an alias marker.
 
 mappings:
+  - source: "tests/test_maintenance.py"
+    docs:
+      - "docs/specs/api.md"
+      - "docs/adr/0013-optional-maintenance-details.md"
+
   - source: "tests/test_cache.py"
     docs:
       - "docs/specs/api.md"
@@ -28,6 +33,7 @@ mappings:
 
   - source: "app/**"
     docs:
+      - "docs/adr/0013-optional-maintenance-details.md"
       - "docs/adr/0012-maintenance-analytics.md"
       - "docs/adr/0011-recovery-policy.md"
       - "docs/adr/0010-guided-recovery.md"
@@ -40,6 +46,7 @@ mappings:
 
   - source: "tests/test_repo_api.py"
     docs:
+      - "docs/adr/0013-optional-maintenance-details.md"
       - "docs/adr/0012-maintenance-analytics.md"
       - "docs/adr/0010-guided-recovery.md"
       - "docs/specs/api.md"
@@ -49,6 +56,7 @@ mappings:
 
   - source: "static/**"
     docs:
+      - "docs/adr/0013-optional-maintenance-details.md"
       - "docs/adr/0012-maintenance-analytics.md"
       - "docs/adr/0011-recovery-policy.md"
       - "docs/adr/0010-guided-recovery.md"
@@ -57,6 +65,7 @@ mappings:
 
   - source: "tests/test_frontend.py"
     docs:
+      - "docs/adr/0013-optional-maintenance-details.md"
       - "docs/adr/0012-maintenance-analytics.md"
       - "docs/specs/frontend.md"
       - "docs/adr/0007-repository-error-recovery.md"
@@ -68,6 +77,7 @@ mappings:
 
   - source: "browser_tests/**"
     docs:
+      - "docs/adr/0013-optional-maintenance-details.md"
       - "docs/adr/0012-maintenance-analytics.md"
       - "docs/adr/0011-recovery-policy.md"
       - "docs/specs/frontend.md"

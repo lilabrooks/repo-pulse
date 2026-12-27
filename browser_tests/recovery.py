@@ -856,3 +856,223 @@ def test_incomplete_commit_dates_and_unmerged_pr_do_not_imply_zero_time(browser)
         expect(page.locator("#author-exclusions")).to_contain_text("1 unlinked commit")
         expect(page.locator("#pr-unmerged")).to_have_text("1")
         expect(page.locator("#merge-time")).to_have_text("No merges")
+
+
+def test_maintenance_details_are_optional_and_cached_on_mobile(browser):
+    with dashboard(browser) as (page, fake):
+        page.set_viewport_size({"width": 320, "height": 720})
+        lookup(page, "analytics")
+        expect(page.locator("#indicators")).to_be_visible()
+        expect(page.locator("#issues-details")).to_be_hidden()
+        expect(page.locator("#releases-details")).to_be_hidden()
+        assert fake.calls.total() == 5
+        for attempt in range(2):
+            if attempt:
+                lookup(page, "analytics")
+                expect(page.locator("#repo-name")).to_have_text("octo/analytics")
+            page.locator("#load-issues").click()
+            expect(page.locator("#issues-details")).to_be_visible()
+            expect(page.locator("#issue-sample")).to_have_text("4 closed issues")
+            expect(page.locator("#close-time")).to_have_text("6 days")
+            # Three closures in <=7 days, including the boundary. Exclude a PR.
+            expect(page.locator("#closed-week")).to_have_text("75% (3 of 4)")
+            if not attempt:
+                assert fake.calls.total() == 7
+                assert fake.calls["/repos/octo/analytics/releases"] == 0
+            page.locator("#load-releases").click()
+            # Exclude draft and prerelease, then restrict the gap calculation to one year.
+            expect(page.locator("#releases-details")).to_be_visible()
+            expect(page.locator("#release-sample")).to_have_text("5 stable releases")
+            expect(page.locator("#release-count")).to_have_text("4")
+            expect(page.locator("#release-interval")).to_have_text("30 days")
+            expect(page.locator("#issues-details")).to_be_visible()
+            assert fake.calls.total() == 9
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.locator("#load-issues").click()
+            expect(page.locator("#issues-details")).to_be_hidden()
+            expect(page.locator("#releases-details")).to_be_visible()
+            page.locator("#load-issues").click()
+            expect(page.locator("#issues-details")).to_be_visible()
+            assert fake.calls.total() == 9
+
+
+@pytest.mark.parametrize("name, issue_note, release_note", [
+    ("disabled", "Issues are disabled", "No stable releases"),
+    ("empty", "No closed issues", "No stable releases"),
+    ("busy", "Partial sample", "Partial sample"),
+    ("incomplete", "Unavailable", "Unavailable"),
+])
+def test_maintenance_details_disclose_limits(browser, name, issue_note, release_note):
+    with dashboard(browser) as (page, fake):
+        lookup(page, name)
+        page.locator("#load-issues").click()
+        expect(page.locator("#issues-details")).to_contain_text(issue_note)
+        page.locator("#load-releases").click()
+        expect(page.locator("#releases-details")).to_contain_text(release_note)
+        if name == "busy":
+            expect(page.locator("#pr-sample")).to_contain_text("Partial sample")
+            expect(page.locator("#release-count")).to_have_text("At least 4")
+        elif name == "disabled":
+            assert fake.calls[f"/repos/octo/{name}/issues"] == 0
+        elif name == "incomplete":
+            expect(page.locator("#release-count")).to_have_text("Unavailable")
+            expect(page.locator("#closed-week")).to_have_text("Unavailable")
+        else:
+            expect(page.locator("#release-count")).to_have_text("0")
+
+
+def test_maintenance_details_single_release_has_no_interval(browser):
+    with dashboard(browser) as (page, _):
+        lookup(page, "details-single")
+        page.locator("#load-releases").click()
+        expect(page.locator("#release-count")).to_have_text("1")
+        expect(page.locator("#release-interval")).to_have_text("Unavailable")
+
+
+@pytest.mark.parametrize("name, section, remedy", [
+    ("details-denied", "issues", "read access to Issues"),
+    ("details-contents", "releases", "read access to Contents"),
+    ("details-token", "issues", "GITHUB_TOKEN"),
+    ("details-outage", "issues", "GitHub Status"),
+    ("details-missing", "issues", "repository"),
+])
+def test_maintenance_details_recover_independently(browser, name, section, remedy):
+    with dashboard(browser, "valid") as (page, fake):
+        sibling = "releases" if section == "issues" else "issues"
+        lookup(page, name)
+        page.locator(f"#load-{sibling}").click()
+        expect(page.locator(f"#{sibling}-details")).to_be_visible()
+        button = page.locator(f"#load-{section}")
+        button.click()
+        error = page.locator(f"#{section}-error")
+        expect(error).to_be_visible()
+        expect(error).to_contain_text(re.compile(remedy, re.I))
+        expect(page.locator("#repo-name")).to_have_text(f"octo/{name}")
+        expect(page.locator("#dashboard")).to_be_visible()
+        expect(page.locator(f"#{sibling}-details")).to_be_visible()
+        if name == "details-token":
+            expect(page.locator("#auth-status")).to_have_text("Token invalid")
+            page.locator("#verify-token").click()
+            expect(page.locator("#auth-status")).to_have_text("Token verified")
+            expect(page.locator(f"#{sibling}-details")).to_be_visible()
+        expect(button).to_contain_text("Retry")
+        button.click()
+        expect(page.locator(f"#{section}-details")).to_be_visible()
+        expect(error).to_be_hidden()
+        assert fake.calls[f"/repos/octo/{name}/{section}"] == 2
+        assert fake.calls[f"/repos/octo/{name}/{sibling}"] == 1
+        assert fake.calls[f"/repos/octo/{name}/commits"] == 1
+
+
+@pytest.mark.parametrize("name", ["details-limit", "details-primary", "details-delay"])
+def test_maintenance_details_wait_for_targeted_manual_retry(browser, name):
+    with dashboard(browser) as (page, fake):
+        freeze_clock(page)
+        lookup(page, name)
+        retry = page.locator("#load-issues")
+        with page.expect_response(f"**/api/maintenance/octo/{name}/issues") as failure:
+            retry.click()
+        error = page.locator("#issues-error")
+        if name == "details-delay":
+            assert failure.value.status == 502 and failure.value.json()["code"] == "github_unavailable"
+            expect(error).to_contain_text("GitHub Status")
+            expect(error).not_to_contain_text(re.compile("rate limit", re.I))
+        else:
+            expect(error).to_contain_text(re.compile("rate limit", re.I))
+        expect(page.locator("#countdown")).to_have_text("1:15")
+        expect(page.locator("#dashboard")).to_be_visible()
+        expect(page.locator("#verify-token")).to_be_disabled()
+        expect(page.locator("#load-releases")).to_be_disabled()
+        expect(page.get_by_role("button", name="Check pulse")).to_be_disabled()
+        expect(retry).to_be_disabled()
+        advance(page, fake, 75)
+        expect(retry).to_be_enabled()
+        assert fake.calls.total() == 7
+        retry.click()
+        expect(page.locator("#close-time")).to_have_text("6 days")
+        expect(page.locator("#issues-error")).to_be_hidden()
+        assert fake.calls.total() == 9
+        assert fake.calls[f"/repos/octo/{name}/issues"] == 2
+
+
+@pytest.mark.parametrize("name", ["details-late", "details-late-limit"])
+def test_maintenance_details_from_previous_repository_only_keep_waits(browser, name):
+    with dashboard(browser) as (page, fake):
+        freeze_clock(page)
+        lookup(page, name)
+        with page.expect_response(f"**/api/maintenance/octo/{name}/issues") as response:
+            page.locator("#load-issues").click()
+            try:
+                assert fake.late_started.wait(timeout=5)
+                lookup(page, "empty")
+                expect(page.locator("#repo-name")).to_have_text("octo/empty")
+            finally:
+                fake.release_late.set()
+        response.value.finished()
+        if name == "details-late-limit":
+            expect(page.locator("#countdown")).to_have_text("0:30")
+            expect(page.locator("#load-issues")).to_be_disabled()
+            expect(page.locator("#load-releases")).to_be_disabled()
+            advance(page, fake, 30)
+        expect(page.locator("#issues-details")).to_be_hidden()
+        expect(page.locator("#issues-error")).to_be_hidden()
+        page.locator("#load-issues").click()
+        expect(page.locator("#issues-details")).to_contain_text("No closed issues")
+
+
+def test_maintenance_details_after_rename_do_not_mix_repositories(browser):
+    with dashboard(browser) as (page, _):
+        lookup(page, "details-moved")
+        page.locator("#load-issues").click()
+        expect(page.locator("#issues-error")).to_contain_text("Repository name changed")
+        expect(page.locator("#issues-details")).to_be_hidden()
+        expect(page.locator("#repo-name")).to_have_text("octo/details-moved")
+        page.locator("#issues-error").get_by_role("button", name="Edit repository").click()
+        expect(page.locator("#repo-input")).to_be_focused()
+        lookup(page, "analytics")
+        page.locator("#load-issues").click()
+        expect(page.locator("#repo-name")).to_have_text("octo/analytics")
+        expect(page.locator("#close-time")).to_have_text("6 days")
+
+
+def test_maintenance_details_wait_survives_edit(browser):
+    with dashboard(browser) as (page, fake):
+        freeze_clock(page)
+        lookup(page, "details-limit")
+        page.locator("#load-issues").click()
+        expect(page.locator("#issues-error #countdown")).to_have_text("1:15")
+        page.locator("#repo-input").fill("octo/empty")
+        expect(page.locator("#dashboard")).to_be_hidden()
+        expect(page.locator("#recovery #countdown")).to_be_visible()
+        expect(page.locator("#verify-token")).to_be_disabled()
+        advance(page, fake, 75)
+        expect(page.get_by_role("button", name="Check pulse")).to_be_enabled()
+        assert fake.calls.total() == 7
+        page.locator("#repo-input").press("Enter")
+        expect(page.locator("#repo-name")).to_have_text("octo/empty")
+        assert fake.calls["/repos/octo/details-limit/issues"] == 1
+
+
+@pytest.mark.parametrize("problem", ["incomplete", "disconnect"])
+def test_detail_display_and_connection_errors_preserve_results(browser, problem):
+    with dashboard(browser) as (page, fake):
+        lookup(page, "analytics")
+        page.locator("#load-releases").click()
+        expect(page.locator("#release-count")).to_have_text("4")
+
+        def interrupt(route):
+            if problem == "disconnect":
+                route.abort()
+            else:
+                route.fulfill(json={"full_name": "octo/analytics", "sample_size": 4})
+
+        page.route("**/api/maintenance/octo/analytics/issues", interrupt, times=1)
+        button = page.locator("#load-issues")
+        button.click()
+        error = page.locator("#issues-error")
+        expect(error).to_contain_text("make run" if problem == "disconnect" else "Could not display")
+        expect(page.locator("#issues-details")).to_be_hidden()
+        expect(page.locator("#releases-details")).to_be_visible()
+        button.click()
+        expect(page.locator("#close-time")).to_have_text("6 days")
+        assert fake.calls.total() == 9

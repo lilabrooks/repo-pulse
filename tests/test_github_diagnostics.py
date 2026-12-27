@@ -32,6 +32,7 @@ def test_connection_timeout_keeps_504_and_distinguishes_the_phase(monkeypatch):
     "hint, expected",
     [
         ("contents=read", "Contents"),
+        ("issues=read", "Issues"),
         ("pull_requests=read", "Pull requests"),
         ("contents=read; issues=read", "Metadata"),
         ("administration=write", "Metadata"),

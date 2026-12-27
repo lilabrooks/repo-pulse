@@ -203,7 +203,8 @@ def test_median_excludes_unmerged_closures(monkeypatch, durations, expected):
     use_fake_github(monkeypatch, upstream)
     data = client.get("/api/repo/octo/hello").json()
     assert data["pull_requests"] == {
-        "sample_size": len(durations) + 1, "merged": len(durations), "closed_unmerged": 1,
+        "sample_size": len(durations) + 1, "partial": False,
+        "merged": len(durations), "closed_unmerged": 1,
         "median_merge_seconds": expected,
     }
 
@@ -552,7 +553,7 @@ def test_empty_repo_is_dormant_with_no_pushes(monkeypatch):
     }
     assert data["issues"]["longest_inactivity_days"] is None
     assert data["pull_requests"] == {
-        "sample_size": 0, "merged": 0, "closed_unmerged": 0, "median_merge_seconds": None,
+        "sample_size": 0, "partial": False, "merged": 0, "closed_unmerged": 0, "median_merge_seconds": None,
     }
     assert data["release"] is None
     assert data["pulse"]["verdict"] == "dormant"

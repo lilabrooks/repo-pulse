@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime, parsedate_to_datetime
+from itertools import pairwise
 from statistics import median
 
 import httpx
@@ -22,6 +23,7 @@ USER_AGENT = "repo-pulse (local dashboard)"
 ACTIVITY_WINDOW_DAYS = 30
 COMMIT_LIMIT = 100
 CLOSED_PR_LIMIT = 50
+MAINTENANCE_LIMIT = 100
 
 
 class GitHubError(Exception):
@@ -98,6 +100,7 @@ class AccessDenied(GitHubError):
             accepted = response.headers.get("X-Accepted-GitHub-Permissions", "")
             self.permission = {
                 "metadata=read": "Metadata",
+                "issues=read": "Issues",
                 "pull_requests=read": "Pull requests",
                 "contents=read": "Contents",
             }.get(accepted.strip().lower(), self.permission)
@@ -349,6 +352,7 @@ def _closed_prs(client: httpx.Client, path: str, aliases: tuple[str, ...]) -> di
         durations.append((merged - created).total_seconds())
     return {
         "sample_size": len(rows),
+        "partial": "next" in response.links,
         "merged": len(durations),
         "closed_unmerged": len(rows) - len(durations),
         "median_merge_seconds": median(durations) if durations else None,
@@ -463,22 +467,101 @@ def verify_token() -> None:
             raise UnexpectedResponse()
 
 
+def _public_repository(
+    api: httpx.Client, owner: str, repo: str,
+) -> tuple[dict, str, tuple[str, ...]]:
+    path = f"/repos/{owner}/{repo}"
+    metadata = _checked(_repository_get(api, path), "Metadata")
+    info = _json(metadata)
+    # A configured token can read non-public repositories (ADR 0006).
+    if (
+        not isinstance(info, dict)
+        or info.get("visibility") != "public"
+        or info.get("private") is not False
+    ):
+        raise RepoNotFound(path)
+    _validate_metadata(info)
+    aliases = (f"/repos/{info['full_name']}", f"/repositories/{info.get('id')}")
+    return info, metadata.request.url.path, aliases
+
+
+def _issue_closure(api: httpx.Client, path: str, aliases: tuple[str, ...], enabled: bool) -> dict:
+    durations = []
+    partial = False
+    if enabled:
+        response = _repository_get(
+            api, path, "/issues", aliases, state="closed", sort="updated",
+            direction="desc", per_page=MAINTENANCE_LIMIT,
+        )
+        rows = _page(_checked(response, "Issues"), MAINTENANCE_LIMIT)
+        partial = "next" in response.links
+        now = datetime.now(UTC)
+        for row in rows:
+            if "pull_request" in row:
+                continue
+            created, closed = _timestamp(row.get("created_at")), _timestamp(row.get("closed_at"))
+            if created is None or closed is None or closed > now:
+                partial = True
+                continue
+            if closed < created:
+                raise UnexpectedResponse()
+            durations.append((closed - created).total_seconds())
+    week = timedelta(days=7).total_seconds()
+    return {
+        "enabled": enabled,
+        "sample_size": len(durations),
+        "median_close_seconds": median(durations) if durations else None,
+        "closed_within_7d": sum(seconds <= week for seconds in durations),
+        "partial": partial,
+    }
+
+
+def _release_frequency(api: httpx.Client, path: str, aliases: tuple[str, ...]) -> dict:
+    response = _repository_get(api, path, "/releases", aliases, per_page=MAINTENANCE_LIMIT)
+    rows = _page(_checked(response, "Contents"), MAINTENANCE_LIMIT)
+    partial = "next" in response.links
+    now = datetime.now(UTC)
+    cutoff = now - timedelta(days=365)
+    dates = []
+    for row in rows:
+        # A token with push access can expose drafts. Require explicit stable flags.
+        if row.get("draft") is True or row.get("prerelease") is True:
+            continue
+        if row.get("draft") is not False or row.get("prerelease") is not False:
+            raise UnexpectedResponse()
+        published = _timestamp(row.get("published_at"))
+        if published is None or published > now:
+            partial = True
+            continue
+        dates.append(published)
+    recent = sorted(date for date in dates if date >= cutoff)
+    gaps = [(end - start).total_seconds() for start, end in pairwise(recent)]
+    return {
+        "sample_size": len(dates),
+        "releases_last_year": len(recent),
+        "median_interval_seconds": median(gaps) if gaps else None,
+        "partial": partial,
+    }
+
+
+def fetch_maintenance(owner: str, repo: str, section: str) -> dict:
+    """Recheck visibility before each independently requested maintenance section."""
+    with _client() as api:
+        info, path, aliases = _public_repository(api, owner, repo)
+        if section == "issues":
+            enabled = info.get("has_issues", True)
+            if not isinstance(enabled, bool):
+                raise UnexpectedResponse()
+            metrics = _issue_closure(api, path, aliases, enabled)
+        else:
+            metrics = _release_frequency(api, path, aliases)
+    return {"full_name": info["full_name"], **metrics}
+
+
 def fetch_summary(owner: str, repo: str, client: httpx.Client | None = None) -> dict:
     """Return the normalized summary defined in docs/specs/api.md."""
     with _client(client) as api:
-        path = f"/repos/{owner}/{repo}"
-        metadata = _checked(_repository_get(api, path), "Metadata")
-        info = _json(metadata)
-        # A configured token can read non-public repositories (ADR 0006).
-        if (
-            not isinstance(info, dict)
-            or info.get("visibility") != "public"
-            or info.get("private") is not False
-        ):
-            raise RepoNotFound(path)
-        _validate_metadata(info)
-        path = metadata.request.url.path
-        aliases = (f"/repos/{info['full_name']}", f"/repositories/{info.get('id')}")
+        info, path, aliases = _public_repository(api, owner, repo)
         now = datetime.now(UTC)
         open_prs, inactivity = _open_prs(api, path, aliases, now)
         release = _latest_release(api, path, aliases, now)

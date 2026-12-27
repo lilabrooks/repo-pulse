@@ -73,6 +73,16 @@
       <div><dt>Open issues</dt><dd id="stat-issues"></dd></div>
     </dl>
 
+    <section id="indicators" aria-labelledby="indicators-title">
+      <h3 id="indicators-title">Maintenance indicators</h3>
+      <dl>
+        <div><dt>Development · 30d</dt><dd id="active-days"></dd></div>
+        <div><dt id="participation">Participation · 30d</dt><dd id="author-count"></dd></div>
+        <div><dt>Median PR merge</dt><dd id="merge-time"></dd></div>
+        <div><dt>Latest release</dt><dd><span id="release-age"></span><span id="no-release">No release</span></dd></div>
+      </dl>
+    </section>
+
     <section class="panel">
       <div class="row">
         <h3>Development</h3>
@@ -80,10 +90,7 @@
       </div>
       <div class="split">
         <div>
-          <div class="row">
-            <strong><span id="stat-commits"></span> <span id="commit-unit"></span></strong>
-            <span class="label" id="active-days"></span>
-          </div>
+          <strong><span id="stat-commits"></span> <span id="commit-unit"></span></strong>
           <div id="commit-chart" role="img" hidden>
             <div id="bars"></div>
             <div class="row label"><span>30 days ago</span><span id="peak"></span><span>Now</span></div>
@@ -91,8 +98,7 @@
           <p id="chart-note" class="label"></p>
         </div>
         <div>
-          <strong id="author-count"></strong>
-          <div class="row"><span class="label">Top author share</span><strong id="author-share"></strong></div>
+          <div class="row"><strong>Top author share</strong><strong id="author-share"></strong></div>
           <div id="share-track" hidden><div id="share-bar"></div></div>
           <p class="label" id="author-detail"></p>
           <p class="label" id="author-exclusions"></p>
@@ -108,9 +114,8 @@
           <dl class="metrics">
             <div class="row"><dt>Merged</dt><dd id="pr-merged"></dd></div>
             <div class="row"><dt>Closed without merging</dt><dd id="pr-unmerged"></dd></div>
-            <div class="row"><dt>Median time to merge</dt><dd id="merge-time"></dd></div>
           </dl>
-          <p class="label" id="merge-note">From creation to merge, including draft time.</p>
+          <p class="label" id="merge-note">The median covers creation to merge, including draft time.</p>
         </div>
         <div>
           <strong>Open PRs</strong>
@@ -123,9 +128,48 @@
     </section>
 
     <dl class="panel split">
-      <div><dt>Latest release</dt><dd><strong id="stat-release"></strong><span id="release-age" class="label"></span></dd></div>
+      <div><dt>Latest release</dt><dd><strong id="stat-release"></strong> <span id="release-date" class="label"></span></dd></div>
       <div><dt>License</dt><dd><strong id="stat-license"></strong></dd></div>
     </dl>
+
+    <section id="maintenance" aria-labelledby="maintenance-title">
+      <h3 id="maintenance-title">Explore maintenance details</h3>
+      <p class="label">Each section usually takes two GitHub requests. Results are cached for five minutes.</p>
+      <div class="detail-grid">
+        <section id="issues-panel" class="panel" aria-labelledby="issues-title">
+          <h4 id="issues-title">Issue closure</h4>
+          <p class="label">Closed issues by latest update, excluding pull requests.</p>
+          <div role="status" aria-atomic="true">
+            <div id="issues-details" hidden>
+              <strong id="issue-sample"></strong>
+              <dl class="metrics">
+                <div class="row"><dt>Median time to close</dt><dd id="close-time"></dd></div>
+                <div class="row"><dt>Closed within 7 days</dt><dd id="closed-week"></dd></div>
+              </dl>
+              <p class="label">Closure can include duplicates and declined requests.</p>
+            </div>
+            <div id="issues-error" class="detail-error" hidden></div>
+          </div>
+          <button type="button" class="outline" id="load-issues" aria-controls="issues-details">Load issue details</button>
+        </section>
+        <section id="releases-panel" class="panel" aria-labelledby="releases-title">
+          <h4 id="releases-title">Release frequency</h4>
+          <p class="label">Published GitHub releases, excluding drafts and prereleases.</p>
+          <div role="status" aria-atomic="true">
+            <div id="releases-details" hidden>
+              <strong id="release-sample"></strong>
+              <dl class="metrics">
+                <div class="row"><dt>Last 365 days</dt><dd id="release-count"></dd></div>
+                <div class="row"><dt>Median interval</dt><dd id="release-interval"></dd></div>
+              </dl>
+              <p class="label">Intervals require at least two releases in those 365 days.</p>
+            </div>
+            <div id="releases-error" class="detail-error" hidden></div>
+          </div>
+          <button type="button" class="outline" id="load-releases" aria-controls="releases-details">Load release details</button>
+        </section>
+      </div>
+    </section>
   </section>
 </main>
 <script src="/static/app.js"></script>

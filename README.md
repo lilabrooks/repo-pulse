@@ -5,9 +5,9 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)](docs/adr/0001-python-web-stack.md)
 [![MIT license](https://img.shields.io/badge/MIT-green)](LICENSE)
 
-Repo Pulse is a local Python dashboard built with FastAPI. Check a public
-GitHub repository's commit activity, contributors, open issues, time to
-merge pull requests and latest release.
+Repo Pulse is a local Python dashboard built with FastAPI. Check how often
+a public GitHub project receives commits and publishes releases, and how
+long it takes to close issues and merge pull requests.
 If a lookup fails, Repo Pulse explains how to fix a rejected token, check
 permissions or wait out a rate limit.
 
@@ -30,11 +30,13 @@ terminal running.
 1. Open [localhost:8000](http://localhost:8000).
 2. Enter `psf/requests` or paste a URL such as `github.com/psf/requests`.
 3. Select **Check pulse**. Look for the repository name, a verdict and the summary cards.
+4. To check how quickly issues close or how often releases ship, choose
+   the relevant section under **Explore maintenance details**.
 
 If you see an error, [find the matching dashboard message](#error-recovery).
 When you're done, press **Ctrl+C** in the terminal to stop the server.
 
-![Repo Pulse shows 80 commits across 21 active days, five linked authors and a median merge time of 2.5 days for 42 merged pull requests](docs/images/dashboard.jpg)
+![Repo Pulse shows 21 active days, five linked authors, a median merge time of 2.5 days and a release 12 days ago](docs/images/dashboard.jpg)
 
 *All screenshots show the running app with simulated GitHub responses.*
 
@@ -72,10 +74,36 @@ Read these measures alongside the verdict. A recent push can earn an
   without merging count toward the sample but don't affect the median.
   A PR can sit in draft for days before anyone requests a review.
 
-A fresh lookup normally takes five GitHub requests. The server reuses
-the result for five minutes, even if the repository becomes private.
-The page keeps showing its last result until you edit the address or
-run another lookup.
+### Explore maintenance details
+
+Select either section independently. If one fails, the summary and any
+other results stay visible. Follow the steps in the affected section
+and retry it when ready. A rate limit can pause all requests. Hide and
+show loaded results without spending more quota.
+
+| Action | What to look for |
+| --- | --- |
+| **Load issue details** | Median time from opening to closing an issue and the share closed within seven days. A closure can include a duplicate or a decision to decline a request. |
+| **Load release details** | Number of stable GitHub releases published in the past 365 days and the median time between them. Two publication dates are needed to measure an interval. |
+
+Each section uses one page of up to 100 items. The issue sample starts with
+the most recently updated closed items and excludes pull requests. Release
+statistics exclude drafts and prereleases. A partial sample means there
+are more pages or some dates are unusable. Treat the figures as observations
+from that sample. A partial release count is a lower bound.
+
+<details>
+<summary>Screenshot · An issue lookup fails while release details remain available</summary>
+
+![GitHub denies read access to Issues. The dashboard shows recovery steps and a button to retry just that section alongside the release results.](docs/images/maintenance-recovery.jpg)
+
+</details>
+
+A fresh summary normally costs five GitHub requests. Each additional
+section normally costs two, one to recheck public visibility and one to
+fetch the data. The server caches each successful result separately for
+five minutes, even if the repository becomes private during that time.
+Editing the address or running a new lookup clears the displayed results.
 
 ## Optional GitHub token
 
@@ -199,8 +227,16 @@ curl http://localhost:8000/api/repo/psf/requests
 
 The health check returns `{"status":"ok"}`. Token status reports
 `configured` or `anonymous`. Both checks run locally. Of the three requests
-above, only the repository lookup can contact GitHub. Selecting **Verify token**
-in the dashboard can also contact GitHub to check the configured token.
+above, only the repository lookup can contact GitHub. **Verify token** and
+the optional maintenance sections can also contact GitHub.
+
+To request the optional sections directly, use the following endpoints.
+
+```sh
+curl http://localhost:8000/api/maintenance/psf/requests/issues
+curl http://localhost:8000/api/maintenance/psf/requests/releases
+```
+
 See the [API reference](docs/specs/api.md) for JSON examples and error codes.
 
 Run `make test` from the project root. After installation the Python
