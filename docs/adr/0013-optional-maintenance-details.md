@@ -4,12 +4,13 @@ title: Load issue and release analytics on demand
 description: Keep issue closure and release frequency independently loadable with bounded public data.
 tags: [adr, api, frontend, github]
 timestamp: 2026-12-27T02:56:59Z
-status: proposed
+status: accepted
 ---
 
 # Status
 
-Proposed (authored per the decision policy; awaiting owner review)
+Accepted by Lila Brooks on 2026-12-26. The implementation shipped in
+[PR #26](https://github.com/lilabrooks/repo-pulse/pull/26).
 
 # Context
 

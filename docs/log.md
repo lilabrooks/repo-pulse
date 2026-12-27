@@ -2,6 +2,12 @@
 
 ## 2026-12-26
 
+- Lila Brooks accepted [ADR 0013](adr/0013-optional-maintenance-details.md)
+  for the optional issue and release analytics shipped in
+  [PR #26](https://github.com/lilabrooks/repo-pulse/pull/26).
+  [ADR 0003](adr/0003-homepage-to-repo-resolution.md) remains proposed.
+  The application and API are unchanged.
+
 - Added separate maintenance indicators and optional issue closure and
   release frequency panels. Each panel checks public visibility, samples
   up to 100 items and caches successful aggregates separately for five
