@@ -152,11 +152,11 @@ def _timestamp(value: object) -> datetime | None:
         raise UnexpectedResponse()
     try:
         stamp = datetime.fromisoformat(value)
-    except (TypeError, ValueError):
+        if stamp.tzinfo is None:
+            raise UnexpectedResponse()
+        return stamp.astimezone(UTC)
+    except (TypeError, ValueError, OverflowError):
         raise UnexpectedResponse() from None
-    if stamp.tzinfo is None:
-        raise UnexpectedResponse()
-    return stamp
 
 
 def _age_days(value: object, now: datetime) -> int | None:
@@ -316,30 +316,47 @@ def _page(response: httpx.Response, limit: int) -> list[dict]:
 
 def _open_prs(
     client: httpx.Client, path: str, aliases: tuple[str, ...], now: datetime,
-) -> tuple[int, int | None]:
+) -> tuple[int | None, int | None]:
     """Get the least recently updated PR and count via the last page number."""
     response = _repository_get(
         client, path, "/pulls", aliases, state="open", sort="updated", direction="asc", per_page=1,
     )
     rows = _page(_checked(response, "Pull requests"), 1)
-    count = len(rows)
+    count: int | None = len(rows)
     pagination = response.links
+    if not rows and ("next" in pagination or "last" in pagination):
+        raise UnexpectedResponse()
     if "last" in pagination:
         last = pagination["last"]["url"]
         match = re.search(r"[?&]page=([1-9][0-9]{0,14})(?:&|$)", last)
         if not match:
             raise UnexpectedResponse()
         count = int(match.group(1))
+        if "next" in pagination and count < 2:
+            raise UnexpectedResponse()
+    elif "next" in pagination:
+        # One row and a next page prove at least two PRs, not an exact total.
+        count = None
     return count, _age_days(rows[0].get("updated_at"), now) if rows else None
 
 
-def _closed_prs(client: httpx.Client, path: str, aliases: tuple[str, ...]) -> dict:
+def _date_range(dates: list[datetime]) -> tuple[str | None, str | None]:
+    if not dates:
+        return None, None
+    return min(dates).isoformat(), max(dates).isoformat()
+
+
+def _closed_prs(
+    client: httpx.Client, path: str, aliases: tuple[str, ...], now: datetime,
+) -> dict:
     response = _repository_get(
         client, path, "/pulls", aliases, state="closed", sort="updated",
         direction="desc", per_page=CLOSED_PR_LIMIT,
     )
     rows = _page(_checked(response, "Pull requests"), CLOSED_PR_LIMIT)
     durations = []
+    dates = []
+    excluded = 0
     for row in rows:
         if "merged_at" not in row:
             raise UnexpectedResponse()
@@ -349,13 +366,22 @@ def _closed_prs(client: httpx.Client, path: str, aliases: tuple[str, ...]) -> di
         created = _timestamp(row.get("created_at"))
         if created is None or merged < created:
             raise UnexpectedResponse()
+        if merged > now:
+            excluded += 1
+            continue
+        dates.append(merged)
         durations.append((merged - created).total_seconds())
+    first, last = _date_range(dates)
+    sample_size = len(rows) - excluded
     return {
-        "sample_size": len(rows),
-        "partial": "next" in response.links,
+        "sample_size": sample_size,
+        "partial": "next" in response.links or excluded > 0,
+        "excluded": excluded,
         "merged": len(durations),
-        "closed_unmerged": len(rows) - len(durations),
+        "closed_unmerged": sample_size - len(durations),
         "median_merge_seconds": median(durations) if durations else None,
+        "first_merge_at": first,
+        "last_merge_at": last,
     }
 
 
@@ -379,22 +405,6 @@ def _latest_release(
         "published_at": data.get("published_at"),
         "age_days": _age_days(data.get("published_at"), now),
     }
-
-
-def _daily_commits(rows: list[dict], now: datetime) -> list[int] | None:
-    """Avoid showing missing timestamps as days of inactivity."""
-    daily = [0] * ACTIVITY_WINDOW_DAYS
-    complete = True
-    for row in rows:
-        commit = row.get("commit")
-        committer = commit.get("committer") if isinstance(commit, dict) else None
-        stamp = _timestamp(committer.get("date") if isinstance(committer, dict) else None)
-        age = (now - stamp).days if stamp else None
-        if age is None or not 0 <= age < ACTIVITY_WINDOW_DAYS:
-            complete = False
-        else:
-            daily[-1 - age] += 1
-    return daily if complete else None
 
 
 def _contributors(rows: list[dict]) -> dict:
@@ -422,16 +432,37 @@ def _commits_last_window(
     client: httpx.Client, path: str, aliases: tuple[str, ...], now: datetime,
 ) -> dict:
     since = now - timedelta(days=ACTIVITY_WINDOW_DAYS)
-    response = _repository_get(client, path, "/commits", aliases, since=since.isoformat(), per_page=COMMIT_LIMIT)
+    response = _repository_get(
+        client, path, "/commits", aliases, since=since.isoformat(), until=now.isoformat(),
+        per_page=COMMIT_LIMIT,
+    )
     # GitHub returns a conflict for an empty repository.
     rows = [] if response.status_code == 409 else _page(_checked(response, "Contents"), COMMIT_LIMIT)
-    daily = _daily_commits(rows, now)
+    daily = [0] * ACTIVITY_WINDOW_DAYS
+    eligible = []
+    undated = 0
+    for row in rows:
+        commit = row.get("commit")
+        committer = commit.get("committer") if isinstance(commit, dict) else None
+        stamp = _timestamp(committer.get("date") if isinstance(committer, dict) else None)
+        if stamp is None:
+            # Keep rows from the bounded query unless their dates contradict it.
+            undated += 1
+        elif since < stamp <= now:
+            daily[-1 - (now - stamp).days] += 1
+        else:
+            continue
+        eligible.append(row)
+    excluded = len(rows) - len(eligible)
+    complete = not (undated or excluded)
     return {
-        "commits_last_30d": len(rows),
+        "commits_last_30d": len(eligible),
+        "commits_excluded": excluded,
+        "commits_undated": undated,
         "commits_truncated": "next" in response.links,
-        "daily_commits": daily,
-        "active_days": sum(count > 0 for count in daily) if daily is not None else None,
-        "contributors": _contributors(rows),
+        "daily_commits": daily if complete else None,
+        "active_days": sum(count > 0 for count in daily) if complete else None,
+        "contributors": _contributors(eligible),
     }
 
 
@@ -485,42 +516,58 @@ def _public_repository(
     return info, metadata.request.url.path, aliases
 
 
-def _issue_closure(api: httpx.Client, path: str, aliases: tuple[str, ...], enabled: bool) -> dict:
+def _issue_closure(
+    api: httpx.Client, path: str, aliases: tuple[str, ...], enabled: bool, now: datetime,
+) -> dict:
+    rows = []
     durations = []
-    partial = False
+    dates = []
+    excluded_prs = 0
+    skipped_dates = 0
+    has_more = False
     if enabled:
         response = _repository_get(
             api, path, "/issues", aliases, state="closed", sort="updated",
             direction="desc", per_page=MAINTENANCE_LIMIT,
         )
         rows = _page(_checked(response, "Issues"), MAINTENANCE_LIMIT)
-        partial = "next" in response.links
-        now = datetime.now(UTC)
+        has_more = "next" in response.links
         for row in rows:
             if "pull_request" in row:
+                excluded_prs += 1
                 continue
             created, closed = _timestamp(row.get("created_at")), _timestamp(row.get("closed_at"))
             if created is None or closed is None or closed > now:
-                partial = True
+                skipped_dates += 1
                 continue
             if closed < created:
                 raise UnexpectedResponse()
+            dates.append(closed)
             durations.append((closed - created).total_seconds())
+    first, last = _date_range(dates)
     week = timedelta(days=7).total_seconds()
     return {
         "enabled": enabled,
+        "items_scanned": len(rows),
+        "excluded_prs": excluded_prs,
         "sample_size": len(durations),
         "median_close_seconds": median(durations) if durations else None,
         "closed_within_7d": sum(seconds <= week for seconds in durations),
-        "partial": partial,
+        "first_event_at": first,
+        "last_event_at": last,
+        "has_more": has_more,
+        "skipped_dates": skipped_dates,
+        "partial": has_more or skipped_dates > 0,
     }
 
 
-def _release_frequency(api: httpx.Client, path: str, aliases: tuple[str, ...]) -> dict:
+def _release_frequency(
+    api: httpx.Client, path: str, aliases: tuple[str, ...], now: datetime,
+) -> dict:
     response = _repository_get(api, path, "/releases", aliases, per_page=MAINTENANCE_LIMIT)
     rows = _page(_checked(response, "Contents"), MAINTENANCE_LIMIT)
-    partial = "next" in response.links
-    now = datetime.now(UTC)
+    has_more = "next" in response.links
+    skipped_dates = 0
     cutoff = now - timedelta(days=365)
     dates = []
     for row in rows:
@@ -531,16 +578,21 @@ def _release_frequency(api: httpx.Client, path: str, aliases: tuple[str, ...]) -
             raise UnexpectedResponse()
         published = _timestamp(row.get("published_at"))
         if published is None or published > now:
-            partial = True
+            skipped_dates += 1
             continue
         dates.append(published)
     recent = sorted(date for date in dates if date >= cutoff)
+    first, last = _date_range(recent)
     gaps = [(end - start).total_seconds() for start, end in pairwise(recent)]
     return {
         "sample_size": len(dates),
         "releases_last_year": len(recent),
         "median_interval_seconds": median(gaps) if gaps else None,
-        "partial": partial,
+        "first_event_at": first,
+        "last_event_at": last,
+        "has_more": has_more,
+        "skipped_dates": skipped_dates,
+        "partial": has_more or skipped_dates > 0,
     }
 
 
@@ -548,14 +600,15 @@ def fetch_maintenance(owner: str, repo: str, section: str) -> dict:
     """Recheck visibility before each independently requested maintenance section."""
     with _client() as api:
         info, path, aliases = _public_repository(api, owner, repo)
+        now = datetime.now(UTC)
         if section == "issues":
             enabled = info.get("has_issues", True)
             if not isinstance(enabled, bool):
                 raise UnexpectedResponse()
-            metrics = _issue_closure(api, path, aliases, enabled)
+            metrics = _issue_closure(api, path, aliases, enabled, now)
         else:
-            metrics = _release_frequency(api, path, aliases)
-    return {"full_name": info["full_name"], **metrics}
+            metrics = _release_frequency(api, path, aliases, now)
+    return {"full_name": info["full_name"], "fetched_at": now.isoformat(), **metrics}
 
 
 def fetch_summary(owner: str, repo: str, client: httpx.Client | None = None) -> dict:
@@ -566,10 +619,13 @@ def fetch_summary(owner: str, repo: str, client: httpx.Client | None = None) -> 
         open_prs, inactivity = _open_prs(api, path, aliases, now)
         release = _latest_release(api, path, aliases, now)
         commits = _commits_last_window(api, path, aliases, now)
-        pull_requests = _closed_prs(api, path, aliases)
-    open_issues = max(0, info["open_issues_count"] - open_prs)
+        pull_requests = _closed_prs(api, path, aliases, now)
+    # Separate requests can disagree if a PR opened between snapshots.
+    total = info["open_issues_count"]
+    open_issues = total - open_prs if open_prs is not None and open_prs <= total else None
     license_info = info.get("license") or {}
     return {
+        "fetched_at": now.isoformat(),
         "repo": {
             "full_name": info["full_name"],
             "description": info.get("description"),
@@ -583,6 +639,7 @@ def fetch_summary(owner: str, repo: str, client: httpx.Client | None = None) -> 
         "issues": {
             "open_issues": open_issues,
             "open_prs": open_prs,
+            **({"open_prs_min": 2} if open_prs is None else {}),
             "longest_inactivity_days": inactivity,
         },
         "pull_requests": pull_requests,

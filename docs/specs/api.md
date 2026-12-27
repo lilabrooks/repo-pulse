@@ -57,6 +57,7 @@ Fetches the repository from the GitHub REST API v3 and returns a normalized summ
 
 ```json
 {
+  "fetched_at": "2026-07-09T12:00:00+00:00",
   "repo": {
     "full_name": "octo/hello",
     "description": "A test repository",
@@ -68,11 +69,16 @@ Fetches the repository from the GitHub REST API v3 and returns a normalized summ
     "license": "MIT"
   },
   "issues": {"open_issues": 8, "open_prs": 4, "longest_inactivity_days": 28},
-  "pull_requests": {"sample_size": 12, "merged": 9, "closed_unmerged": 3, "median_merge_seconds": 5400, "partial": false},
+  "pull_requests": {
+    "sample_size": 12, "merged": 9, "closed_unmerged": 3,
+    "median_merge_seconds": 5400, "partial": false, "excluded": 0,
+    "first_merge_at": "2026-03-20T12:00:00+00:00",
+    "last_merge_at": "2026-07-06T14:00:00+00:00"
+  },
   "release": {"tag": "v1.2.3", "name": "One point two three", "published_at": "2026-06-30T12:00:00Z", "age_days": 9},
   "activity": {
     "commits_last_30d": 3, "last_push": "2026-07-07T09:00:00Z",
-    "commits_truncated": false,
+    "commits_truncated": false, "commits_excluded": 0, "commits_undated": 0,
     "daily_commits": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,2,0,0],
     "active_days": 2,
     "contributors": {
@@ -87,16 +93,30 @@ Fetches the repository from the GitHub REST API v3 and returns a normalized summ
 Contract notes:
 
 - `watchers` is GitHub's `subscribers_count` (true watchers, not stargazers).
-- GitHub's `open_issues_count` includes PRs; `open_issues` here subtracts open PRs (floor 0). Open PRs are counted with the `per_page=1` Link-header technique, not the search API.
+- GitHub's `open_issues_count` includes PRs. Subtract the exact open PR count
+  to get `open_issues`. If the PR count exceeds the combined total, keep
+  the PR count and return `null` for open issues.
+- With one open PR per page, use the last page number as the total.
+  With no further pages, count the returned rows. If GitHub supplies a
+  [next link without a last link](https://docs.github.com/en/rest/using-the-rest-api/using-pagination-in-the-rest-api),
+  return `open_prs: null`, `open_prs_min: 2` and `open_issues: null`.
+  Omit `open_prs_min` when the count is exact. An empty first page with
+  pagination links or a next link paired with a last page of one gives
+  `github_response`.
 - `release` is `null` when GitHub reports no latest release.
 - `commits_last_30d` counts commits on the default branch in the last 30 days, capped at 100; empty repositories count 0.
-- `pulse.verdict` is one of `active` (push within 7 days), `quiet` (within 90), `dormant` (older or never), `archived` (overrides all).
+- Use whole days since the push for `pulse.verdict`. Return `active` for
+  0–7 days, `quiet` for 8–90, `dormant` for older or absent pushes and
+  `unknown` for a future push. An archived repository always returns `archived`.
 
 ### Maintenance analytics
 
 [ADR 0012](../adr/0012-maintenance-analytics.md) adds one request to the
 four existing GitHub requests on a cache miss, before any redirect hops.
 The same visibility, cooldown, error and cache rules govern the whole lookup.
+Each summary and optional section has its own UTC `fetched_at` time.
+Use it as the reference for that sample and preserve it on cache hits.
+See [ADR 0014](../adr/0014-analytics-evidence.md).
 
 - Sort the open PR page by ascending update time. Use its first item for
   `issues.longest_inactivity_days` in whole days since the last update.
@@ -105,8 +125,18 @@ The same visibility, cooldown, error and cache rules govern the whole lookup.
 - Fetch up to 50 closed PRs sorted by most recent update. Report the number
   sampled and how many merged or closed without merging. Take the median
   of elapsed seconds from creation to merge among merges only. Without
-  merges, return `null` for the median. Set `pull_requests.partial` when
-  GitHub indicates another page of closed PRs.
+  merges, return `null` for the median and the earliest and latest merge
+  timestamps (`first_merge_at`, `last_merge_at`). Omit future merges from
+  the sample and report their count in `excluded`. Set `pull_requests.partial`
+  if any merges were excluded or GitHub indicates another page.
+- Set `since` and `until` on the commit request. Exclude committer dates
+  at or before the start of the 30-day window or after `fetched_at` from
+  both activity and participation. Count these rows in `commits_excluded`.
+  Keep undated rows from the bounded query in totals and participation
+  and report their count in `commits_undated`. The pulse reasons flag
+  undated rows. When no eligible commits remain and some were excluded
+  or more pages exist, the count describes only the usable rows on this
+  page. Report the 30-day total as unavailable in the verdict reasons.
 - A next page of commits sets `commits_truncated`. Aggregate committer
   timestamps into 30 rolling 24-hour buckets, oldest first. Count nonempty
   buckets as active days. Missing or out-of-window timestamps leave both
@@ -226,8 +256,15 @@ name and aggregate values. See [ADR 0013](../adr/0013-optional-maintenance-detai
 ```json
 {
   "full_name": "octo/hello",
+  "fetched_at": "2026-07-09T12:02:00+00:00",
   "enabled": true,
+  "items_scanned": 36,
+  "excluded_prs": 16,
   "sample_size": 20,
+  "first_event_at": "2026-04-12T09:00:00+00:00",
+  "last_event_at": "2026-07-08T11:00:00+00:00",
+  "has_more": false,
+  "skipped_dates": 0,
   "closed_within_7d": 12,
   "median_close_seconds": 259200,
   "partial": false
@@ -238,7 +275,9 @@ If GitHub reports issues disabled, skip the list request. Return
 `enabled: false`, zero counts and a null median. Otherwise request up to
 100 [closed items](https://docs.github.com/en/rest/issues/issues#list-repository-issues)
 ordered by most recent update. Exclude every row containing `pull_request`
-before counting issues. Use the elapsed seconds from creation to closure
+before counting issues. Report all rows examined in `items_scanned` and
+the PR count in `excluded_prs`. Subtract these PRs and `skipped_dates`
+from rows examined to get `sample_size`. Use elapsed seconds from creation to closure
 to calculate the median and count durations of at most seven days.
 An empty sample has no median. A closure need not indicate a fix.
 
@@ -249,7 +288,12 @@ An empty sample has no median. A closure need not indicate a fix.
 ```json
 {
   "full_name": "octo/hello",
+  "fetched_at": "2026-07-09T12:03:00+00:00",
   "sample_size": 9,
+  "first_event_at": "2025-11-02T12:00:00+00:00",
+  "last_event_at": "2026-06-30T12:00:00+00:00",
+  "has_more": false,
+  "skipped_dates": 0,
   "releases_last_year": 6,
   "median_interval_seconds": 3456000,
   "partial": false
@@ -264,6 +308,12 @@ take the median of the consecutive gaps in seconds. Fewer than two
 qualifying dates yield a null median.
 
 For both sections, `sample_size` counts the usable rows after exclusions.
+Return the earliest and latest qualifying timestamps in UTC as
+`first_event_at` and `last_event_at`. Use issue closure dates or stable
+publication dates within the year. A single event fills both fields.
+Without qualifying events both are `null`. Report a next page in
+`has_more` and count otherwise eligible records with missing or future
+dates in `skipped_dates`.
 Mark `partial` if a next page exists, required dates are missing, or a
 closure or publication is in the future. Exclude those undated or future
 rows. A closure before creation or an invalid timestamp gives

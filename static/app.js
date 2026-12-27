@@ -51,21 +51,48 @@ function duration(seconds) {
   return quantity(Math.round(hours / 24 * 10) / 10, "day");
 }
 
+// Keep cached observation times and the event dates on the same UTC calendar.
+function asOf(stamp) {
+  if (!utcStamp(stamp)) throw new Error("Missing observation time");
+  return "As of " + stamp.slice(0, 19).replace("T", " ") + " UTC";
+}
+
+function renderDates(id, label, first, last) {
+  const line = document.getElementById(id);
+  line.replaceChildren();
+  if (!first || !last) return;
+  const date = stamp => {
+    const time = document.createElement("time");
+    time.textContent = stamp.slice(0, 10);
+    return time;
+  };
+  line.append(label + " ", date(first));
+  if (first.slice(0, 10) !== last.slice(0, 10)) line.append(" to ", date(last));
+}
+
 function renderActivity(activity) {
   const count = activity.commits_last_30d;
   const partial = activity.commits_truncated;
+  const excluded = activity.commits_excluded;
+  const undated = activity.commits_undated;
+  const unavailable = !count && (excluded || partial);
   const daily = activity.daily_commits;
   setText("participation", partial ? "Participation · sample" : "Participation · 30d");
-  setText("stat-commits", count + (partial ? "+" : ""));
-  setText("commit-unit", count === 1 ? "commit" : "commits");
+  setText("stat-commits", unavailable ? "Unavailable" : count + (partial ? "+" : ""));
+  setText("commit-unit", unavailable ? "" : count === 1 && !partial ? "commit" : "commits");
   setText("active-days", partial ? "Partial sample" :
     activity.active_days == null ? "Active days unavailable" : quantity(activity.active_days, "active day"));
 
   // Missing dates and older commits beyond the first page are not zero-activity days.
   const chart = document.getElementById("commit-chart");
   chart.hidden = partial || !count || !daily;
-  setText("chart-note", partial ? "Author statistics cover only the first " + count + " commits. The daily trend is incomplete." :
-    !count ? "No commits in this period." : !daily ? "Some commits lack a date in this period." : "");
+  const notes = [];
+  if (partial) notes.push("Only the first " + quantity(count + excluded, "commit") + " sampled.");
+  if (excluded) notes.push("Excluded " + quantity(excluded, "commit") + " outside the 30-day window.");
+  if (undated) notes.push("Included " + quantity(undated, "commit") + " without a date.");
+  if (partial || !daily) notes.push("The daily trend is incomplete.");
+  else if (!count) notes.push("No commits in this period.");
+  setText("chart-note", notes.join(" "));
   const bars = document.getElementById("bars");
   bars.replaceChildren();
   chart.removeAttribute("aria-label");
@@ -84,7 +111,8 @@ function renderActivity(activity) {
 
   const authors = activity.contributors;
   const linked = authors.linked_commits;
-  setText("author-count", quantity(authors.linked_authors, "linked author"));
+  setText("author-count", unavailable ? "Unavailable" : quantity(authors.linked_authors, "linked author"));
+  setText("author-basis", count ? linked + " of " + quantity(count, "commit") + " linked to users" : "");
   const share = linked ? Math.round(100 * authors.top_author_commits / linked) + "%" : null;
   setText("author-share", share || "Unavailable");
   document.getElementById("share-track").hidden = !linked;
@@ -95,14 +123,27 @@ function renderActivity(activity) {
 }
 
 function renderPullRequests(issues, pulls) {
-  setText("stat-prs", issues.open_prs.toLocaleString());
-  setText("pr-inactivity", !issues.open_prs ? "No open PRs" :
+  const estimated = issues.open_prs === null;
+  setText("stat-issues", issues.open_issues === null ? "Unavailable" : issues.open_issues.toLocaleString());
+  setText("counts-note", estimated ? "GitHub omitted the exact PR count, so the open issue count is unavailable." :
+    issues.open_issues === null ? "GitHub’s open item and PR totals disagree. Check again after the cache expires." : "");
+  setText("stat-prs", estimated ? "At least " + issues.open_prs_min.toLocaleString() : issues.open_prs.toLocaleString());
+  setText("pr-inactivity", issues.open_prs === 0 ? "No open PRs" :
     issues.longest_inactivity_days == null ? "Unavailable" : age(issues.longest_inactivity_days));
+  document.getElementById("inactivity-note").hidden = issues.open_prs === 0;
   setText("pr-sample", sampleLabel(pulls, "most recently updated closed PR", "No closed PRs"));
   setText("pr-merged", pulls.merged);
   setText("pr-unmerged", pulls.closed_unmerged);
-  setText("merge-time", !pulls.merged ? "No merges" :
+  setText("merge-rate", pulls.sample_size ? Math.round(100 * pulls.merged / pulls.sample_size) + "%" : "");
+  setText("merge-time", !pulls.merged ? (pulls.partial ? "Unavailable" : "No merges") :
     pulls.median_merge_seconds == null ? "Unavailable" : duration(pulls.median_merge_seconds));
+  const basis = [];
+  if (pulls.sample_size) basis.push(quantity(pulls.merged, "merge") + " from " + quantity(pulls.sample_size, "closed PR"));
+  if (pulls.partial) basis.push("Partial sample");
+  if (pulls.merged === 1) basis.push("Limited evidence");
+  setText("merge-basis", basis.join(" · "));
+  renderDates("merge-range", "Merged", pulls.first_merge_at, pulls.last_merge_at);
+  setText("pr-excluded", pulls.excluded ? "Excluded " + quantity(pulls.excluded, "future-dated merge") + "." : "");
   document.getElementById("merge-note").hidden = pulls.median_merge_seconds == null;
 }
 
@@ -112,16 +153,16 @@ function render(data) {
   banner.className = "banner " + data.pulse.verdict;
 
   setText("repo-name", data.repo.full_name);
+  setText("summary-fetched", asOf(data.fetched_at));
   setText("repo-description", data.repo.description || "");
   setText("stat-stars", data.repo.stars.toLocaleString());
   setText("stat-forks", data.repo.forks.toLocaleString());
   setText("stat-watchers", data.repo.watchers.toLocaleString());
-  setText("stat-issues", data.issues.open_issues.toLocaleString());
   renderActivity(data.activity);
   renderPullRequests(data.issues, data.pull_requests);
   const date = data.release?.published_at;
-  setText("stat-release", data.release?.tag || "none");
-  setText("release-date", date ? "· " + date.slice(0, 10) : "");
+  setText("stat-release", data.release?.tag || "");
+  setText("release-date", date && data.release.age_days != null ? new Date(date).toISOString().slice(0, 10) : "");
   setText("release-age", !data.release ? "" : data.release.age_days == null ? "Age unavailable" :
     age(data.release.age_days) + " ago");
   document.getElementById("no-release").hidden = Boolean(data.release);
@@ -146,14 +187,32 @@ function renderIssues(data) {
   const closed = data.closed_within_7d;
   setText("closed-week", count ?
     Math.round(100 * closed / count) + "% (" + closed + " of " + count + ")" : "Unavailable");
+  document.getElementById("issue-scope").hidden = !count;
+  const coverage = [];
+  if (data.enabled) coverage.push("Scanned " + quantity(data.items_scanned, "item") + ".");
+  if (data.excluded_prs) coverage.push("Excluded " + quantity(data.excluded_prs, "PR") + ".");
+  if (count === 1) coverage.push("Limited evidence.");
+  setText("issue-coverage", coverage.join(" "));
+  renderDates("issue-range", "Closed", data.first_event_at, data.last_event_at);
 }
 
 function renderReleases(data) {
   setText("release-sample", sampleLabel(data, "stable release", "No stable releases"));
   const count = data.releases_last_year;
   setText("release-count", data.partial ? (count ? "At least " + count : "Unavailable") : count);
+  renderDates("release-range", "Published in the last 365 days ·", data.first_event_at, data.last_event_at);
+  document.getElementById("interval-note").hidden = count >= 2;
+  setText("interval-label", data.partial ? "Median interval in sample" : "Median interval");
   setText("release-interval", data.median_interval_seconds == null ?
     "Unavailable" : duration(data.median_interval_seconds));
+}
+
+function renderCoverage(key, data) {
+  const notes = [];
+  if (data.skipped_dates) notes.push("Skipped " + quantity(data.skipped_dates, "record") + " with missing or future dates.");
+  if (data.has_more) notes.push("More pages available.");
+  setText(key + "-coverage-note", notes.join(" "));
+  setText(key + "-fetched", asOf(data.fetched_at));
 }
 
 const sections = {
@@ -186,15 +245,31 @@ function resetSections() {
   }
 }
 
+function utcStamp(value) {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)$/.test(value)
+    && Number.isFinite(Date.parse(value));
+}
+
 // A malformed response must not turn into a zero count or a disabled tracker.
 function usableSection(key, data) {
   if (!data || typeof data.full_name !== "string" || !data.full_name ||
-      typeof data.partial !== "boolean" || !Number.isInteger(data.sample_size) ||
-      data.sample_size < 0 || data.sample_size > 100) return false;
+      !utcStamp(data.fetched_at) || typeof data.has_more !== "boolean" ||
+      !Number.isInteger(data.skipped_dates) || data.skipped_dates < 0 ||
+      data.partial !== (data.has_more || data.skipped_dates > 0) ||
+      !Number.isInteger(data.sample_size) || data.sample_size < 0 ||
+      data.sample_size + data.skipped_dates > 100) return false;
   const issues = key === "issues";
   const count = issues ? data.closed_within_7d : data.releases_last_year;
   if (!Number.isInteger(count) || count < 0 || count > data.sample_size) return false;
-  if (issues && (typeof data.enabled !== "boolean" || (!data.enabled && data.sample_size))) return false;
+  if (issues && (typeof data.enabled !== "boolean" || (!data.enabled && (data.items_scanned || data.partial)) ||
+      !Number.isInteger(data.excluded_prs) || data.excluded_prs < 0 || data.items_scanned > 100 ||
+      data.items_scanned !== data.sample_size + data.excluded_prs + data.skipped_dates)) return false;
+  const first = data.first_event_at;
+  const last = data.last_event_at;
+  if (issues ? data.sample_size : count) {
+    if (!utcStamp(first) || !utcStamp(last) || Date.parse(first) > Date.parse(last) ||
+        Date.parse(last) > Date.parse(data.fetched_at)) return false;
+  } else if (first !== null || last !== null) return false;
   const median = issues ? data.median_close_seconds : data.median_interval_seconds;
   const measurable = issues ? data.sample_size > 0 : count >= 2;
   return measurable ? Number.isFinite(median) && median >= 0 : median === null;
@@ -561,6 +636,7 @@ async function request(verifying, key = null) {
         ], ["edit-repo"]]);
       } else {
         section.render(body);
+        renderCoverage(key, body);
         section.result.hidden = false;
         section.loaded = true;
         section.button.setAttribute("aria-expanded", "true");
