@@ -4,12 +4,13 @@ title: Add bounded repository maintenance analytics
 description: Reuse summary data and sample up to 50 recently updated closed pull requests.
 tags: [adr, api, frontend, github]
 timestamp: 2026-12-27T02:37:16Z
-status: proposed
+status: accepted
 ---
 
 # Status
 
-Proposed (authored per the decision policy; awaiting owner review)
+Accepted by Lila Brooks on 2026-12-26. The implementation shipped in
+[PR #23](https://github.com/lilabrooks/repo-pulse/pull/23).
 
 # Context
 
