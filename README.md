@@ -95,6 +95,8 @@ and sample size before drawing conclusions.
 If a repository disables pull requests, Repo Pulse skips both PR lists.
 It still shows commits and releases. The combined open item count cannot
 reliably tell you how many issues are open, so that count is unavailable.
+If issue tracking itself is off, **Open issues** shows **Disabled**.
+Any available PR counts still appear.
 
 ### Explore maintenance details
 
@@ -113,6 +115,9 @@ there are more pages or some dates are unusable.
 
 - **Issues** start with the most recently updated closed items and exclude
   pull requests. A page with 99 PRs and one issue can show **100% (1 of 1)**.
+  Repo Pulse skips issues dated closed before they were created and
+  reports how many were excluded. If no usable closures remain, the
+  median and seven-day percentage are unavailable.
 - **Releases** exclude drafts and prereleases. In the maintenance screenshot,
   four of the five sampled releases fall within the past 365 days. The
   median uses the three gaps between those four publications. A partial
@@ -173,7 +178,8 @@ outage. Open **API details** for the server's explanation when available.
 
 If only an optional section fails, follow the message in that section.
 
-- **Repository name changed** — Verify the new public address on GitHub.
+- **Repository name changed** — Check the new name shown in the affected
+  section against the public address on GitHub.
   Select **Edit repository**, enter the new `owner/repo`, then select
   **Check pulse**. This refreshes the summary and clears expanded results.
 - **GitHub keeps limiting requests** — [Check other GitHub traffic](#github-secondary-rate-limit)
@@ -304,8 +310,8 @@ failed operation across reloads and tabs. For example, if issue details fail,
 another tab can still load release details. When the countdown ends,
 retry the failed request manually. If a rate limit also applies, wait
 for both countdowns to end and follow any stop instructions.
-The server keeps these waits in
-memory and clears them on restart.
+After a verified rename, the same wait applies under the old and new
+names. The server keeps these waits in memory and clears them on restart.
 
 ### Other messages
 

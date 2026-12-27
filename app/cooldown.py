@@ -23,33 +23,62 @@ class Wait:
         return self.attempts > MAX_RETRIES
 
 
+@dataclass
+class _Deadline:
+    # A verified rename shares this object only for the duration of a wait.
+    until: float
+
+
 _lock = Lock()
 _until = 0.0
 _limit = Wait(False, None)
 _generation = 0
-_service_until: dict[str, float] = {}
+_service_until: dict[str, _Deadline] = {}
 _expiries: list[tuple[float, str]] = []
 
 
-def service_wait(operation: str, *, retry_after: int | None = None) -> int | None:
-    """Read one operation's wait. Only a fresh 5xx can extend its deadline."""
+def _expire_service_waits(at: float) -> None:
+    # Keep one heap entry per name. A concurrent 5xx under either name may
+    # have moved the shared deadline since the expiry was queued.
+    for _ in range(SERVICE_CLEANUP_LIMIT):
+        if not _expiries or _expiries[0][0] > at:
+            break
+        _, key = heappop(_expiries)
+        until = _service_until[key].until
+        if until <= at:
+            del _service_until[key]
+        else:
+            heappush(_expiries, (until, key))
+
+
+def service_wait(
+    operation: str, *, canonical: str | None = None, retry_after: int | None = None,
+) -> int | None:
+    """Share exact deadlines with a verified public name. Round only for display."""
+    keys = (operation, canonical) if canonical and canonical != operation else (operation,)
     with _lock:
         at = now()
-        # Deadlines can expire out of order. A later response can supersede a
-        # queued deadline for the same operation, so never delete its replacement.
-        for _ in range(SERVICE_CLEANUP_LIMIT):
-            if not _expiries or _expiries[0][0] > at:
-                break
-            expired, key = heappop(_expiries)
-            if _service_until.get(key) == expired:
-                del _service_until[key]
-        # Check the requested key directly even if it is beyond the cleanup limit.
-        until = _service_until.get(operation, at)
-        if retry_after is not None and retry_after > 0 and at + retry_after > until:
-            until = at + retry_after
-            _service_until[operation] = until
-            heappush(_expiries, (until, operation))
-        return ceil(until - at) if until > at else None
+        _expire_service_waits(at)
+        # Ignore expired records even beyond the cleanup budget. Never
+        # revive an old association when a repository name is reused.
+        until = at + (retry_after or 0)
+        deadline = None
+        for key in keys:
+            current = _service_until.get(key)
+            if current and current.until > at:
+                until = max(until, current.until)
+                deadline = current
+        if until <= at:
+            return None
+        if deadline is None:
+            deadline = _Deadline(until)
+        else:
+            deadline.until = until
+        for key in keys:
+            if key not in _service_until:
+                heappush(_expiries, (until, key))
+            _service_until[key] = deadline
+        return ceil(until - at)
 
 
 def _remaining(at: float) -> Wait | None:

@@ -19,3 +19,5 @@
 - [0017 Keep summaries available when pull requests are disabled](0017-disabled-pull-requests.md): Skip both PR lists only when public metadata disables them. Status: accepted.
 - [0018 Preserve summaries when closed pull request analytics fail](0018-partial-merge-samples.md): Keep other results on temporary failures and exclude inverted merge dates. Status: accepted.
 - [0019 Respect GitHub service retry delays across tabs](0019-service-retry-deadlines.md): Enforce service waits per operation across tabs. Status: accepted.
+- [0020 Distinguish disabled issues and preserve usable observations](0020-issue-and-release-evidence.md): Distinguish disabled trackers, count inverted closures and normalize release dates. Status: proposed.
+- [0021 Honor service waits across verified repository renames](0021-verified-rename-waits.md): Respect service waits under verified public names. Status: proposed.

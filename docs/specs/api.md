@@ -101,7 +101,11 @@ Fetches the repository from the GitHub REST API v3 and returns a normalized summ
 Contract notes:
 
 - `watchers` is GitHub's `subscribers_count` (true watchers, not stargazers).
-- GitHub's `open_issues_count` includes PRs. Subtract the exact open PR count
+- When metadata explicitly sets `has_issues: false`, include `enabled: false`
+  in `issues` and return `open_issues: null`. PR counts remain independent.
+  A missing or true flag leaves the enabled field absent in the summary.
+  Reject non-boolean flags with `github_response`.
+- GitHub's `open_issues_count` includes PRs. For enabled trackers, subtract the exact open PR count
   to get `open_issues`. If the PR count exceeds the combined total, keep
   the PR count and return `null` for open issues.
 - With one open PR per page, use the last page number as the total.
@@ -111,7 +115,9 @@ Contract notes:
   Omit `open_prs_min` when the count is exact. An empty first page with
   pagination links or a next link paired with a last page of one gives
   `github_response`.
-- `release` is `null` when GitHub reports no latest release.
+- `release` is `null` when GitHub reports no latest release. Normalize a
+  supplied `published_at` to UTC with a `Z` suffix and colon-separated
+  time, using the same instant for `age_days`.
 - `commits_last_30d` counts commits on the default branch in the last 30 days, capped at 100; empty repositories count 0.
 - Use whole days since the push for `pulse.verdict`. Return `active` for
   0–7 days, `quiet` for 8–90, `dormant` for older or absent pushes and
@@ -205,8 +211,15 @@ each maintenance section and token verification have separate deadlines.
 Repository keys ignore case. A delay for the closed PR list applies to
 the summary. The original response still includes the available data.
 
-After a cache miss, repeating the affected operation early returns HTTP
-502 with `github_unavailable` without contacting GitHub. For example,
+After checking public metadata, apply the deadline to both the requested
+and verified repository name for that operation. An unfamiliar alias may
+require metadata and redirect requests before the server recognizes an
+active wait. Stop before requesting related data. A redirect alone
+cannot establish an alias. Cache keys remain independent.
+See [ADR 0021](../adr/0021-verified-rename-waits.md).
+
+After a cache miss, an early retry under a known name returns HTTP 502
+with `github_unavailable` without contacting GitHub. For example,
 ten seconds into a 45-second wait, the response includes
 `"retry_after_seconds":35` and `Retry-After: 35`. Round remaining seconds
 up. Keep the later of overlapping deadlines. An early attempt never
@@ -340,6 +353,14 @@ from rows examined to get `sample_size`. Use elapsed seconds from creation to cl
 to calculate the median and count durations of at most seven days.
 An empty sample has no median. A closure need not indicate a fix.
 
+Exclude issues closed before creation. Count each once in `skipped_dates`
+and report that subset in `inverted` only when nonzero. For example, 99
+usable closures and one inverted row give `items_scanned: 100`,
+`sample_size: 99`, `skipped_dates: 1`, `inverted: 1` and `partial: true`.
+Use only eligible rows for the date range, median and seven-day count.
+Cache the resulting section for the usual five minutes, including a
+partial sample. See [ADR 0020](../adr/0020-issue-and-release-evidence.md).
+
 ### Release frequency
 
 `GET /api/maintenance/octo/hello/releases`
@@ -373,9 +394,8 @@ publication dates within the year. A single event fills both fields.
 Without qualifying events both are `null`. Report a next page in
 `has_more` and count otherwise eligible records with missing or future
 dates in `skipped_dates`.
-Mark `partial` if a next page exists, required dates are missing, or a
-closure or publication is in the future. Exclude those undated or future
-rows. A closure before creation or an invalid timestamp gives
+Mark `partial` if a next page exists or any dates were skipped, including
+inverted issue dates. Exclude those rows. A malformed timestamp gives
 `github_response`. An incomplete sample can establish only a lower
 bound on the total. Calculate medians only within the sample.
 A failed section returns its own HTTP error and never enters the cache.

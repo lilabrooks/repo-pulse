@@ -8,6 +8,7 @@
 mappings:
   - source: "tests/test_maintenance.py"
     docs:
+      - "docs/adr/0020-issue-and-release-evidence.md"
       - "docs/adr/0014-analytics-evidence.md"
       - "docs/specs/api.md"
       - "docs/adr/0013-optional-maintenance-details.md"
@@ -26,6 +27,7 @@ mappings:
 
   - source: "tests/test_cooldown.py"
     docs:
+      - "docs/adr/0021-verified-rename-waits.md"
       - "docs/adr/0019-service-retry-deadlines.md"
       - "docs/specs/api.md"
       - "docs/adr/0011-recovery-policy.md"
@@ -37,6 +39,8 @@ mappings:
 
   - source: "app/**"
     docs:
+      - "docs/adr/0021-verified-rename-waits.md"
+      - "docs/adr/0020-issue-and-release-evidence.md"
       - "docs/adr/0019-service-retry-deadlines.md"
       - "docs/adr/0018-partial-merge-samples.md"
       - "docs/adr/0017-disabled-pull-requests.md"
@@ -55,6 +59,7 @@ mappings:
 
   - source: "tests/test_repo_api.py"
     docs:
+      - "docs/adr/0020-issue-and-release-evidence.md"
       - "docs/adr/0019-service-retry-deadlines.md"
       - "docs/adr/0018-partial-merge-samples.md"
       - "docs/adr/0017-disabled-pull-requests.md"
@@ -70,6 +75,8 @@ mappings:
 
   - source: "static/**"
     docs:
+      - "docs/adr/0021-verified-rename-waits.md"
+      - "docs/adr/0020-issue-and-release-evidence.md"
       - "docs/adr/0019-service-retry-deadlines.md"
       - "docs/adr/0018-partial-merge-samples.md"
       - "docs/adr/0017-disabled-pull-requests.md"
@@ -96,6 +103,8 @@ mappings:
 
   - source: "browser_tests/**"
     docs:
+      - "docs/adr/0021-verified-rename-waits.md"
+      - "docs/adr/0020-issue-and-release-evidence.md"
       - "docs/adr/0019-service-retry-deadlines.md"
       - "docs/adr/0018-partial-merge-samples.md"
       - "docs/adr/0017-disabled-pull-requests.md"
