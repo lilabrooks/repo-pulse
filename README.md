@@ -154,10 +154,13 @@ access, clear both values, restart and reload.
 Follow the dashboard message. A 502 can mean a rejected token or a GitHub
 outage. Open **API details** for the server's explanation when available.
 
-If only an optional section fails, use **Retry issue details** or
-**Retry release details** in that section after fixing the problem.
-This keeps the other results visible. **Check pulse** starts a new
-lookup and clears expanded results.
+If only an optional section fails, follow the message in that section.
+
+- **Repository name changed** — Verify the new public address on GitHub.
+  Select **Edit repository**, enter the new `owner/repo`, then select
+  **Check pulse**. This refreshes the summary and clears expanded results.
+- **Other errors** — After fixing the problem, select **Retry issue details**
+  or **Retry release details** to keep the other results visible.
 
 ### Check your GitHub token
 

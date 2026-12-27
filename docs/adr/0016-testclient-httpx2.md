@@ -4,12 +4,13 @@ title: Use HTTPX2 for the FastAPI test client
 description: Pin Starlette and HTTPX2 for TestClient while keeping the GitHub client on HTTPX.
 tags: [adr, dependencies, testing]
 timestamp: 2026-12-27T03:44:54Z
-status: proposed
+status: accepted
 ---
 
 # Status
 
-Proposed for owner review.
+Accepted by Lila Brooks on 2026-12-26. The dependency change shipped in
+[PR #33](https://github.com/lilabrooks/repo-pulse/pull/33).
 
 # Context
 
