@@ -2,6 +2,17 @@
 
 ## 2026-12-26
 
+- Moved the README quickstart above the first screenshot and grouped
+  recovery instructions by dashboard message. Added expandable Chromium
+  screenshots of a rejected token during a wait, repeated throttling and
+  a verified token without repository access. No application or contract
+  changes. Verified startup, health and anonymous status in a fresh clone.
+  Checked sample lookups with GitHub mocked, all four badges, external
+  links, local targets and a local GitHub-flavored Markdown preview at
+  320, 375 and 1080 pixels. Long commands scroll within their blocks on
+  phones. All 148 core and 79 browser tests passed. The existing Starlette
+  warning remains.
+
 - Consolidated the two follow-up reviews at `6749ec3`. Compare exact
   overlapping deadlines, use a valid GitHub response date for quota resets
   and count suspend time on supported clocks. Protect cache expiry and

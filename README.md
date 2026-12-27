@@ -5,22 +5,17 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)](docs/adr/0001-python-web-stack.md)
 [![MIT license](https://img.shields.io/badge/MIT-green)](LICENSE)
 
-Repo Pulse is a local Python and FastAPI dashboard for checking activity in public
-GitHub repositories. Enter `owner/repo` or a GitHub URL to see when someone last
-pushed code, how many issues and pull requests are open, and what shipped most
-recently. If a lookup fails, the dashboard helps you correct the repository
-address, check access, fix a rejected token, or decide when to retry.
+Repo Pulse is a local Python dashboard built with FastAPI. Check a public
+GitHub repository's activity, open issues, pull requests and latest release.
+If a lookup fails, Repo Pulse explains how to fix a rejected token, check
+permissions or wait out a rate limit.
 
-[Quickstart](#quickstart) · [Activity verdicts](#activity-verdicts) · [Error recovery](#error-recovery) · [API reference](docs/specs/api.md)
-
-![Sample dashboard for northstar-labs/trailmap showing an active verdict, 47 recent commits, 31 open issues and 8 open pull requests](docs/images/dashboard.jpg)
-
-*Screenshots show the running app with fictional GitHub data.*
+[Quickstart](#quickstart) · [Activity verdicts](#activity-verdicts) · [Optional GitHub token](#optional-github-token) · [Error recovery](#error-recovery) · [API and tests](#api-and-tests) · [Project docs](#project-docs)
 
 ## Quickstart
 
-You'll need Git, Python 3.12 or later (`python3`), `make`, and internet access
-for installation and GitHub lookups. You can start without a token.
+Start without a token. You need Git, Python 3.12+ (`python3` with `venv`),
+`make`, a POSIX shell and internet access.
 
 ```sh
 git clone https://github.com/lilabrooks/repo-pulse.git
@@ -28,29 +23,25 @@ cd repo-pulse
 make run
 ```
 
-Open [localhost:8000](http://localhost:8000), enter `psf/requests`, and select
-**Check pulse**. You can also paste `github.com/psf/requests` or a full GitHub
-URL such as `https://github.com/psf/requests/issues`.
+The first run creates `.venv` and installs the dependencies. Leave that
+terminal running.
 
-The first run creates a virtual environment and installs the pinned dependencies.
-FastAPI serves the HTML, CSS, and JavaScript directly. Press Ctrl+C to stop it.
+1. Open [localhost:8000](http://localhost:8000).
+2. Enter `psf/requests` or paste a URL such as `github.com/psf/requests`.
+3. Select **Check pulse**. Look for the repository name, a verdict and the summary cards.
 
-## What you can check
+If you see an error, [find the matching dashboard message](#error-recovery).
+When you're done, press **Ctrl+C** in the terminal to stop the server.
 
-- **Activity** — See the last push, up to 100 commits on the default branch
-  from the past 30 days, and the latest release.
-- **Maintenance** — Compare open issues and open pull requests separately,
-  alongside stars, forks, watchers, and the license.
-- **Repeat lookups** — A fresh summary normally takes four GitHub REST
-  API calls. Following a redirect adds a call for each hop.
-  Repo Pulse caches the summary in memory for five minutes. Repeating the
-  same query during that time uses no additional GitHub requests, even if
-  the capitalization of the owner or repository name changes.
+![An active repository with a push two days ago, 47 recent commits, 31 open issues and 8 open pull requests](docs/images/dashboard.jpg)
 
-### Activity verdicts
+*All screenshots show the running app with simulated GitHub responses.*
 
-The verdict uses whole days since the last push. The commit count adds context
-and does not affect the verdict.
+## Activity verdicts
+
+The verdict uses whole days since the last push. The commit count covers
+up to 100 commits on the default branch in the last 30 days and does
+not affect the verdict.
 
 | Verdict | Meaning |
 | --- | --- |
@@ -59,103 +50,124 @@ and does not affect the verdict.
 | Dormant | Last push was over 90 days ago, or no push was recorded. |
 | Archived | GitHub marks the repository as archived. This overrides the other verdicts. |
 
+A fresh lookup normally takes four GitHub requests. The server reuses
+the result for five minutes, even if the repository becomes private.
+The page keeps showing its last result until you edit the address or
+run another lookup.
+
 ## Optional GitHub token
 
-For a higher primary request limit, export `GITHUB_TOKEN` in your shell or set
-it in `.env`. If you don't have a local file, copy `.env.example` to `.env`.
-Even a blank assignment in `.env` overrides a shell export when you start the server
-with `make run`. After a change, stop the server with Ctrl+C and restart it
-with `make run`. Keep the token out of Git and the browser.
-[GitHub's token guide](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
-explains how to create or replace a personal access token.
+A [personal access token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
+raises the primary request limit. Repo Pulse still shows only public repositories.
 
-**Token configured** means the server found a value. Select **Verify token**
-to check it with GitHub. **Token verified** confirms that GitHub accepted
-the token at the last account check. After replacing a token, verify again.
-The page cannot detect a swap between two configured tokens.
-A repository can still require additional
-permissions. With no token, the dashboard shows **Anonymous** and verification
-uses no GitHub requests. A failed lookup can also detect token removal.
-An unrelated failure keeps **Token invalid** while a token is configured.
-Even a cached success can return the badge to **Token configured**.
-Only **Verify token** checks the account with GitHub. If you try
-to verify during an active server cooldown, Repo Pulse returns the remaining
-wait without contacting GitHub. Wait for the countdown to end before retrying.
+1. Stop the server. If you don't have a `.env` file, copy [`.env.example`](.env.example)
+   to `.env` in the project root. Set `GITHUB_TOKEN` in that file. Keep the
+   token out of Git and the dashboard.
+2. Restart with `make run` and reload the page. **Token configured** means
+   the server found a value. A cached lookup can also show this badge.
+3. Select **Verify token**. **Token verified** means GitHub accepted the
+   token at the last account check. Verify again after replacing it.
+4. Enter the repository address again and select **Check pulse**.
 
-[See the steps for fixing a rejected token](docs/images/invalid-token.jpg).
-
-Repo Pulse checks visibility on each fresh lookup, even with a token.
-If a repository becomes private, the server can still return its earlier
-public summary until the five-minute cache entry expires. An open dashboard
-keeps showing its last result until you edit the address or run another lookup.
+You can export `GITHUB_TOKEN` in your shell instead. With `make run`,
+**even a blank assignment in `.env` overrides the shell**. For **Anonymous**
+access, clear both values, restart and reload.
 
 ## Error recovery
 
-![Secondary rate limit guidance with a countdown, local retry time and disabled Retry button](docs/images/rate-limit.jpg)
+Follow the dashboard message. A 502 can mean a rejected token or a GitHub
+outage. Open **API details** for the server's explanation when available.
 
-- **Invalid repository (400).** Check the owner and repository name. Use
-  `owner/repo` or paste the public GitHub URL, then select **Check pulse**.
-- **Repository not found (404).** Select **Edit repository** and paste the
-  public GitHub URL. Missing, private, and internal repositories get the same
-  message.
-- **Access denied (403).** For a lookup, open the repository while signed
-  out and check any read permission named in the message. If GitHub denied
-  token verification, confirm you used a personal access token and review
-  its access restrictions. After several failed authentication attempts,
-  wait before retrying. If GitHub requires single sign-on, sign in to your
-  organization and check the token's SSO authorization in GitHub settings.
-- **Invalid token (502).** Check for extra spaces, a bad paste, expiration or
-  revocation. Replace `GITHUB_TOKEN` in `.env` or your shell, or remove it from
-  both for anonymous access. Restart with `make run`, select **Verify token**,
-  then select **Check pulse** to repeat the lookup.
-- **Authentication required (502).** No token was sent. Check the public
-  repository URL or configure a personal access token.
-- **Quota exhausted (503).** Wait until the countdown ends. The local time
-  shows when to retry. GitHub can specify a minimum wait without giving a
-  quota reset time. If there’s no countdown, wait at least one minute
-  before retrying. This is a precaution. The button stays available
-  because the server has no reliable deadline to enforce.
-  If you hit the limit while anonymous, you can set `GITHUB_TOKEN`
-  for a higher limit. Restart with `make run`, then **reload the dashboard**
-  to pick up the new configuration before checking the repository again.
-- **Secondary rate limit (503).** Pause other tools using GitHub and wait for
-  the countdown. Without timing information the first wait is one minute.
-  Repeated limits double the wait up to 15 minutes. Longer GitHub deadlines
-  always take precedence. After three failed retries, stop and investigate
-  other GitHub traffic. Once that traffic is under control and the wait
-  has ended, select **Check pulse** or **Verify token** once.
-- **GitHub service error or timeout (502 or 504).** Check [GitHub Status](https://www.githubstatus.com/)
-  for an incident. Wait for the service to recover and any countdown to end,
-  then select **Retry lookup** or **Retry verification**.
-  If establishing the connection timed out, also check whether your network,
-  VPN or firewall can reach `api.github.com`.
-- **Connection problem (502).** Check that your network can reach
-  `api.github.com`, then retry.
-- **Unexpected GitHub response (502).** Check GitHub Status. For a lookup,
-  also confirm the public repository URL. Repo Pulse discards unusable
-  summaries so a manual retry can fetch fresh data. For a token check,
-  select **Retry verification** when GitHub recovers.
-- **Could not display this summary.** The dashboard received data it
-  couldn't display. Reload the page and check the repository again.
+### Check your GitHub token
 
-**Retry lookup** and **Retry verification** repeat only the named action.
-The running server shares GitHub rate limits across tabs. Reloading the
-page can clear the display, but an early request returns the remaining wait
-without contacting GitHub. Cached results and local token status remain
-available. Restarting the server clears its in-memory state.
-When a wait applies, the dashboard shows a countdown and a local deadline.
-A delayed limit from an earlier lookup can pause requests while the page
-keeps the current error's instructions visible.
-If you edit the address during a lookup countdown, select **Check pulse**
-when the countdown ends to check the new address. Retries are always manual.
-Repo Pulse only caches successful lookups.
-For renamed repositories, Repo Pulse follows up to three redirects per
-request within the GitHub API and checks the destination's public visibility.
-If a redirect fails, paste the current public repository URL.
+**Token invalid** means the value is malformed or GitHub rejected it.
+Check for extra spaces, expiration or revocation. [Replace or remove the token](#optional-github-token),
+restart with `make run` and select **Verify token**. Repeat the lookup
+with **Check pulse**.
+[View the rejected token screen](docs/images/invalid-token.jpg).
+
+**Authentication required** means the request went out without a token.
+Check that the repository opens while signed out of GitHub. If it does,
+try again with a [personal access token](#optional-github-token).
+
+<details>
+<summary>Screenshot · Invalid token during a rate limit</summary>
+
+An earlier lookup hit a rate limit. The timer blocks requests, but the
+repair steps stay visible. Waiting alone won't fix the rejected token.
+
+![Token repair steps and settings links remain visible while a 30-second GitHub wait disables verification and lookup](docs/images/token-during-rate-limit.jpg)
+
+</details>
+
+### GitHub API rate limit reached
+
+You've used up the primary quota. Wait for the countdown to end, then
+retry. If there's no countdown, **wait at least one minute** even if the
+button is enabled. If you're anonymous, you can [add a token](#optional-github-token)
+for a higher limit. Restart the server and reload the page after adding it.
+
+### GitHub secondary rate limit
+
+Pause other tools making GitHub requests. Wait for the countdown, then
+select **Retry lookup** or **Retry verification**. Repo Pulse never retries
+automatically. If you edited the repository address, use **Check pulse**.
+
+![Secondary rate limit with 75 seconds remaining, a local retry time and disabled request buttons](docs/images/rate-limit.jpg)
+
+The running server enforces rate limits across tabs. Reloading can hide
+the timer, but early requests still stop at the server. Cached summaries
+remain available. After three failed retries, **stop and check other
+GitHub traffic** before trying again.
+
+<details>
+<summary>Screenshot · GitHub keeps limiting requests after three retries</summary>
+
+Without timing from GitHub, the first secondary wait is one minute.
+Repeated limits double the wait up to 15 minutes. Longer GitHub waits
+take precedence. When **Retry** disappears, pause other tools. Once
+traffic is under control and the wait ends, select
+**Check pulse** or **Verify token** once.
+
+![The stop message shows 24 seconds remaining and asks the user to investigate traffic before another lookup](docs/images/repeated-rate-limit.jpg)
+
+</details>
+
+### Check repository permissions
+
+Open the repository while signed out. Check the read permission named on
+the dashboard. If GitHub requires single sign-on, sign in through your
+organization and check the token's SSO authorization in GitHub settings.
+
+<details>
+<summary>Screenshot · Token verified but access denied</summary>
+
+The account check succeeded, but GitHub denied access to pull requests.
+Check the token's read access to **Pull requests** or try anonymous access.
+After several failed sign-ins, wait before trying again.
+
+![Token verified appears above an error asking the user to check read access to pull requests](docs/images/verified-access-denied.jpg)
+
+</details>
+
+### Other messages
+
+- **Check the repository address** or **Repository not found** — Select
+  **Edit repository** and paste the current public URL. Missing, private
+  and internal repositories share the same 404 response.
+- **GitHub denied token verification** — Check that you used a personal
+  access token and review account restrictions.
+- **GitHub service error**, **Request timed out** or **Unexpected response for this repository URL** —
+  Check [GitHub Status](https://www.githubstatus.com/). Confirm the repository URL
+  for a lookup. Retry after service recovers and any wait ends.
+- **Connection timed out** or **Check your connection** — Check access to
+  `api.github.com`, including your VPN and firewall.
+- **Could not reach Repo Pulse** — Start the local server with `make run`.
+  For **Could not display this summary**, reload the page and try again.
 
 ## API and tests
 
-With the server running, try these commands in another terminal.
+With the server running, try these requests in a second terminal.
 
 ```sh
 curl http://localhost:8000/api/health
@@ -163,42 +175,30 @@ curl http://localhost:8000/api/auth/status
 curl http://localhost:8000/api/repo/psf/requests
 ```
 
-The health endpoint returns `{"status":"ok"}`. The auth status endpoint
-reports `configured` or `anonymous` without contacting GitHub. The summary
-endpoint returns the [JSON used by the dashboard](docs/specs/api.md).
+The health check returns `{"status":"ok"}`. Token status reports
+`configured` or `anonymous`. Only the repository lookup may contact GitHub.
+See the [API reference](docs/specs/api.md) for JSON examples and error codes.
 
-Run `make test` from the repository root. After dependencies are installed,
-the tests run offline using `httpx.MockTransport`. On pull requests and pushes
-to `main`, GitHub Actions checks dependency compatibility, verifies that Git
-ignores `.env`, runs the tests, compiles the Python sources and checks the
-documentation mappings. Manual runs compare the selected commit with its first parent.
-
-The required test job also runs browser tests against the local dashboard
-with simulated GitHub responses. Run `make browser-install` for the first
-setup and whenever [the Playwright pin](requirements-browser.txt) changes.
-It installs Python Playwright and headless Chromium.
+Run `make test` from the project root. After installation the Python
+suite runs offline.
+For browser tests, install Playwright and headless Chromium once and
+again whenever the [Playwright pin](requirements-browser.txt) changes.
 
 ```sh
 make browser-install
 make browser-test
 ```
 
-The application and `make test` do not need a browser installation.
+Both suites simulate GitHub responses. Pull requests into `main` require
+[Python tests](.github/workflows/ci.yml), including the browser suite,
+and [CodeQL](.github/workflows/codeql.yml). CodeQL scans Python, JavaScript
+and GitHub Actions with read-only permissions on pull requests, including
+forks. First-time contributors may need a maintainer to approve the run.
 
-Pull requests into `main` require both `Python tests` and `CodeQL`. The
-[CodeQL workflow](.github/workflows/codeql.yml) scans Python, JavaScript and
-GitHub Actions with a read-only token on pull requests, including those from
-forks. First-time contributors may need a maintainer to approve the workflow run.
+## Project docs
 
-To report a security issue, follow the [private reporting instructions](SECURITY.md).
-
-## Documentation and origins
-
-The [OKF 0.1 documentation](docs/index.md) links the [project goal](docs/GOAL.md),
-[API and frontend specs](docs/specs/index.md), and [architecture decisions](docs/adr/index.md).
+[Project goal](docs/GOAL.md) · [Specs](docs/specs/index.md) · [Architecture decisions](docs/adr/index.md) · [OKF documentation](docs/index.md) · [Security reporting](SECURITY.md) · [MIT license](LICENSE)
 
 Repo Pulse started with [claude-okf-repo-kit](https://github.com/lilabrooks/claude-okf-repo-kit)
 and was built primarily with Claude Code. Codex contributed to the GitHub client,
 error recovery, visibility checks, tests, CI, and documentation.
-
-[MIT license](LICENSE).
