@@ -15,7 +15,7 @@ Accepted by Lila Brooks on 2026-07-11.
 
 Repo Pulse has a local verification contract: `make test`, Python compile checks, and `bash scripts/okf check-stale`. Those checks worked locally, but GitHub did not run them on pushes or pull requests. The README also needed a truthful CI badge, which requires a committed workflow.
 
-The repo is Python-only and has no Node toolchain, no deployment target, and no build artifact. CI should mirror local verification without adding release or hosting behavior.
+The Python backend uses FastAPI to serve a static HTML, CSS and JavaScript dashboard. The frontend needs no Node toolchain or build step. CI should mirror local verification without adding release or hosting behavior.
 
 # Decision
 

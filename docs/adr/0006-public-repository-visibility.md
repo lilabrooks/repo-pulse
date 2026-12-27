@@ -20,8 +20,10 @@ metadata with HTTP 200 and Repo Pulse showed a summary. Depending on an upstream
 
 # Decision
 
-On a cache miss, check the initial GitHub repository response before fetching
-pull requests, releases or commits. Require both `visibility: "public"` and
+On a cache miss, check GitHub repository metadata before fetching issues,
+pull requests, releases or commits. Each [optional maintenance section](0013-optional-maintenance-details.md)
+rechecks visibility on its own cache miss, even when the summary is cached.
+Require both `visibility: "public"` and
 `private: false`. Treat missing, contradictory or non-public visibility data
 the same as a missing repository. Return the existing generic 404 and cache
 nothing. A configured token never relaxes this check.

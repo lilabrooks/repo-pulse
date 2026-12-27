@@ -2,6 +2,12 @@
 
 ## 2026-12-26
 
+- Documented how to retry issue and release details without clearing
+  other results. Clarified the Python backend and static JavaScript
+  frontend in [ADR 0004](adr/0004-github-actions-ci.md) and the public
+  visibility check before fetching issues in [ADR 0006](adr/0006-public-repository-visibility.md).
+  No application or policy changes. ADR 0003 remains proposed.
+
 - Lila Brooks accepted [ADR 0013](adr/0013-optional-maintenance-details.md)
   for the optional issue and release analytics shipped in
   [PR #26](https://github.com/lilabrooks/repo-pulse/pull/26).
