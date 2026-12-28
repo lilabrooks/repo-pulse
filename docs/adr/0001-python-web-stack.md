@@ -29,6 +29,8 @@ the explicit Starlette pin.
 - **httpx 0.28.1** handles GitHub calls. Tests use its `MockTransport` to exercise the same client offline.
 - **httpx2 2.18.2** supports FastAPI’s in-process `TestClient` for API tests.
 - **pytest 9.1.1** — test runner (dev dependency).
+- **jsonschema 4.26.0** validates published OpenAPI response schemas in
+  offline tests only. See [ADR 0023](0023-validate-openapi.md).
 
 `requirements.txt` pins these dependencies so Dependabot can propose explicit version changes. Other transitive dependencies are resolved at install time. [ADR 0008](0008-ci-and-repository-security.md) covers installation checks.
 

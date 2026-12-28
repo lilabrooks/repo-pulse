@@ -284,9 +284,15 @@ third failed retry.
 
 ### Check repository permissions
 
-Open the repository while signed out. Check the read permission named on
-the dashboard. If GitHub requires single sign-on, sign in through your
-organization and check the token's SSO authorization in GitHub settings.
+Open the repository while signed out of GitHub to confirm it’s public.
+
+- **Anonymous** — Check the repository URL. If access is still blocked,
+  contact the repository owner.
+- **Token in use** — Check that the token has the read permission named
+  on the dashboard. You can also [try anonymous access](#check-your-github-token).
+- **Authorize single sign-on (SSO)** — Sign in through your organization
+  and check the token’s SSO authorization in GitHub settings. If access
+  is still blocked, contact your organization administrator.
 
 <details>
 <summary>Screenshot · Token verified but access denied</summary>
@@ -335,6 +341,9 @@ names. The server keeps these waits in memory and clears them on restart.
   and internal repositories share the same 404 response.
 - **GitHub denied token verification** — Check that you used a personal
   access token and review account restrictions.
+- **Unexpected GitHub response** — Token verification received an unusable
+  response. Check [GitHub Status](https://www.githubstatus.com/) and select
+  **Retry verification** once service recovers and any wait ends.
 - **GitHub service error**, **Request timed out** or **Unexpected response for this repository URL** —
   Check [GitHub Status](https://www.githubstatus.com/). Confirm the repository URL
   for a lookup. Retry after service recovers and any wait ends.
