@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import ssl
 import threading
 import time
 from collections import Counter
@@ -153,6 +154,7 @@ class FakeGitHub:
 
     def __init__(self):
         self.calls = Counter()
+        self.failures = {}
         self.verification = 200
         self.elapsed = 0.0
         self.late_delay = 30
@@ -166,6 +168,15 @@ class FakeGitHub:
         path = request.url.path
         self.calls[path] += 1
         assert request.url.host == "api.github.com"
+        failure = self.failures.get((path, self.calls[path]))
+        if failure == "certificate":
+            raise httpx.ConnectError("hidden-tls") from ssl.SSLCertVerificationError("hidden-issuer")
+        if failure == "restricted":
+            return httpx.Response(451, text="hidden-restriction")
+        if failure == "gzip":
+            return httpx.Response(200, headers={"Content-Encoding": "gzip"}, content=b"hidden-broken")
+        if failure == "idna":
+            return httpx.Response(302, headers={"Location": "https://xn--/hidden-target"})
         if self.joined is not None:
             assert self.joined.wait(timeout=5), "Expected a second tab to join the lookup"
         if path == "/user":

@@ -1,5 +1,7 @@
 """GitHub diagnostics, redirects and privacy under a mocked HTTP transport."""
 
+import ssl
+
 import httpx
 import pytest
 
@@ -10,6 +12,63 @@ from tests.test_repo_api import (
     fake_github,
     use_fake_github,
 )
+
+
+@pytest.mark.parametrize("operation", ["summary", "closed", "issues", "verify"])
+@pytest.mark.parametrize("failure, code", [
+    ("certificate", "github_certificate"),
+    ("refused", "github_connection"),
+    ("restricted", "github_restricted"),
+    ("idna", "github_response"),
+    ("gzip", "github_response"),
+])
+def test_diagnostics_across_operations(monkeypatch, operation, failure, code):
+    calls = []
+
+    def upstream(request):
+        if operation == "closed" and request.url.params.get("state") != "closed":
+            return fake_github(request)
+        if operation == "issues" and not request.url.path.endswith("/issues"):
+            return fake_github(request)
+        calls.append(request.url)
+        if failure == "certificate":
+            # An explicit transport cause inside an implicit exception context.
+            try:
+                raise OSError("hidden-transport") from ssl.SSLCertVerificationError("hidden-certificate")
+            except OSError:
+                raise httpx.ConnectError("hidden-connection", request=request)
+        if failure == "refused":
+            raise httpx.ConnectError("hidden-certificate verification failed", request=request)
+        if failure == "restricted":
+            return httpx.Response(451, text="hidden-restriction", headers={"Retry-After": "123"})
+        if failure == "idna":
+            return httpx.Response(302, headers={"Location": "https://xn--/hidden-target"})
+        return httpx.Response(200, headers={"Content-Encoding": "gzip"}, content=b"hidden-broken")
+
+    use_fake_github(monkeypatch, upstream, authenticated=True)
+    if operation == "verify":
+        response = client.post("/api/auth/verify", headers={"X-Repo-Pulse": "verify"})
+    elif operation == "issues":
+        response = client.get("/api/maintenance/octo/hello/issues")
+    else:
+        response = client.get("/api/repo/octo/hello")
+
+    assert len(calls) == 1
+    assert response.headers["cache-control"] == "no-store"
+    assert "retry-after" not in response.headers
+    assert "hidden-" not in response.text and TEST_TOKEN not in response.text
+    body = response.json()
+    if operation == "closed" and failure in ("certificate", "refused"):
+        assert response.status_code == 200
+        assert body["pull_requests"] == {"error": code}
+        assert body["repo"]["full_name"] == "octo/hello"
+    else:
+        assert response.status_code == 502 and body["code"] == code
+        if failure == "certificate":
+            assert "clock" in body["detail"] and "trusted certificate" in body["detail"]
+        if failure == "restricted":
+            assert "legal restriction" in body["detail"] and "administrator" in body["detail"]
+            assert "retry" not in body["detail"].lower()
 
 
 def test_connection_timeout_keeps_504_and_distinguishes_the_phase(monkeypatch):

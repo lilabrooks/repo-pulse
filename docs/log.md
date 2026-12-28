@@ -2,6 +2,14 @@
 
 ## 2026-12-28
 
+- Proposed [ADR 0022](adr/0022-upstream-diagnostics.md) to distinguish
+  certificate trust failures and upstream HTTP 451. Kept failed TLS
+  checks on the closed PR request inside partial summaries. Classified
+  malformed redirect hosts and corrupt compression as unexpected
+  responses. Kept TLS verification, visibility and caching rules intact.
+  Passed 291 offline tests and 177 Chromium tests, including all four
+  failures for lookups, verification, issue details and closed PRs.
+
 - Preserved the longer wait and secondary stop advice when quota
   responses overlap. Kept the timer attached after a section retry,
   separated service waits from retry prompts and restored keyboard focus

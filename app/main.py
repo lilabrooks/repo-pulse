@@ -191,6 +191,21 @@ def github_error(request: Request, error: github.GitHubError) -> JSONResponse:
             "github_timeout",
             "GitHub took too long to respond. Check GitHub Status and try again later.",
         )
+    if isinstance(error, github.CertificateFailed):
+        return _error(
+            502,
+            "github_certificate",
+            "Could not verify the TLS certificate for api.github.com. Check the system "
+            "clock and ask your administrator about trusted certificate authorities. "
+            "Keep certificate verification enabled.",
+        )
+    if isinstance(error, github.RestrictedAccess):
+        return _error(
+            502,
+            "github_restricted",
+            "An upstream service reported a legal restriction on access (HTTP 451). "
+            "Check the applicable access policy with your administrator.",
+        )
     if isinstance(error, github.ConnectionFailed):
         return _error(
             502,

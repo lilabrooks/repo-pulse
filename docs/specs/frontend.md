@@ -18,6 +18,12 @@ The dashboard is hand-written static HTML/CSS/JS under `static/`, served by the 
 - Reject unsafe owner and repository segments locally using the same character and length constraints as the API. Offer **Edit repository** for local input errors and server `invalid_repository` responses. Keep valid GitHub subpage and clone URLs usable.
 - A new lookup clears the prior error and hides old results. Discard stale lookup results after edits while retaining shared waits. Use a status region for loading, successful repository name and verdict, step-by-step recovery and the result of token verification.
 - Distinguish an unexpected upstream response from a local disconnect or a display error. For an unusable GitHub response, link to GitHub Status and offer a fresh lookup. For a display failure, suggest a page reload.
+- For a certificate verification failure, including on the closed PR list,
+  check the server clock and approved certificate authorities. Keep TLS
+  verification enabled. For upstream HTTP 451, explain the reported legal
+  restriction and direct users to their administrator. Hide retry actions
+  even inside optional sections. Never infer repository existence or removal.
+  See [ADR 0022](../adr/0022-upstream-diagnostics.md).
 - For a connection timeout, include network, VPN and firewall checks. For response timeouts, direct the user to GitHub Status. A 403 after repeated sign-in failures can be temporary. Give SSO instructions only when required, use fixed settings links and never advise granting write access. A successful rename displays the public destination.
 - Choose the recovery title and numbered instructions from the API error code. Display `detail` as plain text under **API details**. Every repository 404 gets the same correction steps and an **Edit repository** action that focuses and selects the input. Do not distinguish missing from non-public repositories.
 - Use the API error code and HTTP status for recovery actions. Link to [GitHub Status](https://www.githubstatus.com/) for service failures and timeouts. Keep token and rate-limit guidance distinct. A failure to reach the local backend gets a `make run` hint. Never retry automatically.
