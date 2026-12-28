@@ -14,7 +14,7 @@ The backend exposes a small JSON API consumed by the static dashboard. This spec
 
 The interactive reference at `/docs` uses the running server's
 `/openapi.json`. The version label remains `2.0.0` until the next release.
-For the tagged behavior, see the [v2.0.0 compatibility notes](../releases/v2.0.0.md#breaking-api-changes).
+See [unreleased changes](../releases/unreleased.md). For the tagged behavior, see the [v2.0.0 compatibility notes](../releases/v2.0.0.md#breaking-api-changes).
 
 Under **GET /api/repo/{owner}/{repo}**, compare the three HTTP 200
 examples. The `pull_requests` schema distinguishes a sample, a disabled
@@ -25,6 +25,19 @@ fields that apply to each operation, including credential and retry hints.
 The 502 and 503 examples show separate remedies for rejected credentials,
 service delays, exhausted quotas and secondary limits. Response examples
 abbreviate the human-readable detail. Use the code to select a remedy.
+
+The error schemas distinguish which fields can appear together.
+For example, `malformed` belongs only to token errors. A delay on a 502
+belongs only to `github_unavailable`. A 403 repository denial cannot
+include both a permission hint and mandatory SSO. The secondary limit
+requires `attempts`, `stop` and a wait. Primary limits omit both streak
+fields. The [offline contract tests](../adr/0023-validate-openapi.md)
+check examples, simulated HTTP responses and invalid combinations.
+
+Successful authentication status and verification responses and all
+coded errors send `Cache-Control: no-store`. The generic repository
+404 omits this header. A summary sends it only for an unavailable
+closed PR sample or an inverted merge date.
 
 # Endpoints
 

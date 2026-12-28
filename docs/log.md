@@ -2,6 +2,18 @@
 
 ## 2026-12-28
 
+- Proposed [ADR 0023](adr/0023-validate-openapi.md) for the pinned
+  jsonschema test dependency. Constrained OpenAPI recovery variants and
+  documented cache and retry headers without changing runtime responses.
+  Added [unreleased notes](releases/unreleased.md) and refreshed four
+  README screenshots. The published release and version are unchanged.
+- The integrated build passed 359 offline tests and 184 Chromium tests
+  in a fresh Python 3.14 environment. Checked 22 response schemas and 29
+  examples, rejected contradictory fields and compared headers with
+  simulated API responses. Verified six narrow-screen recovery states
+  at 320 pixels. A loopback HTTPS check confirmed the certificate remedy
+  with a temporary trust store isolated to the test client.
+
 - The initial Python job on PR #46 failed two clock tests. Reproduced
   the 601-second result for a 600-second wait on a fractional clock.
   Corrected the calculation for quota and service waits while preserving

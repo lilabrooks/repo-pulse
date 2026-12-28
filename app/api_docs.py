@@ -20,6 +20,10 @@ _EVENT = {"type": ["string", "null"], "format": "date-time"}
 _MEDIAN = {"type": ["number", "null"], "minimum": 0, "description": "Seconds, or null without enough observations."}
 _CONNECT = {**_TEXT, "enum": ["connect"], "description": "Only when establishing the connection timed out."}
 _RETRY = {"description": "Minimum wait in seconds, when known.", "schema": _POSITIVE}
+_NO_STORE = {
+    "description": "Always no-store.", "required": True,
+    "schema": {**_TEXT, "enum": ["no-store"]},
+}
 
 _COUNTS = _object("Open items", {
     "enabled": {**_FLAG, "enum": [False], "description": "Present only when issues are disabled."},
@@ -45,6 +49,7 @@ def _failure(title: str, code: str, **optional: dict) -> dict:
 
 _PULLS = {
     "description": "Check enabled and error before reading merge metrics. A failed sample omits those metrics.",
+    "unevaluatedProperties": False,
     "oneOf": [
         _MERGES,
         _object("Pull requests disabled", {"enabled": {**_FLAG, "enum": [False]}}),
@@ -180,23 +185,36 @@ MAINTENANCE_RESPONSE = {
 }
 
 
-def status_doc(description: str, *states: str) -> dict:
+def status_doc(description: str, *states: str, no_store: bool = False) -> dict:
     schema = _object("Status", {"status": {**_TEXT, "enum": list(states)}})
-    return {"description": description, "content": {"application/json": {"schema": schema}}}
+    response = {"description": description, "content": {"application/json": {"schema": schema}}}
+    if no_store:
+        response["headers"] = {"Cache-Control": _NO_STORE}
+    return response
 
 
-def error_doc(description: str, *codes: str, examples: dict | None = None, **optional: dict) -> dict:
+def error_doc(
+    description: str, *codes: str, examples: dict | None = None, variants: list[dict] | None = None,
+    verifying: bool = False, **optional: dict,
+) -> dict:
     fields = {"detail": _TEXT}
     if codes:  # The public-only 404 has just a detail string.
         fields["code"] = {**_TEXT, "enum": list(codes)}
     if "access_denied" in codes or "primary_rate_limit" in codes:
         fields["authenticated"] = {**_FLAG, "description": "A credential was configured, even on a local refusal."}
+        if verifying:  # Anonymous verification always returns a local 200.
+            fields["authenticated"]["const"] = True
     schema = _object("Error", {**fields, **optional}, optional=tuple(optional))
+    schema["additionalProperties"] = False
+    if variants:
+        schema["oneOf"] = variants
     response = {"description": description, "content": {"application/json": {"schema": schema}}}
+    if codes:
+        response["headers"] = {"Cache-Control": _NO_STORE}
     if examples:
         response["content"]["application/json"]["examples"] = examples
     if "retry_after_seconds" in optional:
-        response["headers"] = {"Retry-After": _RETRY}
+        response["headers"]["Retry-After"] = _RETRY
     return response
 
 
@@ -216,6 +234,15 @@ def github_errors(*, verifying: bool) -> dict:
             **_TEXT, "enum": ["Metadata", "Pull requests", "Issues", "Contents"],
             "description": "Read permission to check for a credentialed repository request.",
         }
+    # Keep common fields discoverable at the top level. Within a variant,
+    # a false schema prohibits that property even when its type would fit.
+    access = [
+        {
+            "properties": {"authenticated": {"const": True}},
+            "oneOf": [{"required": ["permission"]}, {"required": ["sso_required"]}],
+        },
+        {"properties": {"authenticated": {"const": False}, "permission": False, "sso_required": False}},
+    ]
     return {
         403: error_doc(
             "Check account access and any required SSO authorization.", "access_denied",
@@ -223,13 +250,24 @@ def github_errors(*, verifying: bool) -> dict:
                 "access_denied", "Sign in to the organization and check the token's SSO authorization.",
                 authenticated=True, sso_required=True,
             )},
-            **denial,
+            verifying=verifying, variants=None if verifying else access, **denial,
         ),
         502: error_doc(
             "For invalid_token, replace or remove the server token and restart. "
             "For github_certificate, check the clock and trusted certificates. "
             "For github_restricted, check access policy with your administrator.",
             *gateway_codes,
+            variants=[
+                {
+                    "properties": {"code": {"const": "invalid_token"}, "retry_after_seconds": False},
+                    "required": ["malformed"],
+                },
+                {"properties": {"code": {"const": "github_unavailable"}, "malformed": False}},
+                {"properties": {
+                    "code": {"not": {"enum": ["invalid_token", "github_unavailable"]}},
+                    "malformed": False, "retry_after_seconds": False,
+                }},
+            ],
             examples={
                 "rejected": _example("invalid_token", "Replace or remove GITHUB_TOKEN and restart Repo Pulse.",
                                      malformed=False),
@@ -243,7 +281,20 @@ def github_errors(*, verifying: bool) -> dict:
         ),
         503: error_doc(
             "Wait before retrying. If stop is true, investigate other GitHub traffic first.",
-            "primary_rate_limit", "secondary_rate_limit",
+            "primary_rate_limit", "secondary_rate_limit", verifying=verifying,
+            variants=[
+                {
+                    "properties": {"code": {"const": "primary_rate_limit"}, "attempts": False, "stop": False},
+                    "required": ["reset_elapsed"],
+                },
+                {
+                    "properties": {"code": {"const": "secondary_rate_limit"}, "reset_elapsed": False},
+                    "required": ["attempts", "stop", "retry_after_seconds"],
+                    "if": {"properties": {"attempts": {"minimum": 4}}},
+                    "then": {"properties": {"stop": {"const": True}}},
+                    "else": {"properties": {"stop": {"const": False}}},
+                },
+            ],
             examples={
                 "quota": _example("primary_rate_limit", "GitHub API rate limit exceeded. Wait at least 120 seconds.",
                                   authenticated=True, reset_elapsed=False, retry_after_seconds=120),
