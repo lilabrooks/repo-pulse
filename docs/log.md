@@ -2,6 +2,12 @@
 
 ## 2026-12-28
 
+- Clarified the README’s recovery steps for anonymous access, token
+  permissions, single sign-on and unexpected token verification responses.
+  Updated [ADR 0001](adr/0001-python-web-stack.md) to list the test-only
+  jsonschema dependency from [ADR 0023](adr/0023-validate-openapi.md).
+  Application behavior and ADR statuses are unchanged.
+
 - Accepted [ADR 0022](adr/0022-upstream-diagnostics.md) for certificate
   verification failures and legal access restrictions, and
   [ADR 0023](adr/0023-validate-openapi.md) for offline OpenAPI validation.
