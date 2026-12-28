@@ -214,7 +214,7 @@ try again with a [personal access token](#optional-github-token).
 An earlier lookup hit a rate limit. The timer blocks requests, but the
 repair steps stay visible. Waiting alone won't fix the rejected token.
 
-![Token repair steps and settings links remain visible while a 30-second GitHub wait disables verification and lookup](docs/images/token-during-rate-limit.jpg)
+<img src="docs/images/token-during-rate-limit.jpg" width="375" alt="Token repair steps and settings links remain visible while a 30-second GitHub wait disables verification and lookup">
 
 </details>
 
@@ -228,7 +228,7 @@ for a higher limit. Restart the server and reload the page after adding it.
 <details>
 <summary>Screenshot · Anonymous lookup with two minutes until the quota resets</summary>
 
-![The primary limit pauses lookups and offers a token setup guide for a higher quota](docs/images/primary-rate-limit.jpg)
+<img src="docs/images/primary-rate-limit.jpg" width="736" alt="The primary limit pauses lookups and offers a token setup guide for a higher quota">
 
 </details>
 
@@ -238,7 +238,7 @@ Pause other tools making GitHub requests. When the countdown ends, retry
 only the failed request. Repo Pulse never retries automatically. If you
 edited the repository address, use **Check pulse**.
 
-![Secondary rate limit with 75 seconds remaining, a local retry time and disabled request buttons](docs/images/rate-limit.jpg)
+<img src="docs/images/rate-limit.jpg" width="736" alt="Secondary rate limit with 75 seconds remaining, a local retry time and disabled request buttons">
 
 If a rate limit arrives after you change the repository or verify a
 token, it still applies. A successful verification remains valid for
@@ -266,7 +266,7 @@ Repeated limits double the wait up to 15 minutes. Longer GitHub waits
 take precedence. The screenshot shows a repository lookup after the
 third failed retry.
 
-![The stop message shows 24 seconds remaining and asks the user to investigate traffic before another lookup](docs/images/repeated-rate-limit.jpg)
+<img src="docs/images/repeated-rate-limit.jpg" width="375" alt="The stop message shows 24 seconds remaining and asks the user to investigate traffic before another lookup">
 
 </details>
 
@@ -283,7 +283,7 @@ The account check succeeded, but GitHub denied access to pull requests.
 Check the token's read access to **Pull requests** or try anonymous access.
 After several failed sign-ins, wait before trying again.
 
-![Token verified appears above an error asking the user to check read access to pull requests](docs/images/verified-access-denied.jpg)
+<img src="docs/images/verified-access-denied.jpg" width="375" alt="Token verified appears above an error asking the user to check read access to pull requests">
 
 </details>
 
@@ -295,12 +295,15 @@ sample. You can still read the other cards. Select **See recovery steps**
 to jump to the affected card. Invalid tokens, access failures and rate
 limits still block the whole summary.
 
-![A 35-second wait appears above the usable summary. Only the median PR merge time is unavailable among the four indicators.](docs/images/partial-results.jpg)
+<img src="docs/images/partial-results.jpg" width="736" alt="A 35-second wait appears above the usable summary. Only the median PR merge time is unavailable among the four indicators.">
 
-For a connection timeout, check your network, VPN and firewall. If
-GitHub was slow to respond, check [GitHub Status](https://www.githubstatus.com/).
-Once service recovers and any wait ends, select **Check pulse** to
-refresh the summary.
+The **Pull requests** card shows what to do next. In this example,
+check [GitHub Status](https://www.githubstatus.com/). Once service
+recovers and the countdown ends, select **Check pulse** to refresh
+the summary. For a connection timeout, check your network, VPN and
+firewall first.
+
+<img src="docs/images/partial-recovery.jpg" width="736" alt="The Closed PRs unavailable panel links to GitHub Status and asks you to select Check pulse after the 35-second wait. The open PR count stays visible.">
 
 ### GitHub service delays
 
@@ -350,9 +353,17 @@ curl http://localhost:8000/api/maintenance/psf/requests/issues
 curl http://localhost:8000/api/maintenance/psf/requests/releases
 ```
 
-See the [API reference](docs/specs/api.md) for JSON examples and error codes.
-With the server running, [open the interactive API docs](http://localhost:8000/docs)
-to try individual requests.
+See the [v2.0.0 release notes](docs/releases/v2.0.0.md#breaking-api-changes)
+for changes since v1 and the [current API reference](docs/specs/api.md)
+for JSON examples and error codes.
+
+With the server running, open the [interactive API docs](http://localhost:8000/docs)
+and expand **GET /api/repo/{owner}/{repo}**. Under **Responses**, compare
+the HTTP 200 examples for available, disabled and temporarily unavailable
+pull requests. A partial result can include a `Retry-After` header even
+when the lookup succeeds. Compare the **502** examples for a rejected
+token and a GitHub outage, or the **503** examples for quota exhaustion
+and secondary throttling. You can also [view the OpenAPI schema](http://localhost:8000/openapi.json).
 
 Run `make test` from the project root. After installation the Python
 suite runs offline.

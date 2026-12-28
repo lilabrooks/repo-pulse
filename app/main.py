@@ -6,73 +6,27 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import cache, cooldown, github, pulse
+from app import api_docs, cache, cooldown, github, pulse
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
-app = FastAPI(title="Repo Pulse", version="2.0.0")
+SUMMARY_PATH = "/api/repo/{owner}/{repo}"
 
 
-def _status_doc(description: str, *states: str) -> dict:
-    schema = {
-        "type": "object",
-        "required": ["status"],
-        "properties": {"status": {"type": "string", "enum": list(states)}},
-    }
-    return {"description": description, "content": {"application/json": {"schema": schema}}}
+class RepoPulse(FastAPI):
+    def openapi(self) -> dict:
+        document = super().openapi()
+        # FastAPI omits nulls during schema generation. Add the examples
+        # afterwards so a disabled PR list retains all three null counts.
+        success = document["paths"][SUMMARY_PATH]["get"]["responses"]["200"]
+        success["content"]["application/json"].setdefault("examples", api_docs.SUMMARY_EXAMPLES)
+        return document
 
 
-def _error_doc(description: str, *codes: str, retry: bool = False) -> dict:
-    fields = {"detail": {"type": "string"}}
-    if codes:  # The public-only 404 has just a detail string.
-        fields["code"] = {"type": "string", "enum": list(codes)}
-    required = list(fields)
-    if "secondary_rate_limit" in codes:
-        fields["authenticated"] = {"type": "boolean"}
-        required.append("authenticated")
-        fields["stop"] = {"type": "boolean", "description": "Secondary limits only."}
-    response = {"description": description}
-    if retry:
-        seconds = {"type": "integer", "minimum": 1}
-        fields["retry_after_seconds"] = seconds
-        response["headers"] = {
-            "Retry-After": {"description": "Minimum wait in seconds, when known.", "schema": seconds}
-        }
-    schema = {"type": "object", "required": required, "properties": fields}
-    response["content"] = {"application/json": {"schema": schema}}
-    return response
+app = RepoPulse(title="Repo Pulse", version="2.0.0")
 
 
-def _github_errors(*, verifying: bool) -> dict:
-    gateway_codes = ["invalid_token", "github_unavailable", "github_connection", "github_response"]
-    if not verifying:
-        gateway_codes.append("authentication_required")
-    return {
-        403: _error_doc("Check account access and any required SSO authorization.", "access_denied"),
-        502: _error_doc(
-            "For invalid_token, replace or remove the server token and restart. "
-            "For GitHub errors, follow the returned detail before retrying.",
-            *gateway_codes, retry=True,
-        ),
-        503: _error_doc(
-            "Wait before retrying. If stop is true, investigate other GitHub traffic first.",
-            "primary_rate_limit", "secondary_rate_limit", retry=True,
-        ),
-        504: _error_doc("Check connectivity and GitHub Status before retrying.", "github_timeout"),
-    }
-
-
-_REPOSITORY_ERRORS = {
-    **_github_errors(verifying=False),
-    400: _error_doc("Check the owner and repository name.", "invalid_repository"),
-    404: _error_doc("Check that the repository address is correct and public."),
-    # Path segments are validated by the app (400). A fallback prevents FastAPI
-    # from advertising the automatic 422 used for typed request validation.
-    "4XX": {"description": "Other HTTP client errors outside the repository lookup."},
-}
-
-
-@app.get("/api/health", responses={200: _status_doc("Server is running.", "ok")})
+@app.get("/api/health", responses={200: api_docs.status_doc("Server is running.", "ok")})
 def health() -> dict:
     """Liveness check per docs/specs/api.md."""
     return {"status": "ok"}
@@ -257,7 +211,7 @@ def _auth_state(status: str) -> JSONResponse:
 
 
 @app.get("/api/auth/status", responses={
-    200: _status_doc("Local configuration only. No GitHub request.", "configured", "anonymous"),
+    200: api_docs.status_doc("Local configuration only. No GitHub request.", "configured", "anonymous"),
 })
 def auth_status() -> JSONResponse:
     return _auth_state("configured" if github.token_configured() else "anonymous")
@@ -271,14 +225,14 @@ def auth_status() -> JSONResponse:
         "schema": {"type": "string", "enum": ["verify"]}, "example": "verify",
     }]},
     responses={
-        200: _status_doc(
+        200: api_docs.status_doc(
             "GitHub accepted the server token or none is configured.", "verified", "anonymous"
         ),
-        400: _error_doc(
+        400: api_docs.error_doc(
             "Send only the verification header, without credentials, query or body.",
             "invalid_verification_request",
         ),
-        **_github_errors(verifying=True),
+        **api_docs.github_errors(verifying=True),
     },
 )
 def verify_auth(request: Request) -> JSONResponse:
@@ -346,11 +300,8 @@ def _repository_data(owner: str, repo: str, section: str | None = None) -> dict 
 
 
 @app.get(
-    "/api/repo/{owner}/{repo}", response_model=dict, responses=_REPOSITORY_ERRORS,
-    response_description=(
-        "Public summary. Open counts can be null and the pulse can be unknown. "
-        "Check pull_requests.enabled and pull_requests.error before reading merge statistics."
-    ),
+    SUMMARY_PATH, response_model=dict,
+    responses={**api_docs.REPOSITORY_ERRORS, 200: api_docs.SUMMARY_RESPONSE},
 )
 def repo_summary(owner: str, repo: str) -> dict | JSONResponse:
     """Normalized repository summary per docs/specs/api.md (cached, ADR 0002)."""
@@ -359,10 +310,10 @@ def repo_summary(owner: str, repo: str) -> dict | JSONResponse:
 
 @app.get(
     "/api/maintenance/{owner}/{repo}/{section}", response_model=dict,
-    response_description="Issue closure or release frequency with sample coverage.",
     responses={
-        **_REPOSITORY_ERRORS,
-        400: _error_doc(
+        200: api_docs.MAINTENANCE_RESPONSE,
+        **api_docs.REPOSITORY_ERRORS,
+        400: api_docs.error_doc(
             "Check the owner and repository name and choose issues or releases.",
             "invalid_repository", "invalid_section",
         ),
