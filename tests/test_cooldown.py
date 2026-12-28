@@ -316,6 +316,40 @@ def test_primary_exhaustion_interrupts_consecutive_secondary_limits(monkeypatch)
     assert cooldown.record(True, 3).attempts == 1
 
 
+@pytest.mark.parametrize("primary_first", [False, True])
+@pytest.mark.parametrize("primary_delay", [10, 100])
+def test_overlapping_quota_preserves_secondary_stop_and_longest_deadline(
+    monkeypatch, primary_first, primary_delay,
+):
+    elapsed = 0
+    monkeypatch.setattr(cooldown, "now", lambda: elapsed)
+    use_fake_github(monkeypatch, lambda request: pytest.fail("spent quota during a wait"))
+    for delay in (3, 6, 12):
+        assert cooldown.record(True, 3).seconds == delay
+        elapsed += delay
+
+    # Two requests already in flight fail in either order on the fourth attempt.
+    if primary_first:
+        cooldown.record(False, primary_delay)
+        overlap = cooldown.record(True, 3)
+    else:
+        cooldown.record(True, 3)
+        overlap = cooldown.record(False, primary_delay)
+    deadline = max(24, primary_delay)
+    assert overlap == cooldown.Wait(True, deadline, 4)
+    elapsed += deadline - 0.5
+    blocked = client.get("/api/repo/octo/other")
+    assert blocked.status_code == 503
+    error = blocked.json()
+    assert error["code"] == "secondary_rate_limit"
+    assert error["stop"] is True and error["attempts"] == 4
+    assert error["retry_after_seconds"] == int(blocked.headers["Retry-After"]) == 1
+    elapsed += 0.5
+    assert cooldown.active() is None
+    # A longer primary deadline must not inflate subsequent secondary backoff.
+    assert cooldown.record(True, 3) == cooldown.Wait(True, 48, 5)
+
+
 def test_fractional_overlap_keeps_later_deadline(monkeypatch):
     elapsed = 0
     monkeypatch.setattr(cooldown, "now", lambda: elapsed)

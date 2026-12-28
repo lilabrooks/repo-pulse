@@ -234,7 +234,9 @@ for a higher limit. Restart the server and reload the page after adding it.
 
 ### GitHub secondary rate limit
 
-Pause other tools making GitHub requests. When the countdown ends, retry
+Pause other tools making GitHub requests. If you see **Stop retrying**,
+investigate that traffic before sending another request, even if a longer
+primary limit arrives. Otherwise, wait for all countdowns to end and retry
 only the failed request. Repo Pulse never retries automatically.
 
 <img src="docs/images/rate-limit.jpg" width="736" alt="Secondary rate limit with 75 seconds remaining, a local retry time and disabled request buttons">

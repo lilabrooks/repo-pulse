@@ -2,6 +2,15 @@
 
 ## 2026-12-28
 
+- Preserved the longer wait and secondary stop advice when quota
+  responses overlap. Kept the timer attached after a section retry,
+  separated service waits from retry prompts and restored keyboard focus
+  when a late limit blocks Verify. These fixes enforce ADRs 0011 and 0019
+  without changing the cache or API fields. Regression tests reproduced
+  lost advice before the fix. After macOS blocked the sandboxed browser,
+  the offline run outside the sandbox passed 271 core and 161 Chromium
+  tests, including both response orders across tabs.
+
 - Clarified which action to take after a delayed rate limit in the
   [README](../README.md#github-secondary-rate-limit). Updated
   [ADR 0011](adr/0011-recovery-policy.md) and
