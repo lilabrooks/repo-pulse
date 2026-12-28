@@ -2,11 +2,13 @@
 
 import httpx
 import pytest
+from jsonschema import Draft202012Validator
 
 from tests.test_repo_api import REPO_INFO, client, fake_github, use_fake_github
 
 SUMMARY = "/api/repo/{owner}/{repo}"
 MAINTENANCE = "/api/maintenance/{owner}/{repo}/{section}"
+VERIFY = "/api/auth/verify"
 
 
 def responses(path):
@@ -18,7 +20,47 @@ def schema(response):
     return response["content"]["application/json"]["schema"]
 
 
-@pytest.mark.parametrize("case", ["sample", "disabled", "service", "connect", "disconnect"])
+def test_published_response_schemas_and_examples():
+    paths = client.get("/openapi.json").json()["paths"]
+    for operations in paths.values():
+        for operation in operations.values():
+            for response in operation["responses"].values():
+                for media in response.get("content", {}).values():
+                    Draft202012Validator.check_schema(media["schema"])
+                    validator = Draft202012Validator(media["schema"])
+                    for example in media.get("examples", {}).values():
+                        validator.validate(example["value"])
+                for header in response.get("headers", {}).values():
+                    Draft202012Validator.check_schema(header["schema"])
+
+
+def assert_wire(path, result):
+    response = responses(path)[str(result.status_code)]
+    body = result.json()
+    Draft202012Validator(schema(response)).validate(body)
+    headers = response.get("headers", {})
+    sample = body.get("pull_requests", {})
+    if sample:
+        no_store = bool(sample.get("error") or sample.get("inverted"))
+        assert not headers["Cache-Control"].get("required")
+    else:
+        no_store = path.startswith("/api/auth/") or result.status_code not in (200, 404)
+        assert ("Cache-Control" in headers) == no_store
+        assert headers.get("Cache-Control", {}).get("required", False) == no_store
+    if no_store:
+        assert result.headers["Cache-Control"] == "no-store"
+        Draft202012Validator(headers["Cache-Control"]["schema"]).validate(result.headers["Cache-Control"])
+    else:
+        assert "Cache-Control" not in result.headers
+    wait = (sample or body).get("retry_after_seconds")
+    if wait is None:
+        assert "Retry-After" not in result.headers
+    else:
+        assert result.headers["Retry-After"] == str(wait)
+        Draft202012Validator(headers["Retry-After"]["schema"]).validate(wait)
+
+
+@pytest.mark.parametrize("case", ["sample", "disabled", "service", "connect", "disconnect", "inverted"])
 def test_documented_summary_variants_match_the_wire(monkeypatch, case):
     def upstream(request):
         if request.url.path == "/repos/octo/hello" and case == "disabled":
@@ -30,11 +72,16 @@ def test_documented_summary_variants_match_the_wire(monkeypatch, case):
                 raise httpx.ConnectTimeout("offline")
             if case == "disconnect":
                 raise httpx.RemoteProtocolError("offline")
+            if case == "inverted":
+                return httpx.Response(200, json=[{
+                    "created_at": "2024-01-02T00:00:00Z", "merged_at": "2024-01-01T00:00:00Z",
+                }])
         return fake_github(request)
 
     use_fake_github(monkeypatch, upstream)
     result = client.get("/api/repo/octo/hello")
     assert result.status_code == 200
+    assert_wire(SUMMARY, result)
     data = result.json()
     success = responses(SUMMARY)["200"]
     summary = schema(success)
@@ -69,7 +116,9 @@ def test_documented_maintenance_shapes(monkeypatch, section):
         return fake_github(request)
 
     use_fake_github(monkeypatch, upstream)
-    data = client.get("/api/maintenance/octo/hello/" + section).json()
+    result = client.get("/api/maintenance/octo/hello/" + section)
+    assert_wire(MAINTENANCE, result)
+    data = result.json()
     media = responses(MAINTENANCE)["200"]["content"]["application/json"]
     example = media["examples"][section]["value"]
     branches = media["schema"]["oneOf"]
@@ -124,3 +173,72 @@ def test_recovery_examples_keep_token_repair_and_waits_separate(path):
     assert {"stop", "attempts"}.isdisjoint(examples["primary_rate_limit"])
     assert "reset_elapsed" not in examples["secondary_rate_limit"]
     assert "permission" not in examples["access_denied"] or "sso_required" not in examples["access_denied"]
+
+
+@pytest.mark.parametrize("path", [SUMMARY, MAINTENANCE, VERIFY])
+@pytest.mark.parametrize("status, fields", [
+    ("403", dict(code="access_denied", authenticated=True, sso_required=True, permission="Issues")),
+    ("403", dict(code="access_denied", authenticated=False, sso_required=True)),
+    ("502", dict(code="invalid_token", malformed=False, retry_after_seconds=30)),
+    ("502", dict(code="invalid_token")),
+    ("502", dict(code="github_unavailable", malformed=False)),
+    ("502", dict(code="github_certificate", retry_after_seconds=30)),
+    ("503", dict(code="primary_rate_limit", authenticated=True, reset_elapsed=False, stop=False)),
+    ("503", dict(code="primary_rate_limit", authenticated=True)),
+    ("503", dict(code="secondary_rate_limit", authenticated=True, retry_after_seconds=30)),
+    ("503", dict(code="secondary_rate_limit", authenticated=True, attempts=1, stop=False)),
+    ("503", dict(code="secondary_rate_limit", authenticated=True, attempts=4, stop=False, retry_after_seconds=30)),
+    ("503", dict(code="secondary_rate_limit", authenticated=True, attempts=3, stop=True, retry_after_seconds=30)),
+])
+def test_contradictory_recovery_fields_fail_validation(path, status, fields):
+    validator = Draft202012Validator(schema(responses(path)[status]))
+    assert not validator.is_valid({"detail": "Example", **fields})
+
+
+def test_anonymous_denials_and_throttles_apply_only_to_lookups():
+    for status, body in [
+        ("403", {"code": "access_denied"}),
+        ("503", {"code": "primary_rate_limit", "reset_elapsed": False}),
+        ("503", {"code": "secondary_rate_limit", "attempts": 4, "stop": True, "retry_after_seconds": 30}),
+    ]:
+        data = {"detail": "Example", "authenticated": False, **body}
+        for path in (SUMMARY, MAINTENANCE):
+            Draft202012Validator(schema(responses(path)[status])).validate(data)
+        assert not Draft202012Validator(schema(responses(VERIFY)[status])).is_valid(data)
+
+
+@pytest.mark.parametrize("path", [SUMMARY, MAINTENANCE, VERIFY])
+@pytest.mark.parametrize("status, headers, expected", [
+    (401, {}, 502),
+    (403, {}, 403),
+    (403, {"X-GitHub-SSO": "required"}, 403),
+    (403, {"X-RateLimit-Remaining": "0"}, 503),
+    (404, {}, 404),
+    (429, {"Retry-After": "15"}, 503),
+    (451, {}, 502),
+    (502, {"Retry-After": "20"}, 502),
+    ("timeout", {}, 504),
+])
+def test_wire_error_body_and_headers(monkeypatch, path, status, headers, expected):
+    def upstream(request):
+        if status == "timeout":
+            raise httpx.ConnectTimeout("offline")
+        return httpx.Response(status, headers=headers)
+
+    use_fake_github(monkeypatch, upstream, authenticated=True)
+    if path == VERIFY:
+        result = client.post(VERIFY, headers={"X-Repo-Pulse": "verify"})
+    else:
+        result = client.get(path.format(owner="octo", repo="hello", section="issues"))
+    assert result.status_code == (502 if path == VERIFY and status == 404 else expected)
+    assert_wire(path, result)
+
+
+def test_wire_local_status_and_validation_headers(monkeypatch):
+    use_fake_github(monkeypatch)
+    assert_wire("/api/health", client.get("/api/health"))
+    assert_wire("/api/auth/status", client.get("/api/auth/status"))
+    assert_wire(VERIFY, client.post(VERIFY, headers={"X-Repo-Pulse": "verify"}))
+    assert_wire(VERIFY, client.post(VERIFY))
+    assert_wire(SUMMARY, client.get("/api/repo/octo/bad%20name"))
+    assert_wire(MAINTENANCE, client.get("/api/maintenance/octo/hello/invalid"))

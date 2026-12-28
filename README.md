@@ -207,7 +207,7 @@ error can leave the previous badge in place.
 4. Select **Retry issue details** or **Retry release details** in the
    failed section. If the summary failed, select **Check pulse** instead.
 
-![A rejected token prompts the user to replace or remove it, restart the server and select Verify token](docs/images/invalid-token.jpg)
+<img src="docs/images/invalid-token.jpg" width="736" alt="The last token check failed. Replace or remove the token, restart the server and select Verify token.">
 
 **Authentication required** means the request went out without a token.
 Check that the repository opens while signed out of GitHub. If it does,
@@ -374,19 +374,22 @@ curl http://localhost:8000/api/maintenance/psf/requests/releases
 ```
 
 See the [v2.0.0 release notes](docs/releases/v2.0.0.md#breaking-api-changes)
-for changes since v1 and the [current API reference](docs/specs/api.md)
-for JSON examples and error codes.
+for changes since v1. For later changes, see the
+[unreleased notes](docs/releases/unreleased.md) and
+[current API reference](docs/specs/api.md).
 
 With the server running, open the [interactive API docs](http://localhost:8000/docs)
 and expand **GET /api/repo/{owner}/{repo}**. Under **Responses**, compare
 the HTTP 200 examples for available, disabled and temporarily unavailable
 pull requests. A partial result can include a `Retry-After` header even
 when the lookup succeeds. Compare the **502** examples for a rejected
-token and a GitHub outage, or the **503** examples for quota exhaustion
+token, a GitHub outage, a certificate problem or a legal restriction.
+The **503** examples cover quota exhaustion
 and secondary throttling. You can also [view the OpenAPI schema](http://localhost:8000/openapi.json).
 
 Run `make test` from the project root. After installation the Python
-suite runs offline.
+suite runs offline. It validates the published OpenAPI examples, error
+fields and response headers against simulated responses.
 For browser tests, install Playwright and headless Chromium once and
 again whenever the [Playwright pin](requirements-browser.txt) changes.
 

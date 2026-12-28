@@ -6,3 +6,6 @@ httpx==0.28.1
 # FastAPI's in-process TestClient uses HTTPX2. GitHub requests use HTTPX.
 httpx2==2.18.2
 pytest==9.1.1
+
+# Validate published response contracts in offline tests.
+jsonschema==4.26.0

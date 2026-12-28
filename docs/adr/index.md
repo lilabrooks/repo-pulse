@@ -22,3 +22,4 @@
 - [0020 Distinguish disabled issues and preserve usable observations](0020-issue-and-release-evidence.md): Distinguish disabled trackers, count inverted closures and normalize release dates. Status: accepted.
 - [0021 Honor service waits across verified repository renames](0021-verified-rename-waits.md): Respect service waits under verified public names. Status: accepted.
 - [0022 Distinguish certificate and legal access failures](0022-upstream-diagnostics.md): Guide TLS trust repair and explain HTTP 451. Status: proposed.
+- [0023 Validate published response schemas in offline tests](0023-validate-openapi.md): Validate response schemas with jsonschema in offline tests. Status: proposed.

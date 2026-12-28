@@ -226,7 +226,7 @@ def _auth_state(status: str) -> JSONResponse:
 
 
 @app.get("/api/auth/status", responses={
-    200: api_docs.status_doc("Local configuration only. No GitHub request.", "configured", "anonymous"),
+    200: api_docs.status_doc("Local configuration only. No GitHub request.", "configured", "anonymous", no_store=True),
 })
 def auth_status() -> JSONResponse:
     return _auth_state("configured" if github.token_configured() else "anonymous")
@@ -241,7 +241,7 @@ def auth_status() -> JSONResponse:
     }]},
     responses={
         200: api_docs.status_doc(
-            "GitHub accepted the server token or none is configured.", "verified", "anonymous"
+            "GitHub accepted the server token or none is configured.", "verified", "anonymous", no_store=True
         ),
         400: api_docs.error_doc(
             "Send only the verification header, without credentials, query or body.",

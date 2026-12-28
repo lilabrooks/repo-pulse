@@ -8,6 +8,7 @@
 mappings:
   - source: "tests/test_openapi.py"
     docs:
+      - "docs/adr/0023-validate-openapi.md"
       - "docs/specs/api.md"
 
   - source: "tests/test_maintenance.py"
@@ -44,6 +45,7 @@ mappings:
 
   - source: "app/**"
     docs:
+      - "docs/adr/0023-validate-openapi.md"
       - "docs/adr/0022-upstream-diagnostics.md"
       - "docs/adr/0021-verified-rename-waits.md"
       - "docs/adr/0020-issue-and-release-evidence.md"
@@ -130,6 +132,7 @@ mappings:
 
   - source: "requirements.txt"
     docs:
+      - "docs/adr/0023-validate-openapi.md"
       - "docs/adr/0001-python-web-stack.md"
       - "docs/adr/0016-testclient-httpx2.md"
 
