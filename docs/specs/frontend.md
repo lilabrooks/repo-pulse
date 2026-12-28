@@ -32,7 +32,8 @@ The dashboard is hand-written static HTML/CSS/JS under `static/`, served by the 
   verdict unless the repository is archived. Include stars, forks, watchers,
   open issues and PRs, commits in 30 days, the latest stable GitHub release,
   license and a link to the repository on GitHub.
-- Dark and light color schemes follow `prefers-color-scheme`.
+- Dark and light color schemes follow `prefers-color-scheme`. In forced
+  colors, use the system text color for commit bars and top author share.
 
 # Maintenance analytics
 
@@ -104,9 +105,11 @@ explicit request, using the repository returned by the summary.
 - Keep the summary and successful sibling section when a detail fails.
   Identify the affected section, give actionable recovery guidance and
   allow retry of that section alone. Verification stays explicit.
-  When verification confirms a working token or anonymous access, replace
-  obsolete token repair steps in failed sections with a manual section
-  retry. Keep loaded results and avoid claiming repository access.
+  When verification confirms a working token or the server reports anonymous
+  access, replace obsolete token repair steps in failed sections with a
+  manual section retry. This includes a current status refresh after
+  loading a sibling section. Keep loaded results and avoid claiming
+  repository access.
   Distinguish a malformed section response from a disconnected local
   server. Only display metrics when the counts and medians are usable.
   Let users hide and show a loaded section without another request.
@@ -135,11 +138,13 @@ keyboard focus to the verification result unless the user moved it first.
 On load and after successful or failed API lookups, read `/api/auth/status`
 without contacting GitHub. A direct `invalid_token` result sets **Token invalid**
 without a refresh. Show **Anonymous** if the token was removed. An unrelated
-failure preserves a known rejection while configured. After a successful
-lookup with a token, preserve **Token verified** if already verified, otherwise
-show **Token configured**. Explain that verification covers the last check
-only and must be repeated after replacement. A lookup can use the cache
-and never proves validity.
+failure preserves a known rejection while configured. Explain that
+**Token invalid** describes the last failed check and direct users to
+**Verify token** after replacement. Editing a repository keeps failed
+verification steps visible. After a successful lookup with a token, preserve
+**Token verified** if already verified, otherwise show **Token configured**.
+Explain that verification covers the last check only and must be repeated
+after replacement. A lookup can use the cache and never proves validity.
 Ignore late status responses that would overwrite a newer result.
 
 **Verify token** posts to `/api/auth/verify` with the

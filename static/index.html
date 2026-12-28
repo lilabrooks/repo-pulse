@@ -19,10 +19,10 @@
     </h1>
     <div class="auth">
       <span id="auth-status" role="status">Checking settings…</span>
-      <button id="verify-token" class="outline" type="button">Verify token</button>
+      <button id="verify-token" aria-describedby="verification-note" class="outline" type="button">Verify token</button>
     </div>
   </header>
-  <p id="verification-note" class="sub" hidden>Verified at the last check only. After changing tokens, select Verify token again.</p>
+  <p id="verification-note" class="sub" hidden></p>
   <p class="sub">Vital signs for any public GitHub repository.</p>
 
   <form id="repo-form" autocomplete="off">

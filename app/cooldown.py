@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass
 from heapq import heappop, heappush
-from math import ceil
 from threading import Lock
 
 from app.clock import elapsed as now
@@ -42,6 +41,14 @@ _prior_secondary = _Backoff()
 _generation = 0
 _service_until: dict[str, _Deadline] = {}
 _expiries: list[tuple[float, str]] = []
+
+
+def _seconds_left(until: float, at: float) -> int:
+    """Round an active wait up only when a fractional second remains."""
+    # Subtraction can turn a whole delay into e.g. 600.0000000000001.
+    # Compare against the original deadline using the same clock arithmetic.
+    whole = int(until - at)
+    return whole + 1 if at + whole < until else whole
 
 
 def _expire_service_waits(at: float) -> None:
@@ -85,13 +92,13 @@ def service_wait(
             if key not in _service_until:
                 heappush(_expiries, (until, key))
             _service_until[key] = deadline
-        return ceil(until - at)
+        return _seconds_left(until, at)
 
 
 def _remaining(at: float) -> Wait | None:
     if _until <= at:
         return None
-    return Wait(_secondary.attempts > 0, ceil(_until - at), _secondary.attempts)
+    return Wait(_secondary.attempts > 0, _seconds_left(_until, at), _secondary.attempts)
 
 
 def active() -> Wait | None:

@@ -350,6 +350,19 @@ def test_overlapping_quota_preserves_secondary_stop_and_longest_deadline(
     assert cooldown.record(True, 3) == cooldown.Wait(True, 48, 5)
 
 
+def test_fractional_clock_does_not_inflate_whole_second_waits(monkeypatch):
+    # With this clock, (at + 600) - at evaluates to 600.0000000000001.
+    elapsed = 1000.0003
+    monkeypatch.setattr(cooldown, "now", lambda: elapsed)
+    assert cooldown.record(False, 600).seconds == 600
+    assert cooldown.active().seconds == 600
+    assert cooldown.service_wait("summary", retry_after=600) == 600
+    elapsed += 0.001
+    assert cooldown.active().seconds == cooldown.service_wait("summary") == 600
+    elapsed = 1000.0003 + 600
+    assert cooldown.active() is cooldown.service_wait("summary") is None
+
+
 def test_fractional_overlap_keeps_later_deadline(monkeypatch):
     elapsed = 0
     monkeypatch.setattr(cooldown, "now", lambda: elapsed)
