@@ -4,12 +4,13 @@ title: Distinguish certificate and legal access failures
 description: Give safe remedies for failed TLS verification and upstream HTTP 451.
 tags: [adr, api, github, recovery]
 timestamp: 2026-12-28T06:57:58Z
-status: proposed
+status: accepted
 ---
 
 # Status
 
-Proposed for owner review.
+Accepted by Lila Brooks on 2026-12-28. The implementation shipped in
+[PR #45](https://github.com/lilabrooks/repo-pulse/pull/45).
 
 # Context
 
