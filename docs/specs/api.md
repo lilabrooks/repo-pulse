@@ -248,7 +248,9 @@ The server checks the remaining wait before each outbound GitHub request.
 An early attempt returns a 503 with the remaining whole seconds rounded up.
 It spends no quota and does not extend the wait. Local status and cached
 summaries bypass the guard. Compare overlapping deadlines before rounding
-to retain the full later wait. This state lives in one process and clears
+to retain the full later wait. For both quota and service delays, a fresh
+600-second wait stays at 600 even if subtracting fractional clock values
+introduces a floating-point rounding error. This state lives in one process and clears
 on restart. The cooldown and cache use elapsed time including system sleep
 on macOS and systems with `CLOCK_BOOTTIME`, with a monotonic fallback elsewhere.
 

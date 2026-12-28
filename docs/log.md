@@ -2,6 +2,13 @@
 
 ## 2026-12-28
 
+- The initial Python job on PR #46 failed two clock tests. Reproduced
+  the 601-second result for a 600-second wait on a fractional clock.
+  Corrected the calculation for quota and service waits while preserving
+  the original deadlines and assertions. All 292 core tests passed.
+  Verified both countdowns through expiry in Chromium without an
+  automatic request.
+
 - Explained the last failed token check and kept verification steps
   visible during address edits. Anonymous status now retires obsolete
   token instructions without dropping a wait or discarding loaded
