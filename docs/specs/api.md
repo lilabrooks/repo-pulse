@@ -255,13 +255,16 @@ on macOS and systems with `CLOCK_BOOTTIME`, with a monotonic fallback elsewhere.
 For primary limits, `reset_elapsed` distinguishes a past timestamp from a
 missing or unusable one. A positive delay can apply without a known reset.
 For secondary limits, `attempts` starts at one and `stop` becomes true after
-three unsuccessful manual retries. Double the preceding wait up to 900
+three unsuccessful manual retries. Double the preceding secondary wait up to 900
 seconds, always honoring a longer GitHub delay. Concurrent failures within
-the same wait count once. A failed closed PR request preserves the streak
+the same wait count once. When primary and secondary limits overlap,
+return secondary guidance with the longest remaining wait in either arrival
+order. A longer primary delay preserves the stop instruction and does not
+increase the next secondary backoff. A failed closed PR request preserves the streak
 even though the available summary returns HTTP 200. A successful fresh
 operation clears the streak, as do 15 idle minutes after expiry.
-A new primary limit after expiry
-interrupts the sequence of consecutive secondary failures.
+A primary-only limit after expiry interrupts the sequence of consecutive
+secondary failures.
 See [ADR 0011](../adr/0011-recovery-policy.md).
 
 The responses above retain their existing `detail` field. The dashboard adds

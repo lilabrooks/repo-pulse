@@ -31,7 +31,7 @@
     <button type="submit">Check pulse</button>
   </form>
 
-  <p id="status" role="status"></p>
+  <p id="status" role="status" tabindex="-1"></p>
   <aside id="shared-limit" hidden>
     <div role="status" id="shared-advice"></div>
     <div class="row" id="shared-wait">
@@ -69,7 +69,7 @@
   <section id="dashboard" hidden>
     <div id="partial-summary" class="row" hidden>
       <span role="status"><strong>Partial results</strong> · Closed PRs unavailable</span>
-      <span id="partial-wait" hidden>Retry in <strong id="partial-countdown" role="timer"></strong></span>
+      <span id="partial-wait" hidden>Service wait <strong id="partial-countdown" role="timer"></strong></span>
       <a href="#pr-recovery">See recovery steps</a>
     </div>
     <div id="pulse-banner" class="banner"></div>
@@ -146,7 +146,7 @@
         <div>
           <strong id="pr-sample"></strong>
           <div id="pr-recovery" class="detail-error" role="region" aria-labelledby="pr-sample" tabindex="-1" hidden>
-            <p id="pr-remedy"></p>
+            <p id="pr-remedy"><span id="pr-diagnosis"></span> <span id="pr-next"></span></p>
             <a href="https://www.githubstatus.com/" target="_blank" rel="noopener noreferrer">View GitHub Status</a>
           </div>
           <dl class="metrics" id="closed-metrics">

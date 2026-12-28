@@ -245,9 +245,13 @@ class FakeGitHub:
             else:
                 headers["X-RateLimit-Reset"] = "not-a-timestamp"
             return httpx.Response(403, headers=headers)
-        if name == "late-limit":
+        if name == "long-primary":
+            return httpx.Response(403, headers={"X-RateLimit-Remaining": "0", "Retry-After": "100"})
+        if name in ("late-limit", "late-primary"):
             self.late_started.set()
             assert self.release_late.wait(timeout=10), "Expected second lookup to finish"
+            if name == "late-primary":
+                return httpx.Response(403, headers={"X-RateLimit-Remaining": "0", "Retry-After": "100"})
             return httpx.Response(429, headers={"Retry-After": str(self.late_delay)})
         if name == "short-limit":
             return httpx.Response(429, headers={"Retry-After": "3"})

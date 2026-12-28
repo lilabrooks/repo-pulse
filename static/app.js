@@ -171,9 +171,10 @@ function renderPullRequests(issues, pulls) {
       pulls.error === "github_timeout" ? "The request timed out. Check GitHub Status." :
       "GitHub could not return closed PRs. Check GitHub Status.";
     const wait = pulls.retry_after_seconds;
-    setText("pr-remedy", advice + (wait ? " After the wait ends and service recovers," :
-      connectTimeout || pulls.error === "github_connection" ? " Once you can reach GitHub," :
-      " Once service recovers,") + " select Check pulse to refresh the summary.");
+    setText("pr-diagnosis", advice);
+    setText("pr-next", (wait ? "After all countdowns end and service recovers," :
+      connectTimeout || pulls.error === "github_connection" ? "Once you can reach GitHub," :
+      "Once service recovers,") + " select Check pulse to refresh the summary.");
     if (wait) {
       notice.append(cooldown);
       startCooldown(wait, pulls.error);
@@ -388,13 +389,14 @@ async function loadAuth(lookupId = null, failed = false) {
 
 function updateControls() {
   submit.disabled = verify.disabled = retry.disabled = pending || timer !== null;
+  if (stopRequired && !dashboard.hidden && !partialSummary.hidden) {
+    setText("pr-next", "Select Check pulse only after all waits end, traffic is under control and GitHub is reachable.");
+  }
   if (stopRequired && !retry.hidden) {
     retry.hidden = true;
     // Keep the current diagnosis but remove conflicting retry prompts.
     const steps = document.getElementById("recovery-steps");
-    if (recovery.dataset.code === "github_unavailable") {
-      steps.lastElementChild.textContent = "Wait for the service to recover.";
-    } else if (recovery.dataset.code === "secondary_rate_limit" || recovery.dataset.code === "primary_rate_limit") {
+    if (recovery.dataset.code === "secondary_rate_limit" || recovery.dataset.code === "primary_rate_limit") {
       steps.firstElementChild.textContent = "Wait for the countdown to end and investigate GitHub traffic.";
     }
   }
@@ -436,7 +438,7 @@ function startCooldown(seconds, code, stop = false, separate = false) {
     renderDeadline("shared-time", quotaDeadline);
   }
   if (serviceDeadline || !separateQuota) renderDeadline("retry-time", serviceDeadline || quotaDeadline);
-  setText("wait-label", stopRequired ? "Wait remaining" :
+  setText("wait-label", serviceDeadline ? "Service wait" : stopRequired ? "Wait remaining" :
     dashboard.contains(cooldown) || recovery.dataset.timed === "true" ? "Retry in" : "GitHub rate limit · Wait remaining");
   if (timer === null) timer = setInterval(tick, 1000);
   tick();
@@ -466,6 +468,8 @@ function tick() {
     : recovery.dataset.timed !== "true" ? "The GitHub wait has ended. Follow the recovery steps below."
     : retry.hidden ? "Select Check pulse to look up the current address."
     : "The recommended wait has ended. " + retry.textContent + " when ready.";
+  // Return the shared timer before a section retry can replace its contents.
+  if (dashboard.contains(cooldown)) recovery.querySelector(".actions").before(cooldown);
   updateControls();
 }
 
@@ -528,7 +532,7 @@ function guidance(httpStatus, body, verifying, section) {
         return ["Authorize single sign-on (SSO)", [
           "Sign in to your organization through its single sign-on provider.",
           "Check the token’s organization authorization in GitHub settings. For a classic token, use Configure SSO.",
-          "Retry after authorization. Contact your organization administrator if access is still blocked.",
+          "Contact your organization administrator if access is still blocked after authorization.",
         ], ["retry", "token-settings", "token-docs"]];
       }
       const temporary = "After repeated failed sign-ins, GitHub may temporarily block authentication. " +
@@ -556,26 +560,26 @@ function guidance(httpStatus, body, verifying, section) {
       if (body.phase === "connect") {
         return ["Connection timed out", [
           connectionChecks,
-          "Check GitHub Status for an incident, then retry when the connection is available.",
+          "Check GitHub Status for an incident affecting API requests.",
         ], ["retry", "github-status"]];
       }
       return [body.code === "github_timeout" ? "Request timed out" : "GitHub service error", [
         "Check GitHub Status for an incident affecting API requests.",
-        wait ? "Wait until the countdown ends and the service recovers, then retry." : "Retry when the service recovers.",
+        wait ? "Wait until all countdowns end and the service recovers." : "Wait for the service to recover.",
       ], ["retry", "github-status"]];
     case "github_connection":
       return ["Check your connection", [
         "Confirm your internet connection and network access to api.github.com.",
-        "Retry once you can reach GitHub.",
+        "Check whether a VPN or firewall is blocking the connection.",
       ], ["retry"]];
     case "github_response":
       return [verifying ? "Unexpected GitHub response" : "Unexpected response for this repository URL", [
         "Check GitHub Status for an API incident.",
-        verifying ? "Try verifying your token again later." : "Confirm the public repository URL and try again later.",
+        verifying ? "Wait for normal API service before verifying again." : "Confirm the public repository URL.",
       ], verifying ? ["retry", "github-status"] : ["retry", "edit-repo", "github-status"]];
     default:
       return ["Lookup failed", [
-        "Try again later.",
+        "Check that the server is running and the repository address is correct.",
         "If the problem continues, check the Repo Pulse server logs.",
       ], ["retry"]];
   }
@@ -686,7 +690,7 @@ function useCurrentAddress() {
   if (retryVerification || retry.hidden || recovery.dataset.timed !== "true") return;
   retry.hidden = true;
   document.querySelector("#recovery-steps li").textContent =
-    "Wait until the countdown ends, then select Check pulse for the current address.";
+    "Wait until all countdowns end, then select Check pulse for the current address.";
 }
 
 function clearLookup() {
@@ -705,7 +709,9 @@ function clearLookup() {
       showRecovery(guidance(503, sectionStop, false), { detail: sectionStop.detail });
     } else {
       showRecovery(["Wait before checking another repository", [
-        "Wait until the countdown ends.", "Select Check pulse for the current address.",
+        "Wait until all countdowns end.",
+        stopRequired ? "Bring GitHub traffic under control before selecting Check pulse." :
+          "Select Check pulse for the current address.",
       ], []]);
     }
     setText("wait-label", "Wait remaining");
@@ -722,7 +728,7 @@ function restoreFocus(source, section, verifying) {
   } else if (!recovery.hidden) {
     document.getElementById("recovery-title").focus();
   } else if (verifying) {
-    verify.focus();
+    (verify.disabled ? status : verify).focus();
   } else if (!dashboard.hidden && !partialSummary.hidden) {
     partialSummary.querySelector("a").focus();
   } else {
@@ -827,7 +833,7 @@ async function request(verifying, key = null) {
     if (id !== requestId) return;
     if (verifying) setAuth("unknown");
     const message = ["Could not reach Repo Pulse", [
-      "Start the local server with make run.", "Retry once the server is running.",
+      "Start the local server with make run.", "Check that the server is running on the expected port.",
     ], ["retry"]];
     if (section) showSectionError(section, message);
     else showRecovery(message, undefined, verifying);

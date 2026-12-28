@@ -600,6 +600,39 @@ def test_reload_preserves_server_wait_across_actions_and_cached_success(browser,
             expect(page.locator("#countdown")).to_have_text("1:00")
 
 
+@pytest.mark.parametrize("primary_last", [True, False])
+def test_overlapping_quota_preserves_stop_in_a_fresh_tab(browser, primary_last):
+    with dashboard(browser, "valid") as (page, fake):
+        held = page.context.new_page()
+        held.goto(page.url)
+        freeze_clock(page)
+        for seconds in (3, 6, 12):
+            lookup(page, "short-limit")
+            expect(page.locator("#countdown")).to_have_text(f"0:{seconds:02}")
+            advance(page, fake, seconds)
+        fake.late_delay = 3
+        delayed = "late-primary" if primary_last else "late-limit"
+        with held.expect_response(f"**/api/repo/octo/{delayed}") as final:
+            lookup(held, delayed)
+            try:
+                assert fake.late_started.wait(timeout=5)
+                lookup(page, "short-limit" if primary_last else "long-primary")
+                expect(page.locator("#countdown")).to_be_visible()
+            finally:
+                fake.release_late.set()
+        assert final.value.json()["attempts"] == 4
+        expect(held.locator("#recovery-steps")).to_contain_text("Stop retrying")
+        # A tab that saw neither upstream response gets the same effective wait.
+        fresh = page.context.new_page()
+        fresh.goto(page.url)
+        lookup(fresh, "hello")
+        expect(fresh.locator("#recovery-steps")).to_contain_text("Stop retrying")
+        expect(fresh.locator("#retry")).to_be_hidden()
+        expect(fresh.locator("#verify-token")).to_be_disabled()
+        expect(fresh.locator("#countdown")).to_have_text("1:40")
+        assert fake.calls.total() == 5
+
+
 def test_overlapping_limits_keep_the_full_later_wait_across_tabs(browser):
     with dashboard(browser, "valid") as (held, fake):
         first = held.context.new_page()
@@ -641,6 +674,103 @@ def delayed_limit(page, fake):
         yield
     finally:
         fake.release_late.set()
+
+
+@pytest.mark.parametrize("section", ["issues", "releases"])
+def test_late_stop_after_untimed_section_failure(browser, section):
+    with dashboard(browser) as (page, fake):
+        freeze_clock(page)
+        lookup(page, "details-throttled")
+        load = page.locator(f"#load-{section}")
+        for seconds in (75, 150, 300):
+            load.click()
+            expect(page.locator(f"#{section}-error #countdown")).to_be_visible()
+            advance(page, fake, seconds)
+        page.route(f"**/api/maintenance/**/{section}", lambda route: route.abort(), times=1)
+        load.click()
+        expect(page.locator(f"#{section}-error")).to_contain_text("Could not reach Repo Pulse")
+        with delayed_limit(page, fake):
+            page.locator("#repo-input").fill("octo/hello")
+        expect(page.locator("#shared-limit")).to_contain_text("Stop retrying")
+        expect(page.locator("#shared-countdown")).to_have_text("10:00")
+        check = page.get_by_role("button", name="Check pulse")
+        expect(check).to_be_disabled()
+        expect(page.locator("#verify-token")).to_be_disabled()
+        page.locator("#repo-input").press("Enter")
+        advance(page, fake, 600)
+        expect(check).to_be_enabled()
+        assert not fake.calls["/repos/octo/hello"]
+
+
+@pytest.mark.parametrize("move_focus", [False, True])
+def test_keyboard_verification_completes_during_late_limit(browser, monkeypatch, move_focus):
+    with dashboard(browser, "valid") as (page, fake):
+        freeze_clock(page)
+        started, release = threading.Event(), threading.Event()
+        upstream = type(fake).__call__
+
+        def hold_verification(server, request):
+            if request.url.path == "/user":
+                started.set()
+                assert release.wait(timeout=10)
+            return upstream(server, request)
+
+        monkeypatch.setattr(type(fake), "__call__", hold_verification)
+        address = page.locator("#repo-input")
+        try:
+            with delayed_limit(page, fake):
+                address.fill("octo/hello")
+                activate(page.locator("#verify-token"))
+                assert started.wait(timeout=5)
+                if move_focus:
+                    address.focus()
+            expect(page.locator("#shared-countdown")).to_have_text("0:30")
+        finally:
+            release.set()
+        expect(page.locator("#auth-status")).to_have_text("Token verified")
+        expect(page.locator("#verify-token")).to_be_disabled()
+        expect(address if move_focus else page.locator("#status")).to_be_focused()
+        assert fake.calls["/user"] == 1
+
+
+@pytest.mark.parametrize("name", ["offline", "evidence-outage", "evidence-late-outage"])
+def test_stop_overrides_retry_advice_during_other_failures(browser, name):
+    with dashboard(browser, "valid") as (page, fake):
+        freeze_clock(page)
+        for seconds in (3, 6, 12):
+            lookup(page, "short-limit")
+            expect(page.locator("#countdown")).to_have_text(f"0:{seconds:02}")
+            advance(page, fake, seconds)
+        fake.late_delay = 45
+        try:
+            with delayed_limit(page, fake):
+                lookup(page, name)
+                if name == "offline":
+                    recovery(page, "connection", "internet")
+                elif name == "evidence-late-outage":
+                    assert fake.partial_started.wait(timeout=5)
+                else:
+                    expect(page.locator("#partial-countdown")).to_have_text("0:35")
+            expect(page.locator("#shared-limit")).to_contain_text("Stop retrying")
+        finally:
+            fake.release_partial.set()
+        if name == "offline":
+            expect(page.locator("#recovery-steps")).to_contain_text("api.github.com")
+            expect(page.locator("#recovery-steps")).not_to_contain_text(re.compile("retry", re.I))
+            expect(page.locator("#retry")).to_be_hidden()
+        else:
+            expect(page.locator("#partial-countdown")).to_have_text("0:35")
+            expect(page.locator("#pr-recovery #countdown")).to_have_text("0:35")
+            expect(page.locator("#dashboard")).not_to_contain_text("Retry in")
+            expect(page.locator("#pr-remedy")).to_contain_text("traffic")
+        calls = fake.calls.copy()
+        advance(page, fake, 35)
+        expect(page.locator("#partial-countdown")).to_be_hidden()
+        expect(page.locator("#shared-countdown")).to_have_text("0:10")
+        expect(page.locator("#repo-form button")).to_be_disabled()
+        advance(page, fake, 10)
+        expect(page.locator("#repo-form button")).to_be_enabled()
+        assert fake.calls == calls
 
 
 @pytest.mark.parametrize("verified", [True, False])

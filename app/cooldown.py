@@ -29,9 +29,16 @@ class _Deadline:
     until: float
 
 
+@dataclass(frozen=True)
+class _Backoff:
+    attempts: int = 0
+    seconds: int = 0
+
+
 _lock = Lock()
 _until = 0.0
-_limit = Wait(False, None)
+_secondary = _Backoff()
+_prior_secondary = _Backoff()
 _generation = 0
 _service_until: dict[str, _Deadline] = {}
 _expiries: list[tuple[float, str]] = []
@@ -84,7 +91,7 @@ def service_wait(
 def _remaining(at: float) -> Wait | None:
     if _until <= at:
         return None
-    return Wait(_limit.secondary, ceil(_until - at), _limit.attempts)
+    return Wait(_secondary.attempts > 0, ceil(_until - at), _secondary.attempts)
 
 
 def active() -> Wait | None:
@@ -94,28 +101,24 @@ def active() -> Wait | None:
 
 def record(secondary: bool, seconds: int | None) -> Wait:
     """Only fresh GitHub failures count. Concurrent responses share an attempt."""
-    global _limit, _until, _generation
+    global _secondary, _prior_secondary, _until, _generation
     with _lock:
         at = now()
         _generation += 1
-        if secondary and seconds is None:
-            seconds = 60
-        current = _remaining(at)
-        # Only round the wait for display. Equal rounded delays can end at
-        # different instants if two responses arrive within the same second.
-        if current and _until >= at + (seconds or 0):
-            return current
-        attempts = 0
+        if at >= _until:
+            # A primary response can arrive first. Keep the preceding streak
+            # available in case a concurrent secondary response follows it.
+            _prior_secondary = _secondary if at < _until + MAX_BACKOFF else _Backoff()
+            _secondary = _Backoff()
         if secondary:
-            attempts = 1
-            if _limit.secondary and at < _until + MAX_BACKOFF:
-                attempts = _limit.attempts
-                if not current:
-                    attempts += 1
-                    seconds = max(seconds, min(MAX_BACKOFF, 2 * _limit.seconds))
-        _until = at + (seconds or 0)
-        _limit = Wait(secondary, seconds, attempts)
-        return _limit
+            seconds = seconds or 60
+            if not _secondary.attempts:
+                seconds = max(seconds, min(MAX_BACKOFF, 2 * _prior_secondary.seconds))
+            _secondary = _Backoff(_prior_secondary.attempts + 1, max(seconds, _secondary.seconds))
+        # Only the deadline is shared. A primary delay must neither erase
+        # secondary guidance nor feed the next secondary backoff calculation.
+        _until = max(_until, at + (seconds or 0))
+        return _remaining(at) or Wait(False, None)
 
 
 def generation() -> int:
@@ -125,17 +128,17 @@ def generation() -> int:
 
 def succeeded(started: int) -> None:
     """Only a fresh operation started after the latest limit can end a streak."""
-    global _limit
+    global _secondary, _prior_secondary
     with _lock:
         if started == _generation and not _remaining(now()):
-            _limit = Wait(False, None)
+            _secondary = _prior_secondary = _Backoff()
 
 
 def clear() -> None:
     """Simulate a process restart in offline tests."""
-    global _limit, _until, _generation
+    global _secondary, _prior_secondary, _until, _generation
     with _lock:
-        _limit = Wait(False, None)
+        _secondary = _prior_secondary = _Backoff()
         _until = 0.0
         _generation += 1
         _service_until.clear()

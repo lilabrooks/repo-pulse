@@ -123,6 +123,8 @@ After a keyboard request, restore focus to the initiating button when
 available. If it disappears or stays disabled, use the visible result,
 recovery heading or replacement action. Preserve focus when the user
 moves to another control during the request.
+If a late limit disables **Verify token** as verification succeeds, move
+keyboard focus to the verification result unless the user moved it first.
 
 On load and after successful or failed API lookups, read `/api/auth/status`
 without contacting GitHub. A direct `invalid_token` result sets **Token invalid**
@@ -168,6 +170,11 @@ from quota guidance. If a late quota response overlaps a service wait,
 track each cause and deadline independently. Keep both partial-summary
 countdowns synchronized during their service wait. Remove expired
 countdowns and keep controls locked until the last wait expires.
+Label service delays as **Service wait** in both partial-summary locations.
+When a stop overlaps another failure, keep the diagnosis visible and
+withhold retry prompts until all waits end and traffic is under control.
+Keep the shared countdown available when a section retry replaces a timed
+error with an untimed one. A later limit must still lock the page.
 Keep the local time inside the countdown panel even at 320px.
 See [ADR 0019](../adr/0019-service-retry-deadlines.md).
 Prevent early submission, verification and retries during the wait, including
