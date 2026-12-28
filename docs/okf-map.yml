@@ -26,6 +26,7 @@ mappings:
 
   - source: "tests/test_github_diagnostics.py"
     docs:
+      - "docs/adr/0022-upstream-diagnostics.md"
       - "docs/specs/api.md"
       - "docs/adr/0011-recovery-policy.md"
 
@@ -43,6 +44,7 @@ mappings:
 
   - source: "app/**"
     docs:
+      - "docs/adr/0022-upstream-diagnostics.md"
       - "docs/adr/0021-verified-rename-waits.md"
       - "docs/adr/0020-issue-and-release-evidence.md"
       - "docs/adr/0019-service-retry-deadlines.md"
@@ -79,6 +81,7 @@ mappings:
 
   - source: "static/**"
     docs:
+      - "docs/adr/0022-upstream-diagnostics.md"
       - "docs/adr/0021-verified-rename-waits.md"
       - "docs/adr/0020-issue-and-release-evidence.md"
       - "docs/adr/0019-service-retry-deadlines.md"
@@ -107,6 +110,7 @@ mappings:
 
   - source: "browser_tests/**"
     docs:
+      - "docs/adr/0022-upstream-diagnostics.md"
       - "docs/adr/0021-verified-rename-waits.md"
       - "docs/adr/0020-issue-and-release-evidence.md"
       - "docs/adr/0019-service-retry-deadlines.md"

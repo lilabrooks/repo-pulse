@@ -184,6 +184,8 @@ If only an optional section fails, follow the message in that section.
   **Check pulse**. This refreshes the summary and clears expanded results.
 - **GitHub keeps limiting requests** — [Check other GitHub traffic](#github-secondary-rate-limit)
   and wait for the countdown to end, even if you edit the address.
+- **Access restricted for legal reasons** — Check the access policy with
+  your administrator. The affected section has no retry button.
 - **Other errors** — After fixing the problem, select **Retry issue details**
   or **Retry release details** to keep the other results visible.
 
@@ -333,6 +335,14 @@ names. The server keeps these waits in memory and clears them on restart.
 - **GitHub service error**, **Request timed out** or **Unexpected response for this repository URL** —
   Check [GitHub Status](https://www.githubstatus.com/). Confirm the repository URL
   for a lookup. Retry after service recovers and any wait ends.
+- **Check certificate trust** — Check the clock on the computer running
+  Repo Pulse. If your network inspects HTTPS, ask your administrator for
+  an approved certificate bundle. Follow the [HTTPX certificate settings](https://www.python-httpx.org/advanced/ssl/)
+  and restart with `make run`. Keep TLS verification enabled. If this
+  only affected closed PRs, select **Check pulse** after the fix.
+- **Access restricted for legal reasons** — An upstream service reported
+  HTTP 451. Ask your administrator about the applicable access policy.
+  Repeating the request won't lift the restriction.
 - **Connection timed out** or **Check your connection** — Check access to
   `api.github.com`, including your VPN and firewall.
 - **Could not reach Repo Pulse** — Start the local server with `make run`.

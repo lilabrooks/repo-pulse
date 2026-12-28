@@ -145,7 +145,7 @@ Check `pull_requests` before reading the merge sample.
 - **Temporarily unavailable** — A 5xx, timeout or connection failure
   limited to the closed PR request returns a 200 summary with an
   `error` in place of the sample. Its value is `github_unavailable`,
-  `github_timeout` or `github_connection`. A timeout while connecting
+  `github_timeout`, `github_certificate` or `github_connection`. A timeout while connecting
   adds `"phase":"connect"` inside `pull_requests`. A timeout waiting for
   the response omits that field. A dropped connection returns
   `github_connection` in the sample. A malformed redirect still fails
@@ -282,11 +282,18 @@ from an invalid token without matching message text.
 | GitHub 403 without rate-limit signals | 403 | `access_denied` | Check public access while signed out. With a token, check read permissions or try without it. |
 | GitHub 5xx | 502 | `github_unavailable` | Check GitHub Status and retry later. Respect a valid delay in seconds from `Retry-After`. |
 | Request to GitHub timed out | 504 | `github_timeout` | Check GitHub Status and try again later. |
+| TLS certificate verification failed | 502 | `github_certificate` | Check the clock and trusted authorities. Keep TLS verification on. |
+| Upstream HTTP 451 | 502 | `github_restricted` | Check access policy with an administrator. Do not suggest retries or infer repository visibility. |
 | Other transport error reaching GitHub | 502 | `github_connection` | Check the network connection to `api.github.com` and try again. |
 | Unexpected HTTP response, invalid JSON or unusable summary | 502 | `github_response` | Check GitHub Status, confirm the public repository URL for a lookup and try again. |
 
 The [closed PR exception](#maintenance-analytics) applies only to its
-three transient failures. Apply the public visibility check first. Before caching, require usable
+listed connection, timeout and service failures. Certificate verification
+failures are a distinct connection error. A 451, undecodable compressed
+response or malformed redirect blocks the summary. The latter two return
+`github_response`, including on verification. See
+[ADR 0022](../adr/0022-upstream-diagnostics.md).
+Apply the public visibility check first. Before caching, require usable
 repository names, a GitHub HTTPS link matching the returned full name,
 nonnegative integer counts and UTF-8 encodable display strings. Require
 zoned timestamps with a `T` separator when present. Reject invalid JSON

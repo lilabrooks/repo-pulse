@@ -8,6 +8,10 @@ const editRepo = document.getElementById("edit-repo");
 const dashboard = document.getElementById("dashboard");
 const partialSummary = document.getElementById("partial-summary");
 const partialWait = document.getElementById("partial-wait");
+const certificateChecks = [
+  "Check the clock on the computer running Repo Pulse.",
+  "Ask your administrator which certificates to trust for api.github.com. Keep TLS verification enabled.",
+];
 const connectionChecks = "Check your internet connection and whether a VPN or firewall blocks network access to api.github.com.";
 
 function setText(id, value) {
@@ -165,6 +169,11 @@ function renderPullRequests(issues, pulls) {
     setText("pr-sample", "Closed PRs unavailable");
     setText("merge-range", "");
     setText("pr-excluded", "");
+    if (pulls.error === "github_certificate") {
+      setText("pr-diagnosis", "Certificate verification failed. " + certificateChecks.join(" "));
+      setText("pr-next", "After correcting the problem, select Check pulse to refresh the summary.");
+      return;
+    }
     const connectTimeout = pulls.error === "github_timeout" && pulls.phase === "connect";
     const advice = connectTimeout ? "Connection timed out. " + connectionChecks :
       pulls.error === "github_connection" ? "Check your connection to api.github.com." :
@@ -567,6 +576,16 @@ function guidance(httpStatus, body, verifying, section) {
         "Check GitHub Status for an incident affecting API requests.",
         wait ? "Wait until all countdowns end and the service recovers." : "Wait for the service to recover.",
       ], ["retry", "github-status"]];
+    case "github_certificate":
+      return ["Check certificate trust", [
+        ...certificateChecks,
+        "Restart Repo Pulse with make run after changing certificate settings.",
+      ], ["retry"]];
+    case "github_restricted":
+      return ["Access restricted for legal reasons", [
+        "An upstream service reported a legal restriction (HTTP 451). Repeating the request won't resolve it.",
+        "Check the applicable access policy with your administrator.",
+      ], []];
     case "github_connection":
       return ["Check your connection", [
         "Confirm your internet connection and network access to api.github.com.",
@@ -601,6 +620,7 @@ function renderSteps(list, steps) {
 
 function showSectionError(section, [title, steps, controls], body) {
   const { error, button } = section;
+  if (body?.code === "github_restricted") button.hidden = true;
   section.needsTokenRepair = body?.code === "invalid_token";
   const heading = document.createElement("strong");
   heading.tabIndex = -1;

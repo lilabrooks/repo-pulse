@@ -1061,6 +1061,62 @@ def test_recover_after_connection_or_access_failure(browser, name, title, remedy
         assert fake.calls[f"/repos/octo/{name}"] == 2
 
 
+@pytest.mark.parametrize("operation, path, occurrence", [
+    ("summary", "/repos/octo/analytics", 1),
+    ("verify", "/user", 1),
+    ("issues", "/repos/octo/analytics/issues", 1),
+    ("closed", "/repos/octo/analytics/pulls", 2),
+])
+@pytest.mark.parametrize("failure, title, remedy", [
+    ("certificate", "Check certificate trust", "clock"),
+    ("restricted", "Access restricted for legal reasons", "administrator"),
+    ("gzip", "Unexpected.*response", "GitHub Status"),
+    ("idna", "Unexpected.*response", "GitHub Status"),
+])
+def test_upstream_recovery(browser, operation, path, occurrence, failure, title, remedy):
+    with dashboard(browser, "valid") as (page, fake):
+        fake.failures[path, occurrence] = failure
+        if operation == "verify":
+            page.locator("#verify-token").click()
+        else:
+            lookup(page, "analytics")
+
+        if operation == "closed" and failure == "certificate":
+            expect(page.locator("#partial-summary")).to_be_visible()
+            expect(page.locator("#pr-recovery")).to_contain_text("clock")
+            expect(page.locator("#pr-recovery")).to_contain_text("Check pulse")
+            expect(page.locator("#closed-metrics")).to_be_hidden()
+            assert fake.calls.total() == 5
+            page.get_by_role("button", name="Check pulse").click()
+            expect(page.locator("#closed-metrics")).to_be_visible()
+            expect(page.locator("#partial-summary")).to_be_hidden()
+            assert fake.calls.total() == 10
+            return
+
+        if operation == "issues":
+            retry = page.locator("#load-issues")
+            retry.click()
+            panel = page.locator("#issues-error")
+            expect(panel.locator("strong")).to_have_text(re.compile(title))
+            expect(panel.locator("ol")).to_contain_text(remedy)
+            expect(page.locator("#closed-metrics")).to_be_visible()
+        else:
+            recovery(page, title, remedy)
+            retry = page.locator("#retry")
+        assert fake.calls[path] == occurrence
+        assert "hidden-" not in page.content()
+        if failure == "restricted":
+            expect(retry).to_be_hidden()
+            return
+        retry.click()
+        if operation == "verify":
+            expect(page.locator("#auth-status")).to_have_text("Token verified")
+        elif operation == "issues":
+            expect(page.locator("#issues-details")).to_be_visible()
+        else:
+            expect(page.locator("#closed-metrics")).to_be_visible()
+
+
 def test_possible_temporary_block_does_not_require_replacing_token(browser):
     with dashboard(browser, "denied") as (page, fake):
         page.locator("#verify-token").click()

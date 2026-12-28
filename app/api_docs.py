@@ -51,6 +51,7 @@ _PULLS = {
         _failure("Service unavailable", "github_unavailable", retry_after_seconds=_POSITIVE),
         _failure("Timeout", "github_timeout", phase=_CONNECT),
         _failure("Connection failed", "github_connection"),
+        _failure("Certificate verification failed", "github_certificate"),
     ],
 }
 
@@ -204,7 +205,10 @@ def _example(code: str, detail: str, **fields) -> dict:
 
 
 def github_errors(*, verifying: bool) -> dict:
-    gateway_codes = ["invalid_token", "github_unavailable", "github_connection", "github_response"]
+    gateway_codes = [
+        "invalid_token", "github_unavailable", "github_connection", "github_response",
+        "github_certificate", "github_restricted",
+    ]
     denial = {"sso_required": {**_FLAG, "enum": [True], "description": "Authorize the token for the organization."}}
     if not verifying:
         gateway_codes.append("authentication_required")
@@ -223,11 +227,14 @@ def github_errors(*, verifying: bool) -> dict:
         ),
         502: error_doc(
             "For invalid_token, replace or remove the server token and restart. "
-            "For GitHub errors, follow the returned detail before retrying.",
+            "For github_certificate, check the clock and trusted certificates. "
+            "For github_restricted, check access policy with your administrator.",
             *gateway_codes,
             examples={
                 "rejected": _example("invalid_token", "Replace or remove GITHUB_TOKEN and restart Repo Pulse.",
                                      malformed=False),
+                "certificate": _example("github_certificate", "Check the system clock and trusted certificates."),
+                "restricted": _example("github_restricted", "Check the legal restriction with your administrator."),
                 "outage": _example("github_unavailable", "Check GitHub Status and wait at least 35 seconds.",
                                    retry_after_seconds=35),
             },

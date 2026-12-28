@@ -6,6 +6,7 @@ tests inject an httpx.MockTransport and the suite runs fully offline.
 
 import os
 import re
+import ssl
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
@@ -124,6 +125,14 @@ class GitHubTimeout(GitHubError):
 
 class ConnectionFailed(GitHubError):
     """The request could not reach GitHub."""
+
+
+class CertificateFailed(ConnectionFailed):
+    """TLS certificate verification failed while connecting."""
+
+
+class RestrictedAccess(GitHubError):
+    """An upstream HTTP 451 signals a legal restriction on access."""
 
 
 class UnexpectedResponse(GitHubError):
@@ -261,11 +270,37 @@ def _checked(response: httpx.Response, permission: str | None) -> httpx.Response
         if exhausted or secondary or throttled:
             raise RateLimited.from_response(response, secondary=secondary or not exhausted)
         raise AccessDenied(response, permission)
+    if response.status_code == 451:
+        raise RestrictedAccess()
     if response.is_server_error:
         raise GitHubUnavailable(_positive_seconds(response.headers.get("Retry-After")))
     if not response.is_success:
         raise UnexpectedResponse()
     return response
+
+
+def _get(client: httpx.Client, path: str, **params) -> httpx.Response:
+    """Classify transport failures before choosing full or partial recovery."""
+    try:
+        return client.get(path, params=params or None, follow_redirects=False)
+    except (httpx.InvalidURL, httpx.DecodingError, UnicodeError):
+        raise UnexpectedResponse() from None
+    except httpx.RemoteProtocolError as error:
+        # HTTPX builds next_request even with redirects disabled. It wraps
+        # an invalid Location in the same exception as a dropped connection.
+        if isinstance(error.__context__, httpx.InvalidURL):
+            raise UnexpectedResponse() from None
+        raise
+    except (httpx.ConnectError, ssl.SSLCertVerificationError) as error:
+        # HTTPX and its transport wrap the TLS exception. Never match prose.
+        cause: BaseException | None = error
+        seen = set()
+        while cause is not None and cause not in seen:
+            if isinstance(cause, ssl.SSLCertVerificationError):
+                raise CertificateFailed() from None
+            seen.add(cause)
+            cause = cause.__cause__ or cause.__context__
+        raise
 
 
 def _repository_get(
@@ -281,16 +316,7 @@ def _repository_get(
         if path in visited:
             raise UnexpectedResponse()
         visited.add(path)
-        try:
-            response = client.get(path + suffix, params=params or None, follow_redirects=False)
-        except httpx.InvalidURL:
-            raise UnexpectedResponse() from None
-        except httpx.RemoteProtocolError as error:
-            # HTTPX builds next_request even with redirects disabled. It wraps
-            # an invalid Location in the same exception as a dropped connection.
-            if isinstance(error.__context__, httpx.InvalidURL):
-                raise UnexpectedResponse() from None
-            raise
+        response = _get(client, path + suffix, **params)
         if response.status_code not in (301, 302, 303, 307, 308):
             return response
         # Never use the header as a request URL. Discard any new query and
@@ -519,7 +545,7 @@ def _service_guard(operation: str, canonical: str | None = None) -> Iterator[Non
 def verify_token() -> None:
     """Check a personal token without returning or storing user data."""
     with _service_guard("verify"), _client() as client:
-        response = client.get("/user")
+        response = _get(client, "/user")
         if response.status_code == 404:
             raise UnexpectedResponse()
         _checked(response, None)
@@ -667,6 +693,8 @@ def _merge_sample(api: httpx.Client, path: str, aliases: tuple[str, ...], now: d
         return {"error": "github_timeout", "phase": "connect"}
     except httpx.TimeoutException:
         return {"error": "github_timeout"}
+    except CertificateFailed:
+        return {"error": "github_certificate"}
     except httpx.RequestError:
         return {"error": "github_connection"}
 
