@@ -12,10 +12,19 @@ deciders: [Lila Brooks]
 
 The backend exposes a small JSON API consumed by the static dashboard. This spec is the contract; the frontend and tests depend on it.
 
-The interactive reference at `/docs` uses `/openapi.json` (API version
-`2.0.0`). It lists the required verification header, status values, error
-codes and optional retry timing. The summary and maintenance examples below
-describe the full shape of successful repository responses.
+The interactive reference at `/docs` uses the running server's
+`/openapi.json`. The version label remains `2.0.0` until the next release.
+For the tagged behavior, see the [v2.0.0 compatibility notes](../releases/v2.0.0.md#breaking-api-changes).
+
+Under **GET /api/repo/{owner}/{repo}**, compare the three HTTP 200
+examples. The `pull_requests` schema distinguishes a sample, a disabled
+feature and temporary failures. The response headers describe when to
+expect `Retry-After` and `Cache-Control: no-store`. The maintenance endpoint
+documents separate issue and release shapes. Error schemas list the
+fields that apply to each operation, including credential and retry hints.
+The 502 and 503 examples show separate remedies for rejected credentials,
+service delays, exhausted quotas and secondary limits. Response examples
+abbreviate the human-readable detail. Use the code to select a remedy.
 
 # Endpoints
 

@@ -1,5 +1,25 @@
 # Log
 
+## 2026-12-28
+
+- Documented summary and maintenance responses in OpenAPI, including
+  disabled features, partial results, nullable counts and retry headers.
+  Added separate examples for token, access, service and rate-limit
+  failures. Tests caught missing schemas and required nulls that FastAPI
+  stripped from examples. Chromium also exposed misleading combinations
+  of optional fields in Swagger's generated examples.
+- Updated the [v2.0.0 compatibility notes](releases/v2.0.0.md#breaking-api-changes)
+  against both release tags. Linked them from the README, refreshed six
+  screenshots and added the closed PR recovery card. Checked the local
+  README preview at 320, 375 and 1080 pixels and followed the recovery
+  link through a manual refresh with simulated GitHub responses.
+- Passed 267 offline tests and 152 Chromium tests. Checked 22 schemas,
+  23 examples and 50 simulated HTTP responses with an offline validator.
+  Verified example selection in the interactive docs. The ADR helper
+  flagged API files. These changes describe existing behavior and leave
+  response payloads, status codes, timing and dependencies unchanged.
+  No new architectural decision was needed.
+
 ## 2026-12-27
 
 - Proposed [ADR 0020](adr/0020-issue-and-release-evidence.md). At Lila's
