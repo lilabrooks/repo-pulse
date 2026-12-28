@@ -58,7 +58,11 @@ upstream messages could expose credentials or direct users to untrusted sites.
 A shared rate limit can delay independent operations, including
 [token verification](0010-guided-recovery.md). The server reports HTTP 503
 and the remaining wait unless a [service delay](0019-service-retry-deadlines.md)
-for that operation applies first. Neither response contacts GitHub.
+for that operation applies first. A shared rate limit blocks GitHub
+requests locally. A service delay also blocks retries locally for known
+repository names. An unfamiliar name may require a redirect and a public
+metadata check before the server can match it to an existing service
+delay. See [ADR 0021](0021-verified-rename-waits.md).
 Verification without a configured token still returns anonymous status
 locally. The cooldown cannot coordinate multiple processes or other applications.
 Clients should use the returned wait and offer an explicit next action.

@@ -2,6 +2,14 @@
 
 ## 2026-12-28
 
+- Clarified which action to take after a delayed rate limit in the
+  [README](../README.md#github-secondary-rate-limit). Updated
+  [ADR 0011](adr/0011-recovery-policy.md) and
+  [ADR 0019](adr/0019-service-retry-deadlines.md) to explain when
+  [ADR 0021](adr/0021-verified-rename-waits.md) requires a public
+  metadata check for an unfamiliar repository name. Existing behavior
+  and ADR statuses are unchanged.
+
 - Accepted [ADR 0020](adr/0020-issue-and-release-evidence.md) for issue
   analytics and release dates, and [ADR 0021](adr/0021-verified-rename-waits.md)
   for service waits across verified repository renames. Both shipped in

@@ -235,15 +235,20 @@ for a higher limit. Restart the server and reload the page after adding it.
 ### GitHub secondary rate limit
 
 Pause other tools making GitHub requests. When the countdown ends, retry
-only the failed request. Repo Pulse never retries automatically. If you
-edited the repository address, use **Check pulse**.
+only the failed request. Repo Pulse never retries automatically.
 
 <img src="docs/images/rate-limit.jpg" width="736" alt="Secondary rate limit with 75 seconds remaining, a local retry time and disabled request buttons">
 
-If a rate limit arrives after you change the repository or verify a
-token, it still applies. A successful verification remains valid for
-that check. Once the wait ends, select **Check pulse** for the current
-address.
+A rate limit from an earlier lookup still applies if you edit the
+repository address or verify a token while that lookup is in progress.
+Once the wait ends, follow the action for your latest request.
+
+- If verification failed, follow the recovery steps and select
+  **Retry verification** when available.
+- If verification succeeded, select **Check pulse** for the current
+  address. You don't need to verify the token again.
+- If you only edited the address, select **Check pulse** to look up
+  the new repository.
 
 The running server enforces rate limits across tabs. Reloading can hide
 the timer, but early requests still stop at the server. Cached summaries
