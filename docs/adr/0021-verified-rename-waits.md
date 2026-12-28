@@ -4,12 +4,13 @@ title: Honor service waits across verified repository renames
 description: Share operation deadlines between requested and verified public names.
 tags: [adr, github, api, recovery]
 timestamp: 2026-12-27T05:06:18Z
-status: proposed
+status: accepted
 ---
 
 # Status
 
-Proposed for owner review.
+Accepted by Lila Brooks on 2026-12-28. The implementation shipped in
+[PR #40](https://github.com/lilabrooks/repo-pulse/pull/40).
 
 # Context
 

@@ -4,13 +4,13 @@ title: Distinguish disabled issues and preserve usable observations
 description: Report disabled issue tracking, exclude inverted closures and normalize release dates.
 tags: [adr, api, github, analytics]
 timestamp: 2026-12-27T05:06:18Z
-status: proposed
+status: accepted
 ---
 
 # Status
 
-Proposed for owner review. Lila authorized changing the inverted issue
-date policy and its test.
+Accepted by Lila Brooks on 2026-12-28. The implementation shipped in
+[PR #40](https://github.com/lilabrooks/repo-pulse/pull/40).
 
 # Context
 

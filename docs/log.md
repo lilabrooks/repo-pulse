@@ -2,6 +2,12 @@
 
 ## 2026-12-28
 
+- Accepted [ADR 0020](adr/0020-issue-and-release-evidence.md) for issue
+  analytics and release dates, and [ADR 0021](adr/0021-verified-rename-waits.md)
+  for service waits across verified repository renames. Both shipped in
+  [PR #40](https://github.com/lilabrooks/repo-pulse/pull/40).
+  [ADR 0003](adr/0003-homepage-to-repo-resolution.md) remains proposed.
+
 - Documented summary and maintenance responses in OpenAPI, including
   disabled features, partial results, nullable counts and retry headers.
   Added separate examples for token, access, service and rate-limit
