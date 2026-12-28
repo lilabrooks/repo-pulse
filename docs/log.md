@@ -2,6 +2,11 @@
 
 ## 2026-12-28
 
+- Accepted [ADR 0022](adr/0022-upstream-diagnostics.md) for certificate
+  verification failures and legal access restrictions, and
+  [ADR 0023](adr/0023-validate-openapi.md) for offline OpenAPI validation.
+  [ADR 0003](adr/0003-homepage-to-repo-resolution.md) remains proposed.
+
 - Proposed [ADR 0023](adr/0023-validate-openapi.md) for the pinned
   jsonschema test dependency. Constrained OpenAPI recovery variants and
   documented cache and retry headers without changing runtime responses.

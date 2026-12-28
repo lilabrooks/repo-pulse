@@ -4,12 +4,13 @@ title: Validate published response schemas in offline tests
 description: Test the published OpenAPI document against valid and contradictory examples.
 tags: [adr, api, testing, dependencies]
 timestamp: 2026-12-28T07:01:16Z
-status: proposed
+status: accepted
 ---
 
 # Status
 
-Proposed for owner review.
+Accepted by Lila Brooks on 2026-12-28. The implementation shipped in
+[PR #47](https://github.com/lilabrooks/repo-pulse/pull/47).
 
 # Context
 
