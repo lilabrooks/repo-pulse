@@ -2,6 +2,14 @@
 
 ## 2026-12-28
 
+- Explained the last failed token check and kept verification steps
+  visible during address edits. Anonymous status now retires obsolete
+  token instructions without dropping a wait or discarding loaded
+  sections. Used system foreground colors for chart bars in forced
+  colors mode. These display changes preserve ADR 0010 and leave the
+  cache unchanged. Passed 291 offline and 184 Chromium tests, including
+  token replacement, removal and both forced color schemes.
+
 - Proposed [ADR 0022](adr/0022-upstream-diagnostics.md) to distinguish
   certificate trust failures and upstream HTTP 451. Kept failed TLS
   checks on the closed PR request inside partial summaries. Classified

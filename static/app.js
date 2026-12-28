@@ -372,7 +372,14 @@ function setAuth(state) {
   };
   auth.dataset.state = state;
   auth.textContent = labels[state];
-  document.getElementById("verification-note").hidden = state !== "verified";
+  const note = document.getElementById("verification-note");
+  const notes = {
+    verified: "Verified at the last check only. After changing tokens, select Verify token again.",
+    invalid: "The last token check failed. After replacing the token, restart the server and select Verify token.",
+  };
+  note.textContent = notes[state] || "";
+  note.hidden = !note.textContent;
+  if (state === "verified" || state === "anonymous") finishTokenRepair();
 }
 
 async function loadAuth(lookupId = null, failed = false) {
@@ -659,6 +666,17 @@ function showSectionError(section, [title, steps, controls], body) {
 }
 
 function finishTokenRepair() {
+  // A status refresh after a section lookup can confirm removal without
+  // another explicit verification. Keep any separate GitHub wait in view.
+  if (!recovery.hidden && recovery.dataset.code === "invalid_token") {
+    if (!cooldown.hidden && recovery.contains(cooldown)) {
+      showRecovery(["GitHub rate limit", [
+        "Wait until all countdowns end.", "Pause other tools using GitHub before making another request.",
+      ], []]);
+    } else {
+      recovery.hidden = true;
+    }
+  }
   for (const section of Object.values(sections)) {
     if (section.needsTokenRepair && !section.error.hidden) {
       section.needsTokenRepair = false;
@@ -722,8 +740,9 @@ function clearLookup() {
   pending = false;
   status.textContent = "";
   // Editing a name cannot lift a shared GitHub limit.
-  if (timer === null) recovery.hidden = true;
-  else if (dashboard.contains(cooldown)) {
+  if (timer === null) {
+    if (!retryVerification) recovery.hidden = true;
+  } else if (dashboard.contains(cooldown)) {
     if (sectionStop) {
       // Move the stop advice to the new lookup without restarting the timer.
       showRecovery(guidance(503, sectionStop, false), { detail: sectionStop.detail });
@@ -839,11 +858,9 @@ async function request(verifying, key = null) {
       loadAuth(id);
     } else if (body.status === "verified") {
       setAuth("verified");
-      finishTokenRepair();
       status.textContent = "GitHub accepted the token. Repository permissions may vary.";
     } else if (body.status === "anonymous") {
       setAuth("anonymous");
-      finishTokenRepair();
       status.textContent = "No token configured. You can check public repositories anonymously.";
     } else {
       setAuth("unknown");

@@ -199,6 +199,37 @@ def test_failed_lookup_preserves_known_rejection(browser):
         assert fake.calls.total() == 2
 
 
+@pytest.mark.parametrize("repo", ["denied", "missing"])
+def test_address_edits_keep_verification_steps_and_unrelated_failures_cannot_verify(browser, repo):
+    with restartable_dashboard(browser, "invalid") as (page, old, restart):
+        verify = page.locator("#verify-token")
+        verify.press("Enter")
+        recovery(page, "GitHub token", "Replace GITHUB_TOKEN")
+        expect(verify).to_be_focused()
+        address = page.locator("#repo-input")
+        address.press_sequentially(f"octo/{repo}")
+        expect(address).to_be_focused()
+        recovery(page, "GitHub token", "Replace GITHUB_TOKEN")
+        expect(page.locator("#token-settings")).to_be_visible()
+        assert old.calls == {"/user": 1}
+
+        fresh = restart("valid")
+        with page.expect_response("**/api/auth/status") as refreshed:
+            address.press("Enter")
+        refreshed.value.finished()
+        expect(page.locator("#recovery-title")).to_have_text(
+            "Check repository permissions" if repo == "denied" else "Repository not found"
+        )
+        expect(page.locator("#auth-status")).to_have_text("Token invalid")
+        expect(page.locator("#verification-note")).to_contain_text("last token check failed")
+        expect(page.locator("#verification-note")).to_contain_text("Verify token")
+        assert fresh.calls["/user"] == 0
+        verify.press("Enter")
+        expect(page.locator("#auth-status")).to_have_text("Token verified")
+        expect(page.locator("#verification-note")).not_to_contain_text("failed")
+        assert fresh.calls["/user"] == 1
+
+
 def test_cached_lookup_does_not_verify_token(browser):
     with dashboard(browser, "valid") as (page, fake):
         lookup(page, "hello")
@@ -896,6 +927,29 @@ def test_partial_and_quota_timers_keep_separate_deadlines(browser, quota_seconds
         assert fake.calls.total() == 11
 
 
+def test_anonymous_refresh_retires_token_repair_but_keeps_late_limit(browser):
+    with dashboard(browser, "valid") as (page, fake):
+        freeze_clock(page)
+        with delayed_limit(page, fake):
+            lookup(page, "analytics")
+            expect(page.locator("#dashboard")).to_be_visible()
+            fake.verification = 401
+            page.locator("#verify-token").click()
+            expect(page.locator("#recovery-steps")).to_contain_text("Replace GITHUB_TOKEN")
+            delayed = []
+            page.route("**/api/auth/status", lambda route: delayed.append(route))
+            with page.expect_request("**/api/auth/status"):
+                page.locator("#load-issues").click()
+        expect(page.locator("#countdown")).to_have_text("0:30")
+        delayed[0].fulfill(json={"status": "anonymous"})
+        expect(page.locator("#auth-status")).to_have_text("Anonymous")
+        expect(page.locator("#recovery-steps")).not_to_contain_text("Replace GITHUB_TOKEN")
+        expect(page.locator("#countdown")).to_be_visible()
+        expect(page.locator("#verify-token")).to_be_disabled()
+        advance(page, fake, 30)
+        expect(page.locator("#verify-token")).to_be_enabled()
+
+
 def test_late_limit_preserves_current_token_repair(browser):
     with dashboard(browser, "valid") as (page, fake):
         freeze_clock(page)
@@ -1152,6 +1206,20 @@ def test_private_or_invalid_redirect_keeps_dashboard_empty(browser, name):
         else:
             expect(page.locator("#recovery-steps")).to_contain_text("URL")
             assert fake.calls == {f"/repos/octo/{name}": 1}
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_chart_bars_use_visible_system_foreground_in_forced_colors(browser, scheme):
+    with dashboard(browser) as (page, _):
+        page.emulate_media(forced_colors="active", color_scheme=scheme)
+        lookup(page, "analytics")
+        expect(page.locator("#commit-chart")).to_be_visible()
+        foreground = page.locator("body").evaluate("el => getComputedStyle(el).color")
+        expect(page.locator("body")).not_to_have_css("background-color", foreground)
+        for bar in [page.locator("#bars .bar").first, page.locator("#share-bar")]:
+            expect(bar).to_be_visible()
+            expect(bar).to_have_css("background-color", foreground)
+        expect(page.locator("#share-track")).not_to_have_css("background-color", foreground)
 
 
 def test_maintenance_analytics_on_mobile(browser):
@@ -1570,6 +1638,35 @@ def test_section_token_repair_changes_to_manual_retry_after_verification(browser
         expect(error).to_be_hidden()
         assert fresh.calls[f"/repos/octo/analytics/{section}"] == 1
         assert fresh.calls[f"/repos/octo/analytics/{sibling}"] == 0
+
+
+@pytest.mark.parametrize("section", ["issues", "releases"])
+def test_sibling_status_refresh_clears_removed_token_guidance(browser, section):
+    with restartable_dashboard(browser, "valid") as (page, _, restart):
+        sibling = "releases" if section == "issues" else "issues"
+        lookup(page, "analytics")
+        expect(page.locator("#dashboard")).to_be_visible()
+        restart("invalid")
+        button = page.locator(f"#load-{section}")
+        button.click()
+        error = page.locator(f"#{section}-error")
+        expect(error).to_contain_text("Replace GITHUB_TOKEN")
+        page.locator("#verify-token").click()
+        expect(page.locator("#recovery-steps")).to_contain_text("Replace GITHUB_TOKEN")
+
+        fresh = restart("anonymous")
+        page.locator(f"#load-{sibling}").click()
+        expect(page.locator("#auth-status")).to_have_text("Anonymous")
+        expect(page.locator("#verification-note")).to_be_hidden()
+        expect(page.locator("#recovery")).to_be_hidden()
+        expect(error).to_contain_text(f"Retry {section[:-1]} details")
+        expect(error).not_to_contain_text("Replace GITHUB_TOKEN")
+        expect(page.locator(f"#{sibling}-details")).to_be_visible()
+        assert fresh.calls[f"/repos/octo/analytics/{section}"] == fresh.calls["/user"] == 0
+        button.press("Enter")
+        expect(page.locator(f"#{section}-details")).to_be_visible()
+        expect(page.locator(f"#{sibling}-details")).to_be_visible()
+        assert fresh.calls[f"/repos/octo/analytics/{section}"] == 1
 
 
 @pytest.mark.parametrize("name", ["details-limit", "details-primary", "details-delay"])

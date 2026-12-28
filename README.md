@@ -191,8 +191,11 @@ If only an optional section fails, follow the message in that section.
 
 ### Check your GitHub token
 
-**Token invalid** means the value is malformed or GitHub rejected it.
-Check for extra spaces, expiration or revocation.
+**Token invalid** means the last token check found a formatting error
+or GitHub rejected the token. Check for extra spaces, expiration or
+revocation. If you already replaced the token and restarted the server,
+select **Verify token** again. A missing repository or a permissions
+error can leave the previous badge in place.
 
 1. **Keep the dashboard open.** Reloading or selecting **Check pulse**
    clears expanded results.
