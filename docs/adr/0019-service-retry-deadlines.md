@@ -30,10 +30,17 @@ reclaim expired state. Never persist credentials or response bodies.
 
 Record only positive, supported GitHub 5xx delays. Preserve the initial
 [partial summary](0018-partial-merge-samples.md) when the closed PR list
-fails. After a cache miss, block an early repeat of the affected operation
-locally with HTTP 502, `github_unavailable`, and the remaining seconds
-rounded up in both the body and `Retry-After`. Never extend a wait on a
-local rejection. Unrelated operations, valid cache hits, local status and
+fails. After a cache miss, reject an early retry of the affected operation
+with HTTP 502, `github_unavailable`, and the remaining seconds rounded up
+in both the body and `Retry-After`. Never extend a wait on a local rejection.
+
+For a known repository name, reject the retry without contacting GitHub.
+For an unfamiliar name, the server may need to follow a redirect and
+verify public metadata first. If the verified name has an active wait
+for that operation, stop before fetching related data and apply the
+same deadline to both names. See [ADR 0021](0021-verified-rename-waits.md).
+
+Unrelated operations, valid cache hits, local status and
 anonymous verification remain available on the server. Keep quota guards
 and the browser's existing manual retry and page lock rules intact.
 
