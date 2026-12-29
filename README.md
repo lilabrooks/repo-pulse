@@ -178,11 +178,13 @@ You can export `GITHUB_TOKEN` in your shell instead. With `make run`,
 **even a blank assignment in `.env` overrides the shell**. For **Anonymous**
 access, clear both values, restart and reload.
 
-**If startup says “Cannot load .env”**, check that the file is readable
-and contains one token assignment at most. Blank lines and full-line
-comments are fine. Remove other settings, inline comments and shell
-expressions. Run `make run` again. The launcher reads the file as data
-and stops before opening the dashboard if it cannot load it safely.
+**If startup says “Cannot load .env”**, check that the file is readable,
+saved as UTF-8 and contains at most one token assignment. Blank lines and
+full-line comments are fine. Remove other settings, inline comments and
+shell expressions. Check the [token file syntax](docs/adr/0025-safe-token-startup.md#decision)
+for allowed characters, quotes and the optional `export` prefix. Run
+`make run` again. The launcher reads the file as data and stops before
+opening the dashboard if it cannot load it safely.
 
 ## Error recovery
 
@@ -261,6 +263,13 @@ only the failed request. Repo Pulse never retries automatically.
 
 <img src="docs/images/rate-limit.jpg" width="736" alt="Secondary rate limit with 75 seconds remaining, a local retry time and disabled request buttons">
 
+If GitHub gives no timing for a secondary limit, Repo Pulse starts
+with a one-minute secondary delay.
+Each consecutive secondary limit doubles the previous secondary delay
+up to 15 minutes. Repo Pulse always honors longer waits from GitHub.
+A later primary reset can extend the current countdown without
+increasing the next secondary delay.
+
 A rate limit from an earlier lookup still applies if you edit the
 repository address or verify a token while that lookup is in progress.
 Once the wait ends, follow the action for your latest request.
@@ -288,10 +297,7 @@ select the action for the failed request once.
 <details>
 <summary>Screenshot · GitHub keeps limiting requests after three retries</summary>
 
-Without timing from GitHub, the first secondary wait is one minute.
-Repeated limits double the wait up to 15 minutes. Longer GitHub waits
-take precedence. The screenshot shows a repository lookup after the
-third failed retry.
+The screenshot shows a repository lookup after the third failed retry.
 
 <img src="docs/images/repeated-rate-limit.jpg" width="375" alt="The stop message shows 24 seconds remaining and asks the user to investigate traffic before another lookup">
 
@@ -327,6 +333,10 @@ connection failure or GitHub server error affects only the closed PR
 sample. You can still read the other cards. Select **See recovery steps**
 to jump to the affected card. Invalid tokens, access failures and rate
 limits still block the whole summary.
+
+**Keep the dashboard tab open during a service wait.** Repo Pulse doesn't cache
+partial results. Reloading clears the cards, and repeating the lookup
+before the countdown ends can return HTTP 502.
 
 <img src="docs/images/partial-results.jpg" width="736" alt="A 35-second wait appears above the usable summary. Only the median PR merge time is unavailable among the four indicators.">
 

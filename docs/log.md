@@ -2,6 +2,11 @@
 
 ## 2026-12-28
 
+- Clarified the README so readers can keep partial results visible
+  during a service wait, understand which rate-limit delay doubles and
+  find the [token file syntax](adr/0025-safe-token-startup.md#decision).
+  Application behavior and ADR statuses are unchanged.
+
 - Accepted [ADR 0025](adr/0025-safe-token-startup.md) for loading the server
   token without executing shell code. The cache policy in
   [ADR 0002](adr/0002-in-memory-ttl-cache.md) is unchanged.
