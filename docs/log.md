@@ -2,6 +2,71 @@
 
 ## 2026-12-29
 
+- Replaced the dashboard at `/` with the GNOME-inspired layout. Connection
+  opens above search, release and issue details expand within their own
+  rows, and the PR comparison precedes Development and the calculation
+  notes. Kept live public repository lookups and the existing recovery
+  actions. Updated the frontend spec and all 12 README screenshots.
+  The offline preview's saved project picker stays outside the app.
+- Checked 30 saved repository responses in Chromium at 320, 390 and
+  1200 px in both themes. The first run tried to open Development on a
+  repository with zero commits. Corrected the local script to check that
+  the empty section stays hidden. All 180 summaries, 180 release views
+  and 162 enabled issue views then passed without horizontal overflow.
+  No GitHub requests were needed for these checks.
+- Added three layout cases to the Chromium suite already required by
+  CI under ADR 0004. All 439 offline tests and 272 browser tests passed
+  locally. A clean Python 3.12 copy served the staged HTML, CSS and JS.
+  Checked the example, Connection, both detail actions and invalid input
+  at 320 and 1200 px in Chromium, Firefox and WebKit with saved data.
+- Reviewed CI under ADRs 0004, 0008 and 0009. The required Python tests
+  job includes browser coverage and CodeQL remains required on main.
+  The local CLI lacked `gh actions-lock --verify`. Compared both workflow
+  files to the lockfile and checked all three owner IDs, repository IDs
+  and tagged commits through GitHub's API. All matched. Kept workflow
+  permissions and triggers unchanged. The initial ADR suggestion concerned
+  caching. No cache policy, API or architecture changed.
+
+- Explained why the user-account PR figures cannot establish an outside
+  contributor’s chances. Kept the guidance under **How PRs are counted**
+  for an all-user sample. The push banner now spells out a capped commit
+  count as **At least 100 commits**. Development retains the compact
+  **100+** label with a lower-bound explanation. Updated the frontend
+  spec and extended browser assertions under ADRs 0012, 0014, 0024 and
+  0027. The ADR helper suggested caching for the wider working tree.
+  This change affects only presentation. Verification passed with 439
+  offline tests, 269 mocked browser tests, compilation, whitespace,
+  environment-file ignore and OKF checks.
+
+- Put the limitation beside the dashboard’s issue outcomes. Even a
+  “completed” label cannot verify a fix or tell when someone first
+  replied. Updated the frontend spec and checked the message on first
+  expansion and reopening at 320 and 390 px. Both dashboard buttons
+  already showed chevrons before loading. The API, sampling and caching
+  rules remain unchanged under ADRs 0013, 0014 and proposed ADR 0028.
+  The ADR helper flagged caching in the wider working tree. Verification
+  passed with 439 offline tests, 269 mocked browser tests, Python
+  compilation, whitespace, environment-file ignore and OKF checks.
+
+- Applied the GNOME test findings to the existing dashboard. **Checked
+  again** appears below the same verified repository name beside the
+  original **As of** time. Opening **Connection** keeps both in view.
+  The API supplies no cache-hit flag, so the dashboard confirms a repeat
+  lookup without claiming that GitHub returned new data. Kept the primary
+  button legible on hover and press in both color schemes.
+- Labeled GitHub's reasons with the number of sampled issues closed
+  within seven days. Explained the 100-item page and exclusions in the
+  calculation notes, and that user accounts can include maintainers.
+  Updated the frontend spec and README under ADRs 0013, 0014, 0024,
+  0027 and proposed ADR 0028. The initial ADR suggestion concerned
+  caching. Only the presentation changed. Requests, cache policy,
+  authentication and the API remain unchanged.
+- A separate 320 px check found a separator left behind when the time
+  wrapped. Replaced it with spacing. The sandbox blocked Chromium startup,
+  so browser tests ran outside it with mocked GitHub responses.
+  Verification covered 439 offline and 269 browser tests, Python
+  compilation, whitespace, environment-file ignore and OKF mappings.
+
 - Moved **Go to Connection** below both paths in issue and release
   token errors. One button remains available with the server steps
   expanded or collapsed. Kept **Anonymous** on one line at 320 px and

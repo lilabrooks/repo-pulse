@@ -32,12 +32,12 @@ def test_dashboard_includes_maintenance_metrics_and_accessible_chart():
     for hook in (
         "active-days", "author-share", "author-exclusions", "release-age",
         "pr-inactivity", "pr-sample", "pr-merged", "pr-unmerged", "merge-time",
-        "summary-fetched", "counts-note", "author-basis", "merge-basis", "merge-rate",
+        "summary-check", "summary-fetched", "counts-note", "author-basis", "merge-basis", "merge-rate",
         "merge-range", "pr-excluded", "issue-range", "issue-coverage", "release-range",
         "pr-observation", "pr-empty", "development", "repo-details",
         "issues-link", "releases-link", "prs-link", "repo-link", "stat-license",
         "archive-overview", "archive-history", "pr-closed-link", "pr-idle-link",
-        "pr-inactivity-details", "pr-years", "issue-reasons", "close-label",
+        "pr-inactivity-details", "pr-years", "reason-label", "issue-reasons", "close-label",
         "weekly-metric", "release-days", "interval-details",
     ):
         assert page.count(f'id="{hook}"') == 1
