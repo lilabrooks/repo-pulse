@@ -64,7 +64,7 @@ In this example, 42 of the last 50 closed PRs by update time merged,
 yet one open PR has gone 47 days without an update. Check the date range
 and sample size before drawing conclusions.
 
-![42 of 50 PRs merged overall, including 31 of 38 opened by user accounts. Median issue closure took six days and stable releases were 30 days apart.](docs/images/maintenance.jpg)
+![42 of 50 PRs merged overall, including 31 of 38 opened by user accounts. The median time to close an issue was six days. The median interval between stable releases was 30 days.](docs/images/maintenance.jpg)
 
 - **Commit activity** shows the distribution of default-branch commit dates.
   Each bar covers 24 hours. A **+** means more commits exist beyond the
@@ -87,9 +87,9 @@ and sample size before drawing conclusions.
 - **Time to merge** uses up to 50 closed PRs ordered by their last update.
   The median runs from creation to merge, including draft time. PRs closed
   without merging count toward the sample but don't affect the median.
-  Repo Pulse counts merges dated before PR creation separately and
-  excludes them from the statistics.
-  The merge percentage uses the sampled closed PRs as its denominator.
+  Both columns exclude PRs with merge dates in the future or before
+  PR creation. Repo Pulse reports each exclusion count separately.
+  The merge percentage uses the remaining closed PRs in each column.
   Neither measure tells you how quickly a reviewer first responded.
 - Compare **All authors** with **User accounts** to see how automated
   updates may affect merge rates and times. In the screenshot, 10 bot
