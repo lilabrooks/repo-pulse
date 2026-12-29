@@ -96,6 +96,9 @@ and sample size before drawing conclusions.
   PRs and two PRs with unknown author types count only in the overall
   figures. The other 38 count in both columns. GitHub user accounts
   can also run automation.
+  If only the author counts disagree, the dashboard hides the comparison.
+  If the overall figures disagree, it hides the closed PR metrics. Open
+  PRs and other maintenance details remain available.
 
 If a repository disables pull requests, Repo Pulse skips both PR lists.
 It still shows commits and releases. The combined open item count cannot
@@ -396,7 +399,7 @@ curl http://localhost:8000/api/maintenance/psf/requests/releases
 
 See the [v2.0.0 release notes](docs/releases/v2.0.0.md#breaking-api-changes)
 for changes since v1. For later changes, see the
-[unreleased notes](docs/releases/unreleased.md) and
+[draft v3.0.0 release notes](docs/releases/unreleased.md) and
 [current API reference](docs/specs/api.md).
 
 With the server running, open the [interactive API docs](http://localhost:8000/docs)

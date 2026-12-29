@@ -2,6 +2,16 @@
 
 ## 2026-12-28
 
+- Aligned the published disabled issue schemas with
+  [ADR 0020](adr/0020-issue-and-release-evidence.md) and the existing
+  responses. The dashboard checks PR counts and medians before
+  displaying them. Inconsistent author figures leave the overall
+  metrics visible. Added regression coverage for dropped connections
+  during metadata lookup and prepared [draft v3.0.0 notes](releases/unreleased.md).
+  The published version and API version label remain unchanged.
+  CodeQL flagged unescaped dots in the new browser assertion. Escaped
+  the hostname and added an exact check of the connection guidance.
+
 - Fixed combined primary and secondary rate limits under
   [ADR 0011](adr/0011-recovery-policy.md). Three regression cases
   reproduced an inflated second wait or a shortened fallback. The

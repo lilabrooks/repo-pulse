@@ -1196,6 +1196,27 @@ def test_upstream_recovery(browser, operation, path, occurrence, failure, title,
             expect(page.locator("#closed-metrics")).to_be_visible()
 
 
+def test_metadata_disconnect_recovers_without_token_repair(browser):
+    with dashboard(browser, "valid") as (page, fake):
+        path = "/repos/octo/analytics"
+        fake.failures[path, 1] = "disconnect"
+        with page.expect_response("**/api/repo/octo/analytics") as failed:
+            lookup(page, "analytics")
+        assert failed.value.status == 502
+        assert failed.value.json()["code"] == "github_connection"
+        recovery(page, "Check your connection", r"api\.github\.com")
+        expect(page.locator("#recovery-steps li").first).to_have_text(
+            "Confirm your internet connection and network access to api.github.com."
+        )
+        expect(page.locator("#token-settings")).to_be_hidden()
+        expect(page.locator("#dashboard")).to_be_hidden()
+        assert fake.calls.total() == 1
+        page.locator("#retry").click()
+        expect(page.locator("#closed-metrics")).to_be_visible()
+        expect(page.locator("#recovery")).to_be_hidden()
+        assert fake.calls[path] == 2 and fake.calls["/user"] == 0
+
+
 def test_possible_temporary_block_does_not_require_replacing_token(browser):
     with dashboard(browser, "denied") as (page, fake):
         page.locator("#verify-token").click()
@@ -1339,6 +1360,62 @@ def test_pr_author_breakdown_disappears_without_a_usable_sample(browser, name):
         expect(comparison).to_be_visible()
         expect(page.locator("#pr-user-merged")).to_have_text("31 of 38 (82%)")
         assert fake.calls.total() == before
+
+
+@pytest.mark.parametrize("invalid", [
+    {"merged": 51}, {"closed_unmerged": 7}, {"median_merge_seconds": None},
+    {"author_breakdown": {"user_prs": 1, "bot_prs": 49, "unknown_prs": 0, "user_merged": 2}},
+    {"author_breakdown": {"user_prs": 45, "bot_prs": 3, "user_merged": 43}},
+    {"author_breakdown": {"bot_prs": 9}},
+    {"author_breakdown": {"user_merged": 29}},  # 9 unmerged user PRs exceed the total of 8.
+    {"author_breakdown": {"user_median_merge_seconds": None}},
+])
+def test_inconsistent_merge_data_preserves_independent_metrics(browser, invalid):
+    with dashboard(browser) as (page, fake):
+        page.set_viewport_size({"width": 320, "height": 720})
+        lookup(page, "analytics")
+        comparison = page.locator("#pr-author-breakdown")
+        expect(comparison).to_be_visible()
+
+        def corrupt(route):
+            body = route.fetch().json()
+            sample = body["pull_requests"]
+            if "author_breakdown" in invalid:
+                sample["author_breakdown"].update(invalid["author_breakdown"])
+            else:
+                sample.update(invalid)
+            route.fulfill(json=body)
+
+        page.route("**/api/repo/octo/analytics", corrupt, times=1)
+        lookup(page, "analytics")
+        note = page.locator("#pr-comparison-unavailable")
+        if "author_breakdown" in invalid:
+            expect(note).to_be_visible()
+            expect(note).to_contain_text("inconsistent")
+            expect(page.locator("#merge-time")).to_have_text("2.5 days")
+            expect(page.locator("#merge-rate")).to_have_text("84%")
+        else:
+            expect(page.locator("#pr-sample")).to_have_text("Closed PRs unavailable")
+            expect(page.locator("#pr-excluded")).to_contain_text("inconsistent")
+            expect(page.locator("#closed-metrics")).to_be_hidden()
+            expect(page.locator("#merge-time")).to_have_text("Unavailable")
+            expect(page.locator("#merge-basis")).to_be_empty()
+            expect(page.locator("#merge-range")).to_be_empty()
+            expect(note).to_be_hidden()
+        expect(comparison).to_be_hidden()
+        expect(page.locator("#pr-recovery")).to_be_hidden()
+        expect(page.locator("#stat-prs")).to_have_text("24")
+        expect(page.locator("#stat-issues")).to_have_text("142")
+        expect(page.locator("#commit-chart")).to_be_visible()
+        expect(page.locator("#load-issues")).to_be_enabled()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+        lookup(page, "analytics")
+        expect(comparison).to_be_visible()
+        expect(note).to_be_hidden()
+        expect(page.locator("#pr-user-merged")).to_have_text("31 of 38 (82%)")
+        expect(page.locator("#merge-rate")).to_have_text("84%")
+        assert fake.calls.total() == 5
 
 
 def test_partial_and_empty_analytics_replace_previous_results(browser):
