@@ -3,7 +3,7 @@ type: Release
 title: Unreleased changes since Repo Pulse v2.0.0
 description: Recovery, maintenance data and API changes on main since v2.0.0.
 tags: [release, api, dashboard]
-timestamp: 2026-12-28T07:06:00Z
+timestamp: 2026-12-29T01:48:19Z
 ---
 
 # Unreleased changes since v2.0.0
@@ -14,6 +14,9 @@ These changes are on `main`. The API version stays at
 
 ## What users will see
 
+- Compare merge rates and median times for **All authors** and
+  **User accounts**. The dashboard counts bot PRs and PRs with unknown
+  author types separately without making extra GitHub requests.
 - A GitHub outage can leave most of the summary available. Follow
   **Partial results** to see why closed PRs are missing and how to
   refresh them. A dropped connection, a connection timeout and a slow
@@ -36,6 +39,7 @@ These changes are on `main`. The API version stays at
 
 | When | What a client should handle |
 | --- | --- |
+| The closed PR sample is available | `pull_requests.author_breakdown` adds bot, unknown and user PR counts, the user merge count and the user median in seconds. The median is `null` when no user PRs merged. Disabled and failed samples omit the breakdown. |
 | Issues are disabled | `issues.enabled` is `false` and `issues.open_issues` is `null`. Show **Disabled** instead of zero. PR counts are independent. |
 | An issue closed before creation | The issue section can still return 200. Exclude the row from the metrics. The optional `inverted` count is already included in `skipped_dates`. |
 | A release has a publication date | `release.published_at` uses UTC with a trailing `Z`. Compare instants when interpreting existing values. |

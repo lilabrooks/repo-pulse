@@ -103,7 +103,11 @@ Fetches the repository from the GitHub REST API v3 and returns a normalized summ
     "sample_size": 12, "merged": 9, "closed_unmerged": 3,
     "median_merge_seconds": 5400, "partial": false, "excluded": 0,
     "first_merge_at": "2026-03-20T12:00:00+00:00",
-    "last_merge_at": "2026-07-06T14:00:00+00:00"
+    "last_merge_at": "2026-07-06T14:00:00+00:00",
+    "author_breakdown": {
+      "bot_prs": 5, "unknown_prs": 1, "user_prs": 6,
+      "user_merged": 3, "user_median_merge_seconds": 86400
+    }
   },
   "release": {"tag": "v1.2.3", "name": "One point two three", "published_at": "2026-06-30T12:00:00Z", "age_days": 9},
   "activity": {
@@ -190,6 +194,18 @@ See [ADR 0014](../adr/0014-analytics-evidence.md).
   include `inverted` only for a nonzero count of merges before creation.
   Set `pull_requests.partial`
   if any merges were excluded or GitHub indicates another page.
+- Include [`pull_requests.author_breakdown`](../adr/0024-pr-author-breakdown.md)
+  on every available sample, even an empty one. Omit it when PRs are
+  disabled or the closed PR request fails. After the same date exclusions,
+  count each PR once by the opening account's `user.type`, including PRs
+  closed without merging. Count `Bot` in `bot_prs`, `User` in `user_prs`
+  and missing, malformed or other types in `unknown_prs`. The three counts
+  sum to `sample_size`. A User account can run automation.
+- For PRs opened by User accounts, report how many merged in `user_merged`
+  and the median creation-to-merge time in `user_median_merge_seconds`.
+  Return `null` for this median when none merged. Clients can calculate a
+  merge percentage from `user_merged / user_prs` only when `user_prs` is
+  positive. The overall merge metrics still cover all account types.
 - Set `since` and `until` on the commit request. Exclude committer dates
   at or before the start of the 30-day window or after `fetched_at` from
   both activity and participation. Count these rows in `commits_excluded`.

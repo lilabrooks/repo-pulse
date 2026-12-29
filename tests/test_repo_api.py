@@ -278,9 +278,94 @@ def test_median_excludes_unmerged_closures(monkeypatch, durations, expected):
         "sample_size": len(durations) + 1, "partial": False,
         "merged": len(durations), "closed_unmerged": 1,
         "median_merge_seconds": expected,
+        "author_breakdown": {
+            "bot_prs": 0, "user_prs": 0, "unknown_prs": len(durations) + 1,
+            "user_merged": 0, "user_median_merge_seconds": None,
+        },
         "excluded": 0,
         "first_merge_at": (created + timedelta(seconds=min(durations))).isoformat() if durations else None,
         "last_merge_at": (created + timedelta(seconds=max(durations))).isoformat() if durations else None,
+    }
+
+
+def test_bot_heavy_pr_sample_keeps_overall_median_and_caches_only_aggregates(monkeypatch):
+    calls = []
+    user = {"type": "User", "login": "private-opener[bot]"}
+    bot = {"type": "Bot", "login": "private-automation"}
+    created = datetime.fromisoformat(QUIET_PUSH)
+    rows = [
+        {"user": bot, "created_at": QUIET_PUSH, "merged_at": (created + timedelta(minutes=10)).isoformat()}
+    ] * 40
+    rows.extend(
+        {"user": user, "created_at": QUIET_PUSH, "merged_at": (created + timedelta(days=d)).isoformat()}
+        for d in (25, 15, 20)
+    )
+    rows.extend([{"user": user, "merged_at": None}] * 7)
+
+    def upstream(request):
+        calls.append(request.url)
+        if request.url.params.get("state") == "closed":
+            return httpx.Response(200, json=rows, headers={"Link": '<https://example.org/next>; rel="next"'})
+        return fake_github(request)
+
+    use_fake_github(monkeypatch, upstream)
+    response = client.get("/api/repo/octo/hello")
+    prs = response.json()["pull_requests"]
+    assert prs["sample_size"] == 50 and prs["partial"] is True
+    assert prs["merged"] == 43 and prs["closed_unmerged"] == 7
+    assert prs["median_merge_seconds"] == 600
+    assert prs["author_breakdown"] == {
+        "bot_prs": 40, "user_prs": 10, "unknown_prs": 0,
+        "user_merged": 3, "user_median_merge_seconds": 20 * 86400,
+    }
+    assert user["login"] not in response.text and bot["login"] not in response.text
+    assert cache.get("octo/hello") == response.json()
+    assert client.get("/api/repo/OCTO/Hello").json() == response.json()
+    assert len(calls) == 5
+
+
+def test_pr_author_counts_follow_merge_exclusions_and_keep_unknowns(monkeypatch):
+    def upstream(request):
+        if request.url.params.get("state") == "closed":
+            user = {"type": "User"}
+            bot = {"type": "Bot"}
+            rows = [
+                {"user": user, "created_at": QUIET_PUSH, "merged_at": QUIET_PUSH},
+                {"user": user, "created_at": QUIET_PUSH, "merged_at": "2099-01-01T00:00:00Z"},
+                {"user": bot, "created_at": RECENT_PUSH, "merged_at": QUIET_PUSH},
+                {"user": bot, "merged_at": None},
+                {"user": None, "created_at": QUIET_PUSH, "merged_at": RECENT_PUSH},
+                *({"user": author, "merged_at": None}
+                  for author in ([], {}, {"type": []}, {"type": "user"}, {"type": "Organization"})),
+            ]
+            return httpx.Response(200, json=rows)
+        return fake_github(request)
+
+    use_fake_github(monkeypatch, upstream)
+    prs = client.get("/api/repo/octo/hello").json()["pull_requests"]
+    assert prs["partial"] is True and prs["excluded"] == 2 and prs["inverted"] == 1
+    assert prs["sample_size"] == 8 and prs["merged"] == 2
+    assert prs["author_breakdown"] == {
+        "bot_prs": 1, "user_prs": 1, "unknown_prs": 6,
+        "user_merged": 1, "user_median_merge_seconds": 0,
+    }
+
+
+@pytest.mark.parametrize("unmerged_users", [0, 1])
+def test_no_user_median_when_only_bots_merge(monkeypatch, unmerged_users):
+    def upstream(request):
+        if request.url.params.get("state") == "closed":
+            rows = [{"user": {"type": "Bot"}, "created_at": QUIET_PUSH, "merged_at": RECENT_PUSH}]
+            rows.extend([{"user": {"type": "User"}, "merged_at": None}] * unmerged_users)
+            return httpx.Response(200, json=rows)
+        return fake_github(request)
+
+    use_fake_github(monkeypatch, upstream)
+    prs = client.get("/api/repo/octo/hello").json()["pull_requests"]
+    assert prs["median_merge_seconds"] > 0
+    assert prs["author_breakdown"] == {
+        "bot_prs": 1, "user_prs": unmerged_users, "unknown_prs": 0,
+        "user_merged": 0, "user_median_merge_seconds": None,
     }
 
 
@@ -307,6 +392,10 @@ def test_future_push_and_merge_have_no_claim_on_current_activity(monkeypatch, ar
     assert data["pull_requests"] == {
         "sample_size": 2, "partial": True, "merged": 1, "closed_unmerged": 1,
         "median_merge_seconds": 86400, "excluded": 1,
+        "author_breakdown": {
+            "bot_prs": 0, "user_prs": 0, "unknown_prs": 2,
+            "user_merged": 0, "user_median_merge_seconds": None,
+        },
         "first_merge_at": "2025-02-02T12:00:00+00:00", "last_merge_at": "2025-02-02T12:00:00+00:00",
     }
 
@@ -923,6 +1012,10 @@ def test_empty_repo_is_dormant_with_no_pushes(monkeypatch):
     assert data["pull_requests"] == {
         "sample_size": 0, "partial": False, "merged": 0, "closed_unmerged": 0, "median_merge_seconds": None,
         "excluded": 0, "first_merge_at": None, "last_merge_at": None,
+        "author_breakdown": {
+            "bot_prs": 0, "user_prs": 0, "unknown_prs": 0,
+            "user_merged": 0, "user_median_merge_seconds": None,
+        },
     }
     assert data["release"] is None
     assert data["pulse"]["verdict"] == "dormant"

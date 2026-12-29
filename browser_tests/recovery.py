@@ -1251,6 +1251,71 @@ def test_maintenance_analytics_on_mobile(browser):
         assert fake.calls.total() == 5
 
 
+def test_pr_author_breakdown_compares_the_same_closed_sample(browser):
+    with dashboard(browser) as (page, fake):
+        lookup(page, "evidence-bots")
+        table = page.get_by_role("table", name="Closed PRs by author type")
+        expect(table).to_be_visible()
+        expect(table.get_by_role("columnheader")).to_have_text(["Closed PRs", "All authors", "User accounts"])
+        expect(table.get_by_role("rowheader")).to_have_text(["Merged", "Median time to merge"])
+        expect(page.locator("#pr-all-merged")).to_have_text("43 of 50 (86%)")
+        expect(page.locator("#pr-user-merged")).to_have_text("3 of 10 (30%)")
+        expect(page.locator("#pr-all-median")).to_have_text("10 minutes")
+        expect(page.locator("#pr-user-median")).to_have_text("20 days")
+        expect(page.locator("#pr-author-counts")).to_have_text("40 bot PRs · 0 PRs with unknown author type")
+        expect(page.locator("#pr-author-note")).to_contain_text("user accounts can also run automation")
+        expect(page.locator("#merge-time")).to_have_text("10 minutes")
+        expect(page.locator("#merge-rate")).to_have_text("86%")
+        assert fake.calls.total() == 5
+
+
+def test_pr_author_breakdown_marks_exclusions_and_limited_evidence_on_mobile(browser):
+    with dashboard(browser) as (page, _):
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.emulate_media(color_scheme="dark")
+        lookup(page, "evidence-mixed-authors")
+        expect(page.locator("#pr-all-merged")).to_have_text("3 of 4 (75%)")
+        expect(page.locator("#pr-user-merged")).to_have_text("1 of 2 (50%)")
+        expect(page.locator("#pr-all-median")).to_have_text("1 day")
+        expect(page.locator("#pr-user-median")).to_have_text("Under a minute · Limited evidence")
+        expect(page.locator("#pr-author-counts")).to_have_text(
+            "Partial sample · 1 bot PR · 1 PR with unknown author type")
+        expect(page.locator("#pr-excluded")).to_contain_text("Excluded 1 future-dated merge")
+        expect(page.locator("#pr-excluded")).to_contain_text("Excluded 1 PR with a merge date before creation")
+        assert page.locator("#pr-author-breakdown").evaluate("box => box.scrollWidth <= box.clientWidth")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_pr_author_breakdown_distinguishes_no_user_prs_from_no_user_merges(browser):
+    with dashboard(browser) as (page, _):
+        lookup(page, "evidence-only-bots")
+        expect(page.locator("#pr-user-merged")).to_have_text("No PRs")
+        expect(page.locator("#pr-user-median")).to_have_text("No data")
+        expect(page.locator("#pr-all-merged")).to_have_text("2 of 2 (100%)")
+        lookup(page, "evidence-user-no-merges")
+        expect(page.locator("#pr-user-merged")).to_have_text("0 of 1 (0%)")
+        expect(page.locator("#pr-user-median")).to_have_text("No merges")
+        expect(page.locator("#pr-all-median")).to_have_text("1 day · Limited evidence")
+
+
+@pytest.mark.parametrize("name", ["empty", "evidence-filtered", "evidence-disabled", "evidence-disconnect"])
+def test_pr_author_breakdown_disappears_without_a_usable_sample(browser, name):
+    with dashboard(browser) as (page, fake):
+        lookup(page, "analytics")
+        comparison = page.locator("#pr-author-breakdown")
+        expect(comparison).to_be_visible()
+        expect(page.locator("#pr-user-merged")).to_have_text("31 of 38 (82%)")
+        lookup(page, name)
+        expect(page.locator("#repo-name")).to_have_text("octo/" + name)
+        expect(page.locator("#dashboard")).to_be_visible()
+        expect(comparison).to_be_hidden()
+        before = fake.calls.total()
+        lookup(page, "analytics")
+        expect(comparison).to_be_visible()
+        expect(page.locator("#pr-user-merged")).to_have_text("31 of 38 (82%)")
+        assert fake.calls.total() == before
+
+
 def test_partial_and_empty_analytics_replace_previous_results(browser):
     with dashboard(browser) as (page, fake):
         lookup(page, "analytics")
