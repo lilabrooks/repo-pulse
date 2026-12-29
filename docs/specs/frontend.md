@@ -62,6 +62,15 @@ Give the merged percentage, date range of actual merges and any sample
 limitations. Explain that elapsed time includes drafts and does not measure
 first review time. Mark a median based on one merge as limited evidence.
 
+For each nonempty closed PR sample, compare all authors with the subset
+of PRs opened by GitHub user accounts in an accessible table. Show merges
+out of eligible closed PRs, the rounded percentage and median time among
+merges for each group. Show no percentage for an empty group. Distinguish
+no PRs from PRs with no merges. Count bot PRs and PRs with unknown author
+type and explain that user accounts can run automation. Keep partial
+sample and single-merge warnings visible. Hide the table for empty,
+disabled or unavailable samples. See [ADR 0024](../adr/0024-pr-author-breakdown.md).
+
 Show a lower bound for open PRs when the last page is unknown. Explain
 why the open issue count is unavailable when PR counts are uncertain
 or conflict with the combined total. When `issues.enabled` is false,

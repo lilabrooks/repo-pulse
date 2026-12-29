@@ -60,12 +60,20 @@ def assert_wire(path, result):
         Draft202012Validator(headers["Retry-After"]["schema"]).validate(wait)
 
 
-@pytest.mark.parametrize("case", ["sample", "disabled", "service", "connect", "disconnect", "inverted"])
+@pytest.mark.parametrize("case", ["sample", "authors", "disabled", "service", "connect", "disconnect", "inverted"])
 def test_documented_summary_variants_match_the_wire(monkeypatch, case):
     def upstream(request):
         if request.url.path == "/repos/octo/hello" and case == "disabled":
             return httpx.Response(200, json={**REPO_INFO, "has_issues": False, "has_pull_requests": False})
         if request.url.params.get("state") == "closed":
+            if case == "authors":
+                created = "2024-01-01T00:00:00Z"
+                return httpx.Response(200, json=[
+                    {"created_at": created, "merged_at": created, "user": {"type": "User"}},
+                    {"created_at": created, "merged_at": None, "user": {"type": "User"}},
+                    {"created_at": created, "merged_at": "2024-01-02T00:00:00Z", "user": {"type": "Bot"}},
+                    {"created_at": created, "merged_at": None, "user": None},
+                ])
             if case == "service":
                 return httpx.Response(503, headers={"Retry-After": "35"})
             if case == "connect":
@@ -94,6 +102,17 @@ def test_documented_summary_variants_match_the_wire(monkeypatch, case):
         assert "null" in counts[name]["type"]
     branches = fields["pull_requests"]["oneOf"]
     sample = data["pull_requests"]
+    if case == "authors":
+        assert sample["author_breakdown"] == {
+            "bot_prs": 1, "unknown_prs": 1, "user_prs": 2,
+            "user_merged": 1, "user_median_merge_seconds": 0,
+        }
+    if "sample_size" in sample:
+        counts = sample["author_breakdown"]
+        assert counts["bot_prs"] + counts["unknown_prs"] + counts["user_prs"] == sample["sample_size"]
+        assert counts["user_merged"] <= min(counts["user_prs"], sample["merged"])
+    else:
+        assert "author_breakdown" not in sample
     matches = [
         branch for branch in branches
         if set(branch["required"]) <= sample.keys() <= branch["properties"].keys()
@@ -150,11 +169,35 @@ def test_published_summary_examples_preserve_required_nulls():
     for body in examples.values():
         assert body.keys() == set(media["schema"]["required"])
     assert examples["available"]["pull_requests"]["merged"] == 1
+    assert examples["available"]["pull_requests"]["author_breakdown"]["user_median_merge_seconds"] is None
     assert examples["disabled"]["pull_requests"] == {"enabled": False}
     assert examples["disabled"]["issues"] == {
         "open_issues": None, "open_prs": None, "longest_inactivity_days": None,
     }
     assert examples["partial"]["pull_requests"] == {"error": "github_unavailable", "retry_after_seconds": 35}
+
+
+def test_published_author_breakdown_rejects_invalid_samples():
+    media = responses(SUMMARY)["200"]["content"]["application/json"]
+    validator = Draft202012Validator(media["schema"]["properties"]["pull_requests"])
+    samples = {name: item["value"]["pull_requests"] for name, item in media["examples"].items()}
+    sample = samples["available"].copy()
+    counts = sample.pop("author_breakdown")
+    assert not validator.is_valid(sample)
+    for name in ("disabled", "partial"):
+        assert not validator.is_valid({**samples[name], "author_breakdown": counts})
+    for field in counts:
+        incomplete = counts.copy()
+        del incomplete[field]
+        assert not validator.is_valid({**sample, "author_breakdown": incomplete})
+    for changes in [
+        {"bot_prs": -1}, {"user_prs": 51}, {"unknown_prs": 0.5}, {"login": "octo"},
+        {"user_merged": 1, "user_median_merge_seconds": None},
+        {"user_merged": 0, "user_median_merge_seconds": 0},
+        {"user_merged": 1, "user_median_merge_seconds": -1},
+        {"user_prs": 0, "user_merged": 1, "user_median_merge_seconds": 30},
+    ]:
+        assert not validator.is_valid({**sample, "author_breakdown": {**counts, **changes}}), changes
 
 
 @pytest.mark.parametrize("path", [SUMMARY, MAINTENANCE, "/api/auth/verify"])

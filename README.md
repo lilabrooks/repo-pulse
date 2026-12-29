@@ -64,7 +64,7 @@ In this example, 42 of the last 50 closed PRs by update time merged,
 yet one open PR has gone 47 days without an update. Check the date range
 and sample size before drawing conclusions.
 
-![Pull requests and optional details show 42 merges, a six-day median issue closure time and a 30-day median interval between releases](docs/images/maintenance.jpg)
+![42 of 50 PRs merged overall, including 31 of 38 opened by user accounts. Median issue closure took six days and stable releases were 30 days apart.](docs/images/maintenance.jpg)
 
 - **Commit activity** shows the distribution of default-branch commit dates.
   Each bar covers 24 hours. A **+** means more commits exist beyond the
@@ -91,6 +91,11 @@ and sample size before drawing conclusions.
   excludes them from the statistics.
   The merge percentage uses the sampled closed PRs as its denominator.
   Neither measure tells you how quickly a reviewer first responded.
+- Compare **All authors** with **User accounts** to see how automated
+  updates may affect merge rates and times. In the screenshot, 10 bot
+  PRs and two PRs with unknown author types count only in the overall
+  figures. The other 38 count in both columns. GitHub user accounts
+  can also run automation.
 
 If a repository disables pull requests, Repo Pulse skips both PR lists.
 It still shows commits and releases. The combined open item count cannot

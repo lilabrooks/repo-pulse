@@ -2,6 +2,16 @@
 
 ## 2026-12-28
 
+- Proposed [ADR 0024](adr/0024-pr-author-breakdown.md) for comparing
+  all closed PRs with those opened by user accounts. Added aggregate
+  counts and merge times to the summary, OpenAPI and dashboard. In
+  Chromium, a simulated sample with 40 bot PRs showed a 10-minute
+  overall median and a 20-day median across three user-account merges.
+  The lookup still used five GitHub requests. The first browser run
+  collected the previous label for an empty group while the mobile
+  wording changed to “No data”, causing one assertion to fail. With
+  the final wording in place, all 191 browser and 365 offline tests passed.
+
 - Clarified the README’s recovery steps for anonymous access, token
   permissions, single sign-on and unexpected token verification responses.
   Updated [ADR 0001](adr/0001-python-web-stack.md) to list the test-only

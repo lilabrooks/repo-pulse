@@ -129,6 +129,26 @@ function renderActivity(activity) {
     " and " + quantity(authors.unlinked_commits, "unlinked commit") + "." : "");
 }
 
+function renderPrAuthors(pulls) {
+  const comparison = document.getElementById("pr-author-breakdown");
+  const authors = pulls.author_breakdown;
+  comparison.hidden = !authors || !pulls.sample_size;
+  if (comparison.hidden) return;
+
+  function showGroup(group, total, merged, seconds) {
+    setText("pr-" + group + "-merged", total ?
+      merged + " of " + total + " (" + Math.round(100 * merged / total) + "%)" : "No PRs");
+    const median = !total || (merged && seconds == null) ? "No data" : !merged ? "No merges" :
+      duration(seconds) + (merged === 1 ? " · Limited evidence" : "");
+    setText("pr-" + group + "-median", median);
+  }
+  showGroup("all", pulls.sample_size, pulls.merged, pulls.median_merge_seconds);
+  showGroup("user", authors.user_prs, authors.user_merged, authors.user_median_merge_seconds);
+  setText("pr-author-counts", (pulls.partial ? "Partial sample · " : "") +
+    quantity(authors.bot_prs, "bot PR") + " · " + quantity(authors.unknown_prs, "PR") +
+    " with unknown author type");
+}
+
 function renderPullRequests(issues, pulls) {
   const disabled = pulls.enabled === false;
   const issuesDisabled = issues.enabled === false;
@@ -136,6 +156,7 @@ function renderPullRequests(issues, pulls) {
   partialSummary.hidden = !pulls.error;
   document.getElementById("prs-disabled").hidden = !disabled;
   document.getElementById("pr-summary").hidden = disabled;
+  renderPrAuthors(pulls);
   setText("stat-issues", issuesDisabled ? "Disabled" :
     issues.open_issues === null ? "Unavailable" : issues.open_issues.toLocaleString());
   const notes = [];
