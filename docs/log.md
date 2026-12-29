@@ -2,6 +2,20 @@
 
 ## 2026-12-28
 
+- Updated FastAPI to 0.168.4, Uvicorn to 0.58.0, HTTPX to 0.29.0 and
+  pytest to 9.2.0 in [Dependabot PR #50](https://github.com/lilabrooks/repo-pulse/pull/50).
+  The original CI run passed 359 tests but stopped before Chromium because
+  the dependency versions in [ADR 0001](adr/0001-python-web-stack.md) and
+  [ADR 0016](adr/0016-testclient-httpx2.md) were stale. The GitHub client
+  still uses HTTPX and the API tests still use HTTPX2. Both suites passed
+  with deprecation warnings treated as errors in a clean Python 3.15.3
+  environment. The generated OpenAPI schema matched v3.0.0.
+- In the existing Python 3.14 environment, the strict test run stopped
+  during collection because AnyIO 4.14.1 imported pytest’s deprecated
+  `CallSpec2` alias. Updating only AnyIO to 4.16.0, the version selected
+  by both clean installs, cleared the warning and all 402 offline tests
+  passed. AnyIO remains a transitive dependency.
+
 - Set the FastAPI version and its OpenAPI assertion to `3.0.0`. Finalized
   the [release notes](releases/v3.0.0.md) and documented the two HTTP 502
   codes from [ADR 0022](adr/0022-upstream-diagnostics.md) that strict v2

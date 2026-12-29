@@ -24,7 +24,9 @@ The application separately uses `httpx` to contact GitHub.
 Extend [ADR 0001](0001-python-web-stack.md) by pinning `httpx2==2.18.2`
 and `starlette==1.11.2` in the same requirements file as pytest. This
 gives new and existing environments the same tested client combination.
-Keep `httpx==0.28.1` for the GitHub client and its offline mock transport.
+Keep HTTPX for the GitHub client and its offline mock transport.
+[PR #50](https://github.com/lilabrooks/repo-pulse/pull/50) updates that
+pin from `httpx==0.28.1` to `httpx==0.29.0` on 2026-12-28.
 Keep the public API and browser test setup unchanged.
 
 # Alternatives considered
