@@ -407,10 +407,10 @@ curl http://localhost:8000/api/maintenance/psf/requests/issues
 curl http://localhost:8000/api/maintenance/psf/requests/releases
 ```
 
-See the [v2.0.0 release notes](docs/releases/v2.0.0.md#breaking-api-changes)
-for changes since v1. For later changes, see the
-[draft v3.0.0 release notes](docs/releases/unreleased.md) and
-[current API reference](docs/specs/api.md).
+Repo Pulse v3.0.0 adds two HTTP 502 error codes and changes how
+`make run` reads token files. See the [upgrade notes](docs/releases/v3.0.0.md#before-upgrading)
+and [API reference](docs/specs/api.md). If you're upgrading from v1,
+also review the [v2.0.0 changes](docs/releases/v2.0.0.md#breaking-api-changes).
 
 With the server running, open the [interactive API docs](http://localhost:8000/docs)
 and expand **GET /api/repo/{owner}/{repo}**. Under **Responses**, compare

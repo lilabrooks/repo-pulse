@@ -49,7 +49,7 @@ def test_status_is_local_and_verification_sends_only_server_token(upstream):
 
 def test_openapi_verification_example_works_without_client_credentials(upstream):
     doc = client.get("/openapi.json").json()
-    assert doc["info"]["version"] == "2.0.0"
+    assert doc["info"]["version"] == "3.0.0"
     operation = doc["paths"][VERIFY]["post"]
     assert "requestBody" not in operation and not operation.get("security")
     (header,) = operation["parameters"]

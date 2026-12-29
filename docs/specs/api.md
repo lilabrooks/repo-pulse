@@ -13,8 +13,12 @@ deciders: [Lila Brooks]
 The backend exposes a small JSON API consumed by the static dashboard. This spec is the contract; the frontend and tests depend on it.
 
 The interactive reference at `/docs` uses the running server's
-`/openapi.json`. The version label remains `2.0.0` until the next release.
-See [unreleased changes](../releases/unreleased.md). For the tagged behavior, see the [v2.0.0 compatibility notes](../releases/v2.0.0.md#breaking-api-changes).
+`/openapi.json`, which reports API version `3.0.0`. The HTTP 502 error
+codes now include `github_certificate` and `github_restricted`. Clients
+that validate the v2 enum need to update it. For unknown codes, use
+the HTTP status and returned `detail` without assuming a token failure
+or retrying automatically. See the [v3.0.0 upgrade notes](../releases/v3.0.0.md#before-upgrading)
+and [v2.0.0 compatibility notes](../releases/v2.0.0.md#breaking-api-changes).
 
 Under **GET /api/repo/{owner}/{repo}**, compare the three HTTP 200
 examples. The `pull_requests` schema distinguishes a sample, a disabled

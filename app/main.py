@@ -23,7 +23,7 @@ class RepoPulse(FastAPI):
         return document
 
 
-app = RepoPulse(title="Repo Pulse", version="2.0.0")
+app = RepoPulse(title="Repo Pulse", version="3.0.0")
 
 
 @app.get("/api/health", responses={200: api_docs.status_doc("Server is running.", "ok")})
