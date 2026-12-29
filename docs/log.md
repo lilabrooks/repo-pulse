@@ -10,6 +10,11 @@
   still uses HTTPX and the API tests still use HTTPX2. Both suites passed
   with deprecation warnings treated as errors in a clean Python 3.15.3
   environment. The generated OpenAPI schema matched v3.0.0.
+- In the existing Python 3.14 environment, the strict test run stopped
+  during collection because AnyIO 4.14.1 imported pytest’s deprecated
+  `CallSpec2` alias. Updating only AnyIO to 4.16.0, the version selected
+  by both clean installs, cleared the warning and all 402 offline tests
+  passed. AnyIO remains a transitive dependency.
 
 - Set the FastAPI version and its OpenAPI assertion to `3.0.0`. Finalized
   the [release notes](releases/v3.0.0.md) and documented the two HTTP 502
