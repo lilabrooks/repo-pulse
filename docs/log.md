@@ -2,6 +2,18 @@
 
 ## 2026-12-28
 
+- Set the FastAPI version and its OpenAPI assertion to `3.0.0`. Finalized
+  the [release notes](releases/v3.0.0.md) and documented the two HTTP 502
+  codes from [ADR 0022](adr/0022-upstream-diagnostics.md) that strict v2
+  clients must handle. The release introduces no new cache or security
+  policy. ADR 0003 remains proposed.
+- Tested the release candidate in a clean clone with Python 3.15.3 and
+  no token. The README quickstart served health and anonymous status.
+  `/openapi.json` reported API version `3.0.0`. Chromium loaded `psf/requests` by name and
+  GitHub URL, then both maintenance sections. Empty, malformed and
+  non-GitHub inputs made no lookup. A second server reported the occupied
+  port. All 402 offline tests and 22 focused Chromium recovery tests passed.
+
 - Clarified the README so readers can keep partial results visible
   during a service wait, understand which rate-limit delay doubles and
   find the [token file syntax](adr/0025-safe-token-startup.md#decision).
@@ -17,7 +29,7 @@
   responses. The dashboard checks PR counts and medians before
   displaying them. Inconsistent author figures leave the overall
   metrics visible. Added regression coverage for dropped connections
-  during metadata lookup and prepared [draft v3.0.0 notes](releases/unreleased.md).
+  during metadata lookup and prepared [draft v3.0.0 notes](releases/v3.0.0.md).
   The published version and API version label remain unchanged.
   CodeQL flagged unescaped dots in the new browser assertion. Escaped
   the hostname and added an exact check of the connection guidance.
@@ -69,7 +81,7 @@
 - Proposed [ADR 0023](adr/0023-validate-openapi.md) for the pinned
   jsonschema test dependency. Constrained OpenAPI recovery variants and
   documented cache and retry headers without changing runtime responses.
-  Added [unreleased notes](releases/unreleased.md) and refreshed four
+  Added [unreleased notes](releases/v3.0.0.md) and refreshed four
   README screenshots. The published release and version are unchanged.
 - The integrated build passed 359 offline tests and 184 Chromium tests
   in a fresh Python 3.14 environment. Checked 22 response schemas and 29
