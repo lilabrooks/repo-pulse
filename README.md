@@ -162,8 +162,9 @@ If **Token invalid** interrupted an issue or release lookup, follow
 ### Initial setup
 
 1. Stop the server. If you don't have a `.env` file, copy [`.env.example`](.env.example)
-   to `.env` in the project root. Set `GITHUB_TOKEN` in that file. Keep the
-   token out of Git and the dashboard.
+   to `.env` in the project root. Replace `value` in `GITHUB_TOKEN=value`
+   with your token. Leave no spaces around `=`. Keep the token out of Git
+   and the dashboard.
 2. Restart with `make run` and reload the page. **Token configured** means
    the server found a value. A cached lookup can also show this badge.
 3. Select **Verify token**. **Token verified** means GitHub accepted the
@@ -173,6 +174,12 @@ If **Token invalid** interrupted an issue or release lookup, follow
 You can export `GITHUB_TOKEN` in your shell instead. With `make run`,
 **even a blank assignment in `.env` overrides the shell**. For **Anonymous**
 access, clear both values, restart and reload.
+
+**If startup says “Cannot load .env”**, check that the file is readable
+and contains one token assignment at most. Blank lines and full-line
+comments are fine. Remove other settings, inline comments and shell
+expressions. Run `make run` again. The launcher reads the file as data
+and stops before opening the dashboard if it cannot load it safely.
 
 ## Error recovery
 

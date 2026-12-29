@@ -26,5 +26,4 @@ browser-test: venv
 	$(PY) -m pytest -q browser_tests/recovery.py
 
 run: venv
-	set -a; [ -f .env ] && . ./.env; set +a; \
-	$(VENV)/bin/uvicorn app.main:app --port 8000
+	$(PY) -m app.startup

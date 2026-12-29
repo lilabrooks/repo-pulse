@@ -2,6 +2,11 @@
 
 ## 2026-12-28
 
+- Proposed [ADR 0025](adr/0025-safe-token-startup.md) for the owner-authorized
+  revision of [ADR 0002](adr/0002-in-memory-ttl-cache.md)'s file loading
+  rule. `make run` reads a literal token assignment and stops on invalid
+  input without echoing it. The cache and API error contracts are unchanged.
+
 - Clarified the median release interval in the README screenshot
   description and the merge date exclusions in both PR columns.
   Updated [ADR 0012](adr/0012-maintenance-analytics.md) to distinguish
