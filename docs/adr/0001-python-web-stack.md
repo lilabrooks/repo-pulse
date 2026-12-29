@@ -23,16 +23,16 @@ Repo Pulse needs a Python backend that serves a JSON API and static files, an HT
 `.venv`. [ADR 0016](0016-testclient-httpx2.md) covers the test client and
 the explicit Starlette pin.
 
-- **FastAPI 0.168.4** provides routing and serves static files. Repo Pulse explicitly validates the `owner` and `repo` path segments before checking the cache or calling GitHub. A fallback route handles missing or extra segments.
-- **uvicorn 0.58.0** — the ASGI server behind `make run`.
-- **Starlette 1.11.2** provides the web framework components and `TestClient` used by FastAPI.
-- **httpx 0.29.0** handles GitHub calls. Tests use its `MockTransport` to exercise the same client offline.
-- **httpx2 2.18.2** supports FastAPI’s in-process `TestClient` for API tests.
-- **pytest 9.2.0** — test runner (dev dependency).
-- **jsonschema 4.26.0** validates published OpenAPI response schemas in
+- **[FastAPI](../../requirements.txt)** provides routing and serves static files. Repo Pulse explicitly validates the `owner` and `repo` path segments before checking the cache or calling GitHub. A fallback route handles missing or extra segments.
+- **[uvicorn](../../requirements.txt)** runs the ASGI server behind `make run`.
+- **[Starlette](../../requirements.txt)** provides the web framework components and `TestClient` used by FastAPI.
+- **[httpx](../../requirements.txt)** handles GitHub calls. Tests use its `MockTransport` to exercise the same client offline.
+- **[httpx2](../../requirements.txt)** supports FastAPI’s in-process `TestClient` for API tests.
+- **[pytest](../../requirements.txt)** runs the test suites.
+- **[jsonschema](../../requirements.txt)** validates published OpenAPI response schemas in
   offline tests only. See [ADR 0023](0023-validate-openapi.md).
 
-`requirements.txt` pins these dependencies so Dependabot can propose explicit version changes. Other transitive dependencies are resolved at install time. [ADR 0008](0008-ci-and-repository-security.md) covers installation checks.
+[The core requirements](../../requirements.txt) pin these dependencies so Dependabot can propose explicit version changes. Transitive dependencies are resolved at install time. [ADR 0008](0008-ci-and-repository-security.md) covers installation checks and [ADR 0026](0026-dependency-documentation.md) describes how version changes are checked.
 
 The frontend stays hand-written HTML/CSS/JS under `static/`, served by the backend; no build step, per the goal constraints.
 
@@ -43,7 +43,7 @@ Alternatives considered:
 
 # Consequences
 
-The browser tests have a separate Playwright pin in `requirements-browser.txt`. As described in [ADR 0010](0010-guided-recovery.md), `make browser-install` adds Playwright to the same virtual environment and installs headless Chromium. Neither `make run` nor `make test` requires it.
+The browser tests have a [separate Playwright pin](../../requirements-browser.txt). As described in [ADR 0010](0010-guided-recovery.md), `make browser-install` adds Playwright to the same virtual environment and installs headless Chromium. Neither `make run` nor `make test` requires it.
 
 API tests send requests to FastAPI through HTTPX2 and simulate GitHub
 responses through HTTPX. Both steps run offline. Review Dependabot updates

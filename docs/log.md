@@ -2,6 +2,19 @@
 
 ## 2026-12-28
 
+- Proposed [ADR 0026](adr/0026-dependency-documentation.md) after the
+  documentation failure on PR #50. The requirements files hold the
+  current Python pins. Linked package roles in the ADRs are checked
+  even when the log changes. Local and CI checks now recognize routine
+  same-major upgrades per file. Other manifest changes need a decision
+  update. The workflow permissions, required checks and Actions lockfile
+  policy are unchanged. ADR 0003 remains proposed.
+- Four regression cases exposed that matching only named pins missed
+  standalone version claims. The validator now checks all four governing
+  decisions for three-part versions. The CI wrapper rejected a comparison
+  against the same commit as designed. Run it against the PR base after
+  committing changes.
+
 - Updated FastAPI to 0.168.4, Uvicorn to 0.58.0, HTTPX to 0.29.0 and
   pytest to 9.2.0 in [Dependabot PR #50](https://github.com/lilabrooks/repo-pulse/pull/50).
   The original CI run passed 359 tests but stopped before Chromium because

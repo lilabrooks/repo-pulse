@@ -32,9 +32,9 @@ deadlines and guess whether a restart picked up new credentials.
   use the server's configured personal token to check GitHub's authenticated
   user endpoint. Accept no credentials from the browser. Never return identity,
   token values, exception text or raw response bodies.
-- Test the real dashboard with Python Playwright and Chromium against local
-  FastAPI with GitHub mocked. Keep these dependencies separate from the
-  application and run the browser suite in CI.
+- **[Playwright](../../requirements-browser.txt)** tests the real dashboard
+  in Chromium against local FastAPI with GitHub mocked. Keep these
+  dependencies separate from the application and run the browser suite in CI.
 
 # Alternatives considered
 

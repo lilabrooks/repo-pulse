@@ -20,7 +20,7 @@ to decide whether a user should replace a credential or wait.
 
 # Decision
 
-Add `jsonschema==4.26.0` to the core test dependencies alongside pytest
+Pin [jsonschema](../../requirements.txt) alongside pytest for offline tests
 in [ADR 0001](0001-python-web-stack.md). Use its Draft 2020-12 validator
 on the response schemas FastAPI actually publishes. Cover examples,
 mocked API responses and invalid combinations. Check HTTP headers
