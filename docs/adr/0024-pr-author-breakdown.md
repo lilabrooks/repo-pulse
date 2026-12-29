@@ -4,12 +4,13 @@ title: Compare closed pull requests by author type
 description: Show bot and unknown PR counts alongside a separate merge comparison for user accounts.
 tags: [adr, analytics, api, github]
 timestamp: 2026-12-29T01:44:57Z
-status: proposed
+status: accepted
 ---
 
 # Status
 
-Proposed for owner review.
+Accepted by Lila Brooks on 2026-12-28. The implementation shipped in
+[PR #51](https://github.com/lilabrooks/repo-pulse/pull/51).
 
 # Context
 
