@@ -77,6 +77,29 @@ def lookup(page, name):
     page.get_by_role("button", name="Check pulse").click()
 
 
+def verification_button(page):
+    button = page.locator("#verify-token")
+    if not button.is_visible():
+        page.locator("#connection > summary").click()
+    expect(button).to_be_visible()
+    return button
+
+
+def expect_suppressed_chart(page):
+    # A collapsed disclosure alone must not mask an incomplete chart.
+    chart = page.locator("#commit-chart")
+    expect(chart).to_be_hidden()
+    expect(chart).to_have_js_property("hidden", True)
+
+
+def expect_above(page, first, second):
+    """Test the reading order on screen, including elements below the fold."""
+    upper, lower = page.locator(first), page.locator(second)
+    expect(upper).to_be_visible()
+    expect(lower).to_be_visible()
+    assert upper.bounding_box()["y"] < lower.bounding_box()["y"], f"{first} should precede {second}"
+
+
 def recovery(page, title, remedy):
     expect(page.locator("#recovery-title")).to_have_text(re.compile(title, re.IGNORECASE))
     steps = page.locator("#recovery-steps")
@@ -89,6 +112,11 @@ def recovery(page, title, remedy):
 @pytest.mark.parametrize("mode", ["anonymous", "valid", "invalid", "malformed", "denied"])
 def test_verify_only_on_request(browser, mode):
     with dashboard(browser, mode) as (page, fake):
+        expect(page.locator("#verify-token")).to_be_hidden()
+        page.locator("#connection > summary").press("Enter")
+        expect(page.locator("#verify-token")).to_be_visible()
+        expect(page.locator("#verify-token")).to_have_accessible_name("Check authentication")
+        assert not fake.calls
         with page.expect_response("**/api/auth/verify") as result:
             page.locator("#verify-token").click()
         assert fake.calls["/user"] == (0 if mode in ("anonymous", "malformed") else 1)
@@ -97,7 +125,7 @@ def test_verify_only_on_request(browser, mode):
             recovery(page, "permission|denied", "token")
         elif mode in ("invalid", "malformed"):
             recovery(page, "GitHub token", "make run")
-            expect(page.locator("#auth-status")).to_have_text("Token invalid")
+            expect(page.locator("#auth-status")).to_have_text("Last check failed")
         else:
             status = "Anonymous" if mode == "anonymous" else "Token verified"
             expect(page.locator("#auth-status")).to_have_text(status)
@@ -109,24 +137,49 @@ def test_invalid_token_lookup(browser, mode):
         page.set_viewport_size({"width": 375, "height": 720})
         lookup(page, "token")
         recovery(page, "GitHub token", "GITHUB_TOKEN")
-        expect(page.locator("#auth-status")).to_have_text("Token invalid")
-        expect(page.locator("#recovery-steps li")).to_have_text([
-            "Repo Pulse caught a formatting error before contacting GitHub. "
-            "Copy the token again without spaces or extra characters."
-            if mode == "malformed" else "GitHub rejected the token. Check whether it expired or was revoked.",
-            ("Replace GITHUB_TOKEN in .env or your shell, or remove it from both for anonymous access. "
-             "With make run, a value in .env overrides the shell."),
-            "Stop the server with Ctrl+C, restart with make run, then select Verify token.",
-        ])
-        expect(page.locator("#recovery-steps")).to_contain_text(
-            "With make run, a value in .env overrides the shell."
+        expect(page.locator("#verify-token")).to_be_visible()
+        expect(page.locator("#auth-status")).to_have_text("Last check failed")
+        expect(page.locator("#recovery-steps li").first).to_have_text(
+            "Repo Pulse caught a formatting error in the server token before contacting GitHub."
+            if mode == "malformed" else "GitHub rejected the server token. It may have expired or been revoked."
         )
+        handoff = page.locator("#recovery .token-handoff")
+        expect(handoff).to_be_visible()
+        expect(handoff.locator("strong")).to_have_text("Don’t have server access?")
+        expect(handoff.locator("p")).to_have_text([
+            "Keep this tab open. Ask the server operator to replace the token and restart Repo Pulse. Never share tokens.",
+            "Once they confirm the restart, select Check authentication under Connection.",
+        ])
+        expect_above(page, "#recovery .token-handoff", "#recovery .token-setup")
+        setup = page.locator("#recovery details.token-setup")
+        expect(setup.locator("summary")).to_have_text("Run the server? Update or remove the token")
+        expect(setup).to_have_js_property("open", False)
+        expect(page.locator("#recovery code:visible, #recovery a:visible")).to_have_count(0)
+        activate(setup.locator("summary"))
+        expect(setup).to_have_js_property("open", True)
+        expect(setup.locator("strong")).to_have_text(["Use a new token.", "Continue anonymously."])
+        expect(setup).to_contain_text("Stop Repo Pulse with Ctrl+C")
+        expect(setup).to_contain_text("Replace GITHUB_TOKEN in .env or your shell.")
+        expect(setup).to_contain_text("without spaces or extra characters")
+        expect(setup).to_contain_text("Even a blank assignment in .env overrides the shell.")
+        expect(setup).to_contain_text("Remove GITHUB_TOKEN from both .env and your shell.")
+        expect(setup).to_contain_text("In the same terminal, restart with make run, then select Check authentication.")
+        expect(setup).to_contain_text("Look for Token verified or Anonymous.")
+        expect(setup).to_contain_text(".env beside the Repo Pulse Makefile")
+        expect(setup).to_contain_text("GITHUB_TOKEN=")
+        expect(setup).to_contain_text("unset GITHUB_TOKEN")
+        expect(setup).to_contain_text("Keep the value out of the browser")
+        expect(page.locator("#recovery input, #recovery textarea")).to_have_count(0)
+        assert fake.calls.total() == (0 if mode == "malformed" else 1)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         reason = "before contacting GitHub" if mode == "malformed" else "GitHub rejected"
         expect(page.locator("#recovery-steps")).to_contain_text(reason)
-        expect(page.locator("#token-settings")).to_have_attribute("href", "https://github.com/settings/tokens")
-        expect(page.locator("#token-docs")).to_be_visible()
-        expect(page.locator("#token-docs")).to_have_attribute(
+        settings = setup.get_by_role("link", name="Manage tokens")
+        expect(settings).to_be_visible()
+        expect(settings).to_have_attribute("href", "https://github.com/settings/tokens")
+        guide = setup.get_by_role("link", name="Token setup guide")
+        expect(guide).to_be_visible()
+        expect(guide).to_have_attribute(
             "href", "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/"
             "managing-your-personal-access-tokens",
         )
@@ -134,27 +187,85 @@ def test_invalid_token_lookup(browser, mode):
         assert fake.calls["/repos/octo/token"] == (0 if mode == "malformed" else 1)
 
 
-def test_replace_rejected_token_restart_verify_and_repeat_lookup(browser):
+@pytest.mark.parametrize("mode", ["valid", "anonymous"])
+def test_replace_rejected_token_restart_verify_and_repeat_lookup(browser, mode):
     with restartable_dashboard(browser, "invalid") as (page, old, restart):
         lookup(page, "hello")
         recovery(page, "GitHub token", "GitHub rejected")
-        expect(page.locator("#auth-status")).to_have_text("Token invalid")
+        expect(page.locator("#auth-status")).to_have_text("Last check failed")
         assert old.calls == {"/repos/octo/hello": 1}
 
-        fresh = restart("valid")
-        page.locator("#verify-token").click()
-        expect(page.locator("#auth-status")).to_have_text("Token verified")
-        assert fresh.calls == {"/user": 1}
+        fresh = restart(mode)
+        verification_button(page).click()
+        expected = "Token verified" if mode == "valid" else "Anonymous"
+        expect(page.locator("#auth-status")).to_have_text(expected)
+        expect(page.locator("#recovery")).to_be_hidden()
+        expect(page.locator("#status")).to_contain_text("octo/hello")
+        expect(page.locator("#status")).to_contain_text("Retry lookup")
+        retry = page.get_by_role("button", name="Retry lookup", exact=True)
+        expect(retry).to_be_enabled()
+        verification_calls = {"/user": 1} if mode == "valid" else {}
+        assert fresh.calls == verification_calls
         with page.expect_response("**/api/auth/status") as refreshed:
-            page.get_by_role("button", name="Check pulse").click()
+            activate(retry)
         refreshed.value.finished()
         expect(page.locator("#repo-name")).to_have_text("octo/hello")
         expect(page.locator("#recovery")).to_be_hidden()
-        expect(page.locator("#auth-status")).to_have_text("Token verified")
+        expect(page.locator("#auth-status")).to_have_text(expected)
+        expect(page.locator("#repo-form button")).to_have_text("Check pulse")
         assert fresh.calls == {
-            "/user": 1, "/repos/octo/hello": 1, "/repos/octo/hello/pulls": 2,
+            **verification_calls, "/repos/octo/hello": 1, "/repos/octo/hello/pulls": 2,
             "/repos/octo/hello/releases/latest": 1, "/repos/octo/hello/commits": 1,
         }
+
+
+@pytest.mark.parametrize("edit", ["before", "during", "after"])
+def test_edited_address_cannot_resurrect_the_interrupted_lookup(browser, edit):
+    with restartable_dashboard(browser, "invalid") as (page, _, restart):
+        lookup(page, "hello")
+        expect(page.locator("#auth-status")).to_have_text("Last check failed")
+        fresh = restart("valid")
+        address = page.locator("#repo-input")
+        if edit == "before":
+            address.fill("octo/other")
+        if edit == "during":
+            pending = []
+            page.route("**/api/auth/verify", lambda route: pending.append(route), times=1)
+            with page.expect_request("**/api/auth/verify"):
+                verification_button(page).click()
+            address.fill("octo/other")
+            pending[0].continue_()
+        else:
+            verification_button(page).click()
+        expect(page.locator("#auth-status")).to_have_text("Token verified")
+        if edit == "after":
+            expect(page.locator("#repo-form button")).to_have_text("Retry lookup")
+            address.fill("octo/other")
+        expect(page.locator("#status")).not_to_contain_text("octo/hello")
+        expect(page.get_by_role("button", name="Retry lookup")).to_have_count(0)
+        expect(page.locator("#repo-form button")).to_have_text("Check pulse")
+        assert fresh.calls == {"/user": 1}
+        address.press("Enter")
+        expect(page.locator("#repo-name")).to_have_text("octo/other")
+        assert fresh.calls["/repos/octo/hello"] == 0
+
+
+def test_failed_verification_preserves_the_original_lookup_until_repair(browser):
+    with restartable_dashboard(browser, "invalid") as (page, old, restart):
+        lookup(page, "hello")
+        expect(page.locator("#auth-status")).to_have_text("Last check failed")
+        with page.expect_response("**/api/auth/verify") as rejected:
+            verification_button(page).click()
+        assert rejected.value.json()["code"] == "invalid_token"
+        expect(page.get_by_role("button", name="Retry lookup")).to_have_count(0)
+        assert old.calls == {"/repos/octo/hello": 1, "/user": 1}
+        fresh = restart("valid")
+        verification_button(page).click()
+        expect(page.locator("#status")).to_contain_text("octo/hello")
+        assert fresh.calls == {"/user": 1}
+        page.get_by_role("button", name="Retry lookup").click()
+        expect(page.locator("#repo-name")).to_have_text("octo/hello")
+        assert fresh.calls["/repos/octo/hello"] == 1
 
 
 @pytest.mark.parametrize("mode", ["invalid", "valid"])
@@ -162,9 +273,9 @@ def test_lookup_after_token_removal_clears_previous_badge(browser, mode):
     with restartable_dashboard(browser, mode) as (page, _, restart):
         if mode == "invalid":
             lookup(page, "hello")
-            expect(page.locator("#auth-status")).to_have_text("Token invalid")
+            expect(page.locator("#auth-status")).to_have_text("Last check failed")
         else:
-            page.locator("#verify-token").click()
+            verification_button(page).click()
             expect(page.locator("#auth-status")).to_have_text("Token verified")
         fresh = restart("anonymous")
         lookup(page, "hello")
@@ -176,7 +287,7 @@ def test_lookup_after_token_removal_clears_previous_badge(browser, mode):
 @pytest.mark.parametrize("name", ["quota", "missing"])
 def test_failed_lookup_refreshes_removed_token(browser, name):
     with restartable_dashboard(browser, "valid") as (page, _, restart):
-        page.locator("#verify-token").click()
+        verification_button(page).click()
         expect(page.locator("#auth-status")).to_have_text("Token verified")
         expect(page.locator("#verification-note")).to_contain_text("last check")
         fresh = restart("anonymous")
@@ -190,19 +301,19 @@ def test_failed_lookup_refreshes_removed_token(browser, name):
 def test_failed_lookup_preserves_known_rejection(browser):
     with dashboard(browser, "valid") as (page, fake):
         lookup(page, "token")
-        expect(page.locator("#auth-status")).to_have_text("Token invalid")
+        expect(page.locator("#auth-status")).to_have_text("Last check failed")
         with page.expect_response("**/api/auth/status") as refreshed:
             lookup(page, "primary")
         refreshed.value.finished()
         expect(page.locator("#countdown")).to_be_visible()
-        expect(page.locator("#auth-status")).to_have_text("Token invalid")
+        expect(page.locator("#auth-status")).to_have_text("Last check failed")
         assert fake.calls.total() == 2
 
 
 @pytest.mark.parametrize("repo", ["denied", "missing"])
 def test_address_edits_keep_verification_steps_and_unrelated_failures_cannot_verify(browser, repo):
     with restartable_dashboard(browser, "invalid") as (page, old, restart):
-        verify = page.locator("#verify-token")
+        verify = verification_button(page)
         verify.press("Enter")
         recovery(page, "GitHub token", "Replace GITHUB_TOKEN")
         expect(verify).to_be_focused()
@@ -210,7 +321,8 @@ def test_address_edits_keep_verification_steps_and_unrelated_failures_cannot_ver
         address.press_sequentially(f"octo/{repo}")
         expect(address).to_be_focused()
         recovery(page, "GitHub token", "Replace GITHUB_TOKEN")
-        expect(page.locator("#token-settings")).to_be_visible()
+        page.locator("#recovery .token-setup summary").click()
+        expect(page.get_by_role("link", name="Manage tokens")).to_be_visible()
         assert old.calls == {"/user": 1}
 
         fresh = restart("valid")
@@ -220,9 +332,10 @@ def test_address_edits_keep_verification_steps_and_unrelated_failures_cannot_ver
         expect(page.locator("#recovery-title")).to_have_text(
             "Check repository permissions" if repo == "denied" else "Repository not found"
         )
-        expect(page.locator("#auth-status")).to_have_text("Token invalid")
-        expect(page.locator("#verification-note")).to_contain_text("last token check failed")
-        expect(page.locator("#verification-note")).to_contain_text("Verify token")
+        expect(page.locator("#auth-status")).to_have_text("Last check failed")
+        expect(page.locator("#verification-note")).to_have_text(
+            "After a restart, select Check authentication to verify the new token or confirm anonymous access."
+        )
         assert fresh.calls["/user"] == 0
         verify.press("Enter")
         expect(page.locator("#auth-status")).to_have_text("Token verified")
@@ -235,7 +348,7 @@ def test_cached_lookup_does_not_verify_token(browser):
         lookup(page, "hello")
         expect(page.locator("#repo-name")).to_have_text("octo/hello")
         lookup(page, "token")
-        expect(page.locator("#auth-status")).to_have_text("Token invalid")
+        expect(page.locator("#auth-status")).to_have_text("Last check failed")
         lookup(page, "hello")
         expect(page.locator("#auth-status")).to_have_text("Token configured")
         assert fake.calls["/repos/octo/hello"] == 1
@@ -248,7 +361,7 @@ def test_late_lookup_status_cannot_overwrite_verification(browser):
         page.route("**/api/auth/status", lambda route: delayed.append(route))
         with page.expect_request("**/api/auth/status"):
             lookup(page, "hello")
-        page.locator("#verify-token").click()
+        verification_button(page).click()
         expect(page.locator("#auth-status")).to_have_text("Token verified")
         with page.expect_response("**/api/auth/status") as stale:
             delayed[0].fulfill(json={"status": "anonymous"})
@@ -259,12 +372,17 @@ def test_late_lookup_status_cannot_overwrite_verification(browser):
 
 def test_verification_after_fix_clears_recovery(browser):
     with dashboard(browser, "invalid") as (page, fake):
-        page.locator("#verify-token").click()
-        expect(page.locator("#auth-status")).to_have_text("Token invalid")
+        # A typed address is not an interrupted lookup.
+        page.locator("#repo-input").fill("octo/hello")
+        verification_button(page).click()
+        expect(page.locator("#auth-status")).to_have_text("Last check failed")
         fake.verification = 200
-        page.locator("#verify-token").click()
+        verification_button(page).click()
         expect(page.locator("#auth-status")).to_have_text("Token verified")
         expect(page.locator("#recovery")).to_be_hidden()
+        expect(page.get_by_role("button", name="Retry lookup")).to_have_count(0)
+        expect(page.locator("#repo-form button")).to_have_text("Check pulse")
+        expect(page.locator("#status")).not_to_contain_text("octo/hello")
         assert fake.calls == {"/user": 2}
 
 
@@ -309,7 +427,7 @@ def test_distinct_guidance_on_mobile(browser, mode, name, title, remedy):
 
 
 @pytest.mark.parametrize("mode, name", [
-    ("anonymous", "primary"), ("valid", "primary"), ("valid", "no-reset"),
+    ("anonymous", "primary"), ("anonymous", "no-reset"), ("valid", "primary"), ("valid", "no-reset"),
     ("valid", "secondary"), ("anonymous", "fallback"), ("valid", "combined"),
 ])
 def test_rate_limit_guidance(browser, mode, name):
@@ -323,11 +441,28 @@ def test_rate_limit_guidance(browser, mode, name):
             "href", "https://docs.github.com/en/rest/using-the-rest-api/"
             "rate-limits-for-the-rest-api#exceeding-the-rate-limit",
         )
-        assert page.locator("#token-docs").is_visible() == (primary and mode == "anonymous")
+        expect(page.locator("#token-docs")).to_be_hidden()
+        setup = page.locator("#recovery .quota-setup")
+        if primary and mode == "anonymous":
+            expect(setup).to_have_js_property("open", False)
+            expect(setup.locator("summary")).to_have_text("Increase the limit with a GitHub token")
+            expect_above(page, "#retry", "#recovery .quota-setup")
+            expect(page.locator("#recovery code:visible")).to_have_count(0)
+            expect(setup.locator("a")).to_be_hidden()
+            activate(setup.locator("summary"))
+            expect(setup.locator("p")).to_have_text([
+                "Optional for people who run Repo Pulse. Set GITHUB_TOKEN in .env or your shell. "
+                "Even a blank assignment in .env overrides the shell.",
+                "Restart with make run, then reload this page. Reloading clears the address and any open results.",
+            ])
+            guide = setup.get_by_role("link", name="Token setup guide")
+            expect(guide).to_be_visible()
+            expect(guide).to_have_attribute("href", page.locator("#token-docs").get_attribute("href"))
+        else:
+            expect(setup).to_have_count(0)
         if name == "primary":
             advice = (
-                "For a higher limit, set GITHUB_TOKEN in .env or your shell, restart with make run, "
-                "then reload this page. Even a blank assignment in .env overrides the shell."
+                "You can retry without a token."
                 if mode == "anonymous" else "Pause other tools that share your GitHub quota."
             )
             expect(page.locator("#recovery-steps li")).to_have_text([
@@ -381,17 +516,98 @@ def test_primary_wait_uses_github_clock_and_manual_retry(browser):
         expect(page.locator("#countdown")).to_have_text("10:00")
         advance(page, fake, 600)
         expect(page.locator("#retry")).to_be_enabled()
+        expect(page.locator("#recovery-steps li")).to_have_text([
+            "Pause other tools that share your GitHub quota.",
+            "The wait has ended. Select Retry lookup once.",
+        ])
+        expect(page.locator("#api-details summary")).to_have_text("API details (original response)")
+        expect(page.locator("#recovery-steps")).not_to_contain_text("countdown")
+        expect(page.locator("#recovery-steps")).to_contain_text("Pause other tools")
         assert fake.calls.total() == 1
         lookup(page, "hello")
         expect(page.locator("#repo-name")).to_have_text("octo/hello")
         assert fake.calls.total() == 6
 
 
+@pytest.mark.parametrize("width,height", [(320, 720), (390, 844), (1366, 768)])
+@pytest.mark.parametrize("name,seconds", [("quota", 120), ("retry", 75), ("outage-once", 45)])
+def test_retry_keeps_its_target_when_the_countdown_expires(browser, width, height, name, seconds):
+    with dashboard(browser) as (page, fake):
+        page.set_viewport_size({"width": width, "height": height})
+        freeze_clock(page)
+        lookup(page, name)
+        retry = page.locator("#retry")
+        ready = page.locator("#recovery .wait-ended")
+        expect(page.locator("#countdown")).to_be_visible()
+        expect(retry).to_be_disabled()
+        retry.scroll_into_view_if_needed()
+        before = retry.bounding_box()
+        x = before["x"] + before["width"] / 2
+        y = before["y"] + before["height"] / 2
+        advance(page, fake, seconds - 1)
+        expect(ready).to_be_hidden()
+        page.mouse.click(x, y)
+        assert fake.calls.total() == 1
+        advance(page, fake, 1)
+        expect(retry).to_be_enabled()
+        if name == "outage-once":
+            expect(ready).to_have_text("Service wait ended")
+            expect(page.locator("#recovery-steps")).to_contain_text("When GitHub recovers, select Retry lookup")
+            expect(page.locator("#recovery .retry-ready")).to_be_hidden()
+        else:
+            expect(ready).to_have_text("Ready to retry")
+        expect(ready).to_be_visible()
+        expect(page.locator("#countdown")).to_be_hidden()
+        assert fake.calls.total() == 1
+        after = retry.bounding_box()
+        for axis in ("x", "y"):
+            assert abs(after[axis] - before[axis]) <= 1
+        # Deliberately use the old center. A locator would follow a moving button.
+        with page.expect_response(f"**/api/repo/octo/{name}"):
+            page.mouse.click(x, y)
+        assert fake.calls[f"/repos/octo/{name}"] == 2
+        expect(ready).to_be_hidden()
+
+
+@pytest.mark.parametrize("width,height", [(320, 720), (390, 844), (1366, 768)])
+def test_quota_setup_stays_below_manual_retry_and_clears_on_next_lookup(browser, width, height):
+    with dashboard(browser) as (page, fake):
+        page.set_viewport_size({"width": width, "height": height})
+        freeze_clock(page)
+        with page.expect_response("**/api/auth/status") as refreshed:
+            lookup(page, "quota")
+        refreshed.value.finished()
+        setup = page.locator("#recovery .quota-setup")
+        retry = page.locator("#retry")
+        expect(page.locator("#countdown")).to_be_in_viewport(ratio=1)
+        expect(retry).to_be_in_viewport(ratio=1)
+        expect_above(page, "#cooldown", "#retry")
+        expect_above(page, "#retry", "#recovery .quota-setup")
+        requests = []
+        page.on("request", requests.append)
+        before = retry.bounding_box()["y"]
+        activate(setup.locator("summary"))
+        expect(setup.locator("p").last).to_be_visible()
+        assert abs(retry.bounding_box()["y"] - before) <= 1
+        expect(retry).to_be_disabled()
+        advance(page, fake, 120)
+        expect(retry).to_be_enabled()
+        expect(setup).to_have_js_property("open", True)
+        assert abs(retry.bounding_box()["y"] - before) <= 1
+        assert not requests and fake.calls.total() == 1
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        lookup(page, "missing")
+        expect(page.locator("#recovery-title")).to_have_text("Repository not found")
+        expect(setup).to_have_count(0)
+
+
 def test_reload_after_adding_token_during_anonymous_limit(browser):
     with restartable_dashboard(browser, "anonymous") as (page, old, restart):
         freeze_clock(page)
         lookup(page, "quota")
-        recovery(page, "API rate limit", "then reload this page")
+        recovery(page, "API rate limit", "You can retry without a token.")
+        activate(page.locator("#recovery .quota-setup summary"))
+        expect(page.locator("#recovery .quota-setup")).to_contain_text("then reload this page")
         expect(page.locator("#countdown")).to_be_visible()
         assert old.calls == {"/repos/octo/quota": 1}
         fresh = restart("valid")
@@ -489,6 +705,10 @@ def test_deadline_blocks_early_checks_then_allows_manual_retry(browser):
         expect(page.locator("#retry")).to_be_disabled()
         advance(page, fake, 2)
         expect(page.locator("#retry")).to_be_enabled()
+        expect(page.locator("#recovery-steps li").first).to_contain_text("Pause other tools")
+        expect(page.locator("#recovery-steps")).to_contain_text("The wait has ended. Select Retry lookup once.")
+        expect(page.locator("#recovery-steps")).not_to_contain_text("countdown")
+        expect(page.locator("#recovery-steps")).to_contain_text("Pause other tools")
         assert fake.calls["/repos/octo/retry"] == 1
         page.locator("#retry").click()
         expect(page.locator("#repo-name")).to_have_text("octo/retry")
@@ -500,7 +720,7 @@ def test_verification_throttle_survives_edits_and_retries_only_verification(brow
     with dashboard(browser, "valid") as (page, fake):
         freeze_clock(page)
         fake.verification = 429
-        page.locator("#verify-token").click()
+        verification_button(page).click()
         expect(page.locator("#countdown")).to_have_text("1:00")
         page.locator("#repo-input").fill("octo/hello")
         page.locator("#repo-input").press("Enter")
@@ -509,6 +729,8 @@ def test_verification_throttle_survives_edits_and_retries_only_verification(brow
         fake.verification = 200
         advance(page, fake, 61)
         expect(page.locator("#retry")).to_be_enabled()
+        expect(page.locator("#recovery-steps")).to_contain_text("The wait has ended. Select Retry verification once.")
+        expect(page.locator("#recovery-steps")).not_to_contain_text("countdown")
         assert fake.calls == {"/user": 1}
         page.locator("#retry").click()
         expect(page.locator("#auth-status")).to_have_text("Token verified")
@@ -535,6 +757,9 @@ def test_edit_during_primary_limit_keeps_deadline_and_uses_new_address(browser):
         expect(page.locator("#recovery")).to_contain_text("Check pulse")
         expect(page.get_by_role("button", name="Check pulse")).to_be_disabled()
         advance(page, fake, 121)
+        expect(page.locator("#recovery-steps")).to_contain_text("Check pulse")
+        expect(page.locator("#recovery-steps")).not_to_contain_text("countdown")
+        expect(page.locator("#retry")).to_be_hidden()
         assert fake.calls == {"/repos/octo/primary": 1}
         field.press("Enter")
         expect(page.locator("#repo-name")).to_have_text("octo/hello")
@@ -545,7 +770,7 @@ def test_verification_preserves_results_and_hides_identity(browser):
     with dashboard(browser, "valid") as (page, _):
         lookup(page, "hello")
         expect(page.locator("#repo-name")).to_have_text("octo/hello")
-        page.locator("#verify-token").click()
+        verification_button(page).click()
         expect(page.locator("#auth-status")).to_have_text("Token verified")
         expect(page.locator("#dashboard")).to_be_visible()
         page.locator("#repo-input").fill("octo/another")
@@ -583,6 +808,8 @@ def test_repeated_secondary_limits_extend_the_wait_and_advise_stopping(browser, 
                 expect(page.locator("#retry")).to_be_hidden()
                 advance(page, fake, result.value.json()["retry_after_seconds"])
                 expect(page.locator("#status")).to_contain_text("Check other GitHub traffic")
+                expect(page.locator("#recovery-steps")).to_contain_text("Stop retrying")
+                expect(page.locator("#retry")).to_be_hidden()
                 assert fake.calls.total() == 4
                 break
             seconds = initial * 2**attempt
@@ -602,15 +829,15 @@ def test_repeated_verification_limits_stop_with_the_right_action(browser):
         freeze_clock(page)
         fake.verification = 429
         for attempt, seconds in enumerate([60, 120, 240, 480]):
-            page.locator("#retry" if attempt else "#verify-token").click()
+            (page.locator("#retry") if attempt else verification_button(page)).click()
             expect(page.locator("#countdown")).to_be_visible()
             if attempt == 3:
-                expect(page.locator("#recovery-steps")).to_contain_text("Verify token once")
+                expect(page.locator("#recovery-steps")).to_contain_text("Check authentication once")
                 expect(page.locator("#retry")).to_be_hidden()
             advance(page, fake, seconds)
         assert fake.calls == {"/user": 4}
         fake.verification = 200
-        page.locator("#verify-token").click()
+        verification_button(page).click()
         expect(page.locator("#auth-status")).to_have_text("Token verified")
         assert fake.calls == {"/user": 5}
 
@@ -632,7 +859,7 @@ def test_reload_preserves_server_wait_across_actions_and_cached_success(browser,
         lookup(page, "hello")
         expect(page.locator("#repo-name")).to_have_text("octo/hello")
         with page.expect_response("**/api/auth/verify") as verify:
-            page.locator("#verify-token").click()
+            verification_button(page).click()
         assert verify.value.status == 503
         assert verify.value.json()["retry_after_seconds"] == wait - 10
         expect(page.locator("#retry")).to_have_text("Retry verification")
@@ -776,7 +1003,7 @@ def test_keyboard_verification_completes_during_late_limit(browser, monkeypatch,
         try:
             with delayed_limit(page, fake):
                 address.fill("octo/hello")
-                activate(page.locator("#verify-token"))
+                activate(verification_button(page))
                 assert started.wait(timeout=5)
                 if move_focus:
                     address.focus()
@@ -836,7 +1063,7 @@ def test_late_limit_only_offers_verification_retry_if_verification_failed(browse
         with delayed_limit(page, fake):
             page.locator("#repo-input").fill("octo/hello")
             fake.verification = 200 if verified else 403
-            page.locator("#verify-token").click()
+            verification_button(page).click()
             if verified:
                 expect(page.locator("#auth-status")).to_have_text("Token verified")
             else:
@@ -959,7 +1186,7 @@ def test_anonymous_refresh_retires_token_repair_but_keeps_late_limit(browser):
             lookup(page, "analytics")
             expect(page.locator("#dashboard")).to_be_visible()
             fake.verification = 401
-            page.locator("#verify-token").click()
+            verification_button(page).click()
             expect(page.locator("#recovery-steps")).to_contain_text("Replace GITHUB_TOKEN")
             delayed = []
             page.route("**/api/auth/status", lambda route: delayed.append(route))
@@ -988,14 +1215,16 @@ def test_late_limit_preserves_current_token_repair(browser):
         expect(page.locator("#countdown")).to_have_text("0:30")
         expect(page.locator("#wait-label")).to_contain_text("GitHub rate limit")
         expect(page.locator("#verify-token")).to_be_disabled()
+        expect(page.locator("#recovery .token-handoff")).to_be_visible()
+        page.locator("#recovery .token-setup summary").click()
         for seconds in (0, 30):
             if seconds:
                 advance(page, fake, seconds)
             recovery(page, "GitHub token", "restart with make run")
-            expect(page.locator("#token-settings")).to_be_visible()
-            expect(page.locator("#token-docs")).to_be_visible()
+            expect(page.get_by_role("link", name="Manage tokens")).to_be_visible()
+            expect(page.get_by_role("link", name="Token setup guide")).to_be_visible()
             expect(page.locator("#recovery-detail")).to_contain_text("GitHub rejected")
-            expect(page.locator("#auth-status")).to_have_text("Token invalid")
+            expect(page.locator("#auth-status")).to_have_text("Last check failed")
         expect(page.locator("#status")).not_to_contain_text("Check pulse")
         expect(page.locator("#verify-token")).to_be_enabled()
         assert fake.calls.total() == 2
@@ -1046,6 +1275,9 @@ def test_primary_limit_with_no_usable_future_reset(browser, name, guidance):
         else:
             expect(page.locator("#countdown")).to_be_hidden()
             expect(page.locator("#recovery-steps")).to_contain_text("at least one minute")
+            expect(page.locator("#recovery-steps li").last).to_contain_text(
+                "Wait at least one minute before selecting Retry lookup."
+            )
             expect(page.locator("#recovery-detail")).to_contain_text("at least one minute")
         expect(page.locator("#retry")).to_be_enabled()
         assert fake.calls == {f"/repos/octo/{name}": 1}
@@ -1156,7 +1388,7 @@ def test_upstream_recovery(browser, operation, path, occurrence, failure, title,
     with dashboard(browser, "valid") as (page, fake):
         fake.failures[path, occurrence] = failure
         if operation == "verify":
-            page.locator("#verify-token").click()
+            verification_button(page).click()
         else:
             lookup(page, "analytics")
 
@@ -1219,7 +1451,7 @@ def test_metadata_disconnect_recovers_without_token_repair(browser):
 
 def test_possible_temporary_block_does_not_require_replacing_token(browser):
     with dashboard(browser, "denied") as (page, fake):
-        page.locator("#verify-token").click()
+        verification_button(page).click()
         recovery(page, "denied", "may temporarily block")
         expect(page.locator("#recovery-steps")).not_to_contain_text("Replace")
         fake.verification = 200
@@ -1233,11 +1465,50 @@ def test_renamed_repository_uses_verified_destination(browser):
         lookup(page, "renamed")
         expect(page.locator("#repo-name")).to_have_text("octo/hello")
         expect(page.locator("#repo-link")).to_have_attribute("href", "https://github.com/octo/hello")
+        readme = page.locator("#readme-link")
+        expect(readme).to_be_visible()
+        expect(readme).to_have_attribute("href", "https://github.com/octo/hello#readme")
+        expect(readme).to_have_attribute("target", "_blank")
+        assert {"noopener", "noreferrer"} <= set(readme.get_attribute("rel").split())
         assert fake.calls == {
             "/repos/octo/renamed": 1, "/repositories/42": 1,
             "/repositories/42/pulls": 2, "/repositories/42/releases/latest": 1,
             "/repositories/42/commits": 1,
         }
+
+
+def test_open_and_filtered_work_links_use_the_verified_repository(browser):
+    with dashboard(browser) as (page, fake):
+        page.set_viewport_size({"width": 320, "height": 720})
+        lookup(page, "renamed-analytics")
+        expect(page.locator("#repo-name")).to_have_text("octo/analytics")
+        expect(page.locator("#issues-title")).to_have_text("Issues")
+        expect(page.locator("#issues-link")).to_have_text("142 open")
+        expect(page.locator("#issues-link")).to_have_accessible_name("View 142 open issues on GitHub")
+        expect(page.locator("#issues-link #stat-issues")).to_have_text("142")
+        expect(page.locator("#prs-link #pr-open-count")).to_have_text("24 open")
+        expect(page.locator("#pr-inactivity-details")).to_have_js_property("open", False)
+        activate(page.locator("#pr-inactivity-details > summary"))
+        for selector, endpoint in [
+            ("#issues-link", "issues"),
+            ("#prs-link", "pulls"),
+            ("#pr-closed-link", "pulls?q=is%3Apr+is%3Aclosed+sort%3Aupdated-desc"),
+            ("#pr-idle-link", "pulls?q=is%3Apr+is%3Aopen+sort%3Aupdated-asc"),
+        ]:
+            link = page.locator(selector)
+            expect(link).to_be_visible()
+            expect(link).to_have_attribute("href", f"https://github.com/octo/analytics/{endpoint}")
+            expect(link).to_have_attribute("target", "_blank")
+            assert {"noopener", "noreferrer"} <= set(link.get_attribute("rel").split())
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert fake.calls.total() == 6
+        lookup(page, "evidence-disabled")
+        expect(page.locator("#repo-name")).to_have_text("octo/evidence-disabled")
+        for selector in ("#prs-link", "#pr-closed-link", "#pr-idle-link"):
+            expect(page.locator(selector)).to_be_hidden()
+        expect(page.locator("#issues-link")).to_have_attribute("href", "https://github.com/octo/evidence-disabled/issues")
+        expect(page.locator("#issues-link")).to_have_text("View issues")
+        assert fake.calls.total() == 9
 
 
 @pytest.mark.parametrize("name", ["redirect-private", "redirect-loop", "redirect-offsite"])
@@ -1254,11 +1525,71 @@ def test_private_or_invalid_redirect_keeps_dashboard_empty(browser, name):
             assert fake.calls == {f"/repos/octo/{name}": 1}
 
 
+def test_landing_example_only_populates_the_form(browser):
+    with dashboard(browser) as (page, fake):
+        page.set_viewport_size({"width": 320, "height": 720})
+        expect(page.locator("#auth-status")).to_be_hidden()
+        example = page.locator("#try-example")
+        expect(example).to_be_in_viewport(ratio=1)
+        example.press("Enter")
+        address = page.locator("#repo-input")
+        expect(address).to_have_value("psf/requests")
+        expect(address).to_be_focused()
+        expect(page.locator("#dashboard")).to_be_hidden()
+        assert not fake.calls
+        address.press("Enter")
+        expect(page.locator("#repo-name")).to_have_text("psf/requests")
+        expect(example).to_be_hidden()
+        assert fake.calls.total() == 5
+
+
+@pytest.mark.parametrize("width, height", [(1366, 768), (390, 844)])
+def test_first_screen_pairs_maintenance_actions_with_merge_evidence(browser, width, height):
+    with dashboard(browser) as (page, fake):
+        page.set_viewport_size({"width": width, "height": height})
+        lookup(page, "evidence-bots")
+        expect(page.locator("#repo-name")).to_have_text("octo/evidence-bots")
+        expect(page.locator("#pulse-banner")).to_contain_text("Push activity")
+        expect(page.locator("#pulse-banner")).to_contain_text("default branch")
+        expect(page.locator("#status[role=status]")).to_contain_text("Push activity is active")
+        for selector in ("#load-issues", "#load-releases", "#pr-open-count", "#pr-latest",
+                         "#pr-all-median", "#pr-user-median"):
+            expect(page.locator(selector)).to_be_in_viewport(ratio=1)
+        expect(page.locator("#load-issues")).to_have_accessible_name("Show issue closure times")
+        expect(page.locator("#load-releases")).to_have_accessible_name("Show release frequency")
+        expect(page.locator("#pr-observation")).to_be_visible()
+        expect(page.locator("#pr-observation")).to_contain_text(re.compile("bots.*40 of 50", re.I))
+        expect(page.locator("#prs-link")).to_have_attribute("href", "https://github.com/octo/evidence-bots/pulls")
+        expect(page.locator("#repo-link")).to_be_visible()
+        expect(page.locator('a[href="https://github.com/octo/evidence-bots"]')).to_have_count(1)
+        expect(page.locator("#stat-license")).to_have_text("Unconfirmed")
+        expect(page.locator("#commit-chart")).to_be_hidden()
+        methods = page.locator("#repo-details")
+        heading = methods.locator("summary")
+        expect(heading).to_have_text("How these metrics are calculated")
+        expect(methods).to_have_js_property("open", False)
+        expect(methods.get_by_text("Push activity reflects")).to_be_hidden()
+        heading.press("Enter")
+        expect(methods).to_have_js_property("open", True)
+        expect(methods.get_by_text("Push activity reflects")).to_be_visible()
+        expect(page.locator("#dashboard")).not_to_contain_text(re.compile(r"\b(stars|forks|watchers)\b", re.I))
+        assert fake.calls.total() == 5
+        lookup(page, "analytics")
+        expect(page.locator("#repo-name")).to_have_text("octo/analytics")
+        expect(page.locator("#license-link")).to_have_count(0)
+        expect(page.locator("#stat-license")).to_have_text("MIT")
+        expect(page.locator("#readme-link")).to_be_hidden()
+        expect(page.locator("#pr-observation")).to_be_hidden()
+        expect(page.locator("#repo-details")).to_have_js_property("open", False)
+        assert fake.calls.total() == 10
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_chart_bars_use_visible_system_foreground_in_forced_colors(browser, scheme):
     with dashboard(browser) as (page, _):
         page.emulate_media(forced_colors="active", color_scheme=scheme)
         lookup(page, "analytics")
+        page.locator("#development > summary").click()
         expect(page.locator("#commit-chart")).to_be_visible()
         foreground = page.locator("body").evaluate("el => getComputedStyle(el).color")
         expect(page.locator("body")).not_to_have_css("background-color", foreground)
@@ -1275,6 +1606,7 @@ def test_maintenance_analytics_on_mobile(browser):
         expect(page.locator("#dashboard")).to_be_visible()
         expect(page.locator("#stat-commits")).to_have_text("80")
         expect(page.locator("#active-days")).to_have_text("21 active days")
+        page.locator("#development > summary").click()
         expect(page.locator("#commit-chart")).to_be_visible()
         bars = page.locator("#commit-chart .bar")
         expect(bars).to_have_count(30)
@@ -1294,6 +1626,74 @@ def test_maintenance_analytics_on_mobile(browser):
         expect(page.locator("#pr-unmerged")).to_have_text("8")
         expect(page.locator("#merge-time")).to_have_text("2.5 days")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert fake.calls.total() == 5
+
+
+def test_unconfirmed_license_and_single_commit_are_explained_without_a_share_bar(browser):
+    with dashboard(browser) as (page, fake):
+        lookup(page, "evidence-single-commit")
+        expect(page.locator("#stat-license")).to_have_text("Unconfirmed")
+        expect(page.locator("#repo-link")).to_be_visible()
+        expect(page.locator("#repo-link")).to_have_attribute("href", "https://github.com/octo/evidence-single-commit")
+        expect(page.locator('a[href="https://github.com/octo/evidence-single-commit"]')).to_have_count(1)
+        expect(page.locator("#dashboard")).not_to_contain_text("NOASSERTION")
+        page.locator("#development > summary").click()
+        expect(page.locator("#author-detail")).to_be_visible()
+        expect(page.locator("#author-detail")).to_have_text("1 linked commit")
+        expect(page.locator("#author-share")).to_be_hidden()
+        expect(page.locator("#share-track")).to_be_hidden()
+        assert fake.calls.total() == 5
+
+
+def test_historical_merges_have_visible_dates_and_open_work_before_methods(browser):
+    with dashboard(browser) as (page, fake):
+        page.set_viewport_size({"width": 390, "height": 844})
+        lookup(page, "evidence-history")
+        expect(page.locator("#pr-open-count")).to_have_text("1 open")
+        expect(page.locator("#pr-latest")).to_have_text("Latest sampled merge 2020-02-11")
+        expect(page.locator("#pr-years")).to_be_visible()
+        expect(page.locator("#pr-years")).to_contain_text("2013–2020")
+        expect_above(page, "#pr-open-count", "#pr-latest")
+        expect_above(page, "#pr-latest", "#pr-all-median")
+        table = page.get_by_role("table", name="Closed PR summary")
+        expect(table.get_by_role("columnheader")).to_have_count(0)
+        expect(table.get_by_role("rowheader")).to_have_text(["Merged", "Median time to merge 2013–2020"])
+        expect(table.get_by_role("cell")).to_have_text(["3 of 50 (6%)", "6.2 hours"])
+        expect(page.locator("#pr-all-median")).to_be_in_viewport(ratio=1)
+        expect(page.locator("#pr-author-note")).to_be_hidden()
+        expect(page.locator("#pr-author-counts")).to_be_hidden()
+        expect(page.locator("#merge-note")).to_be_visible()
+        expect(page.locator("#merge-note")).to_contain_text("First review")
+        expect(page.locator("#pr-methods")).to_have_js_property("open", False)
+        expect(page.locator("#pr-inactivity")).to_be_hidden()
+        expect(page.locator("#inactivity-note")).to_be_hidden()
+        activate(page.locator("#pr-inactivity-details > summary"))
+        expect_above(page, "#pr-inactivity", "#pr-methods > summary")
+        expect_above(page, "#inactivity-note", "#pr-methods > summary")
+        expect(page.locator("#inactivity-note")).to_contain_text("draft")
+        summary = page.locator("#pr-summary").inner_text()
+        assert summary.count("Partial sample") == 1
+        assert summary.count("3 of 50") == 1 and "3 sampled merges" not in summary
+        assert "0 bot PRs" not in summary and "0 PRs with unknown author type" not in summary
+        page.locator("#pr-methods > summary").press("Enter")
+        expect(page.locator("#pr-author-counts")).to_be_visible()
+        expect(page.locator("#pr-author-counts")).to_contain_text(re.compile("All 50.*user accounts.*automation"))
+        expect(page.locator("#merge-range")).to_be_visible()
+        expect(page.locator("#merge-range")).to_contain_text("2013-03-12 to 2020-02-11")
+        assert fake.calls.total() == 5
+
+
+def test_minority_bot_prs_can_account_for_most_merges(browser):
+    with dashboard(browser) as (page, fake):
+        lookup(page, "evidence-minority")
+        expect(page.locator("#pr-all-merged")).to_have_text("11 of 50 (22%)")
+        expect(page.locator("#pr-user-merged")).to_have_text("4 of 39 (10%)")
+        expect(page.locator("#pr-all-median")).to_have_text("1.8 days")
+        expect(page.locator("#pr-user-median")).to_have_text("28.2 days")
+        note = page.locator("#pr-author-note")
+        expect(note).to_be_visible()
+        expect(note).to_contain_text("Bots opened 11 of 50 PRs, including 7 of 11 that merged")
+        expect(note).to_contain_text("user accounts can also run automation")
         assert fake.calls.total() == 5
 
 
@@ -1326,22 +1726,74 @@ def test_pr_author_breakdown_marks_exclusions_and_limited_evidence_on_mobile(bro
         expect(page.locator("#pr-user-median")).to_have_text("Under a minute · Limited evidence")
         expect(page.locator("#pr-author-counts")).to_have_text(
             "Partial sample · 1 bot PR · 1 PR with unknown author type")
+        expect(page.locator("#pr-author-note")).to_be_visible()
+        expect(page.locator("#pr-author-note")).to_contain_text("unknown")
+        expect(page.locator("#pr-author-note")).not_to_contain_text("that merged")
         expect(page.locator("#pr-excluded")).to_contain_text("Excluded 1 future-dated merge")
         expect(page.locator("#pr-excluded")).to_contain_text("Excluded 1 PR with a merge date before creation")
         assert page.locator("#pr-author-breakdown").evaluate("box => box.scrollWidth <= box.clientWidth")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
+def test_enlarged_phone_text_preserves_search_and_merge_context(browser):
+    with dashboard(browser) as (page, _):
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.evaluate("document.documentElement.style.fontSize = '200%'")
+        lookup(page, "evidence-history")
+        expect(page.locator("#repo-name")).to_have_text("octo/evidence-history")
+        title = page.locator("h1").bounding_box()
+        assert title["y"] + title["height"] <= page.locator("#connection > summary").bounding_box()["y"]
+        assert page.locator("#repo-input").bounding_box()["width"] >= 200
+        years = page.locator("#pr-years")
+        expect(years).to_have_text("2013–2020")
+        assert years.evaluate("el => el.scrollWidth <= el.clientWidth")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+        lookup(page, "evidence-mixed-authors")
+        table = page.get_by_role("table", name="Closed PRs by author type")
+        expect(table.get_by_role("columnheader")).to_have_count(3)
+        expect(table.get_by_role("cell")).to_have_count(4)
+        assert table.evaluate("el => el.scrollWidth <= el.clientWidth")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
 def test_pr_author_breakdown_distinguishes_no_user_prs_from_no_user_merges(browser):
     with dashboard(browser) as (page, _):
         lookup(page, "evidence-only-bots")
-        expect(page.locator("#pr-user-merged")).to_have_text("No PRs")
-        expect(page.locator("#pr-user-median")).to_have_text("No data")
-        expect(page.locator("#pr-all-merged")).to_have_text("2 of 2 (100%)")
+        table = page.get_by_role("table", name="Closed PR summary")
+        expect(table.get_by_role("cell")).to_have_text(["2 of 2 (100%)", "1 day"])
+        expect(page.locator("#pr-user-merged")).to_be_hidden()
+        expect(page.locator("#pr-user-median")).to_be_hidden()
+        expect(page.locator("#pr-author-note")).to_be_visible()
+        expect(page.locator("#pr-author-note")).to_contain_text("no user accounts")
+        expect(page.locator("#pr-observation")).to_contain_text("Bots opened 2 of 2")
         lookup(page, "evidence-user-no-merges")
+        expect(page.get_by_role("table", name="Closed PRs by author type")).to_be_visible()
+        expect(page.locator("#pr-user-merged")).to_be_visible()
         expect(page.locator("#pr-user-merged")).to_have_text("0 of 1 (0%)")
         expect(page.locator("#pr-user-median")).to_have_text("No merges")
         expect(page.locator("#pr-all-median")).to_have_text("1 day · Limited evidence")
+
+
+def test_pr_comparison_follows_group_membership_even_if_results_match(browser):
+    with dashboard(browser) as (page, fake):
+        page.set_viewport_size({"width": 320, "height": 720})
+        lookup(page, "evidence-equal-medians")
+        comparison = page.get_by_role("table", name="Closed PRs by author type")
+        expect(comparison.get_by_role("cell")).to_have_text(["3 of 3 (100%)", "2 of 2 (100%)", "1 day", "1 day"])
+        expect(page.locator("#pr-author-note")).to_contain_text("unknown for 1 PR")
+        lookup(page, "evidence-history")
+        expect(page.get_by_role("table", name="Closed PR summary")).to_be_visible()
+        expect(page.locator("#pr-user-median")).to_be_empty()
+        expect(page.locator("#pr-author-note")).to_be_hidden()
+        expect(comparison).to_have_count(0)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        lookup(page, "evidence-small")
+        expect(page.locator("#pr-author-note")).to_contain_text("unknown for 50 PRs")
+        expect(page.locator("#pr-author-note")).to_contain_text("no user accounts")
+        expect(page.locator("#pr-all-median")).to_have_text("1 day · Limited evidence")
+        expect(page.locator("#pr-user-median")).to_be_hidden()
+        assert fake.calls.total() == 15
 
 
 @pytest.mark.parametrize("name", ["empty", "evidence-filtered", "evidence-disabled", "evidence-disconnect"])
@@ -1406,6 +1858,7 @@ def test_inconsistent_merge_data_preserves_independent_metrics(browser, invalid)
         expect(page.locator("#pr-recovery")).to_be_hidden()
         expect(page.locator("#stat-prs")).to_have_text("24")
         expect(page.locator("#stat-issues")).to_have_text("142")
+        page.locator("#development > summary").click()
         expect(page.locator("#commit-chart")).to_be_visible()
         expect(page.locator("#load-issues")).to_be_enabled()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -1421,16 +1874,17 @@ def test_inconsistent_merge_data_preserves_independent_metrics(browser, invalid)
 def test_partial_and_empty_analytics_replace_previous_results(browser):
     with dashboard(browser) as (page, fake):
         lookup(page, "analytics")
+        page.locator("#development > summary").click()
         expect(page.locator("#commit-chart")).to_be_visible()
         lookup(page, "busy")
         expect(page.locator("#stat-commits")).to_have_text("100+")
         expect(page.locator("#active-days")).to_have_text("Partial sample")
-        expect(page.locator("#commit-chart")).to_be_hidden()
+        expect_suppressed_chart(page)
         expect(page.locator("#chart-note")).to_contain_text("100")
         expect(page.locator("#author-detail")).to_contain_text("40 of 80 linked commits")
         lookup(page, "empty")
         expect(page.locator("#stat-commits")).to_have_text("0")
-        expect(page.locator("#commit-chart")).to_be_hidden()
+        expect_suppressed_chart(page)
         expect(page.locator("#chart-note")).to_contain_text("No commits")
         expect(page.locator("#release-age")).to_be_empty()
         expect(page.locator("#author-share")).to_have_text("Unavailable")
@@ -1452,6 +1906,7 @@ def test_uncertain_open_counts_preserve_other_results(browser, name, prs, reason
         expect(page.locator("#stat-issues")).to_have_text("Unavailable")
         expect(page.locator("#counts-note")).to_contain_text(reason)
         expect(page.locator("#pr-inactivity")).to_contain_text("days")
+        page.locator("#development > summary").click()
         expect(page.locator("#commit-chart")).to_be_visible()
         assert fake.calls.total() == 5
         lookup(page, "analytics")
@@ -1470,7 +1925,7 @@ def test_future_and_undated_activity_affect_all_indicators_consistently(browser)
         expect(page.locator("#author-count")).to_have_text("Unavailable")
         expect(page.locator("#author-share")).to_have_text("Unavailable")
         expect(page.locator("#chart-note")).to_contain_text("Excluded 1 commit outside")
-        expect(page.locator("#commit-chart")).to_be_hidden()
+        expect_suppressed_chart(page)
         expect(page.locator("#pr-excluded")).to_contain_text("Excluded 1 future-dated merge")
         expect(page.locator("#pr-merged")).to_have_text("1")
         expect(page.locator("#pr-unmerged")).to_have_text("0")
@@ -1481,11 +1936,13 @@ def test_future_and_undated_activity_affect_all_indicators_consistently(browser)
         expect(page.locator("#pulse-banner")).to_contain_text("2 commits")
         expect(page.locator("#stat-commits")).to_have_text("2")
         expect(page.locator("#author-count")).to_have_text("1 linked author")
-        expect(page.locator("#author-share")).to_have_text("100%")
-        expect(page.locator("#author-detail")).to_contain_text("2 of 2 linked commits")
+        page.locator("#development > summary").click()
+        expect(page.locator("#share-track")).to_be_hidden()
+        expect(page.locator("#author-share")).to_be_hidden()
+        expect(page.locator("#author-detail")).to_have_text("One author made all 2 linked commits.")
         expect(page.locator("#chart-note")).to_contain_text("Excluded 2 commits outside")
         expect(page.locator("#chart-note")).to_contain_text("Included 1 commit without a date")
-        expect(page.locator("#commit-chart")).to_be_hidden()
+        expect_suppressed_chart(page)
         expect(page.locator("#pr-excluded")).not_to_be_visible()
         assert fake.calls.total() == 10
         lookup(page, "evidence-archived")
@@ -1493,10 +1950,315 @@ def test_future_and_undated_activity_affect_all_indicators_consistently(browser)
         assert fake.calls.total() == 15
 
 
+@pytest.mark.parametrize("name, has_release", [("evidence-archived", True), ("evidence-archive-empty", False)])
+def test_archive_leads_with_guidance_and_only_loads_details_on_demand(browser, name, has_release):
+    with dashboard(browser) as (page, fake):
+        page.set_viewport_size({"width": 320, "height": 720})
+        lookup(page, name)
+        overview = page.locator("#archive-overview")
+        expect(overview).to_be_visible()
+        expect(page.locator("#pulse-banner")).to_contain_text("Read-only")
+        readme = overview.locator("#readme-link")
+        expect(readme).to_be_in_viewport(ratio=1)
+        expect(readme).to_have_attribute("href", f"https://github.com/octo/{name}#readme")
+        expect(page.locator("#readme-link")).to_have_count(1)
+        if has_release:
+            expect(overview.locator("#stat-release")).to_be_visible()
+            expect(overview.locator("#stat-release")).to_have_text("v2.8.4")
+            expect(overview.locator("#release-date")).to_be_visible()
+        else:
+            expect(page.locator("#archive-release")).to_be_hidden()
+        history = page.locator("#archive-history")
+        expect(history).to_have_js_property("open", False)
+        expect(page.locator("#indicators")).to_be_hidden()
+        expect(page.locator("#development")).to_be_hidden()
+        toggle = history.locator(":scope > summary")
+        expect(toggle).to_have_text("View history")
+        activate(toggle)
+        expect(history.locator("#stat-prs")).to_be_visible()
+        expect(history.locator("#development")).to_be_visible()
+        expect(history.locator("#load-releases")).to_be_visible()
+        assert fake.calls.total() == 5
+        activate(history.locator("#load-issues"))
+        expect(history.locator("#issues-details")).to_be_visible()
+        activate(toggle)
+        expect(page.locator("#issues-details")).to_be_hidden()
+        activate(toggle)
+        expect(history.locator("#issues-details")).to_be_visible()
+        assert fake.calls.total() == 7
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        lookup(page, "analytics")
+        expect(overview).to_be_hidden()
+        expect(history).to_be_hidden()
+        expect(page.locator("#releases-panel #stat-release")).to_be_visible()
+        expect(page.locator("#issues-details")).to_be_hidden()
+        expect(page.locator("#development")).to_be_visible()
+        lookup(page, name)
+        expect(overview).to_be_visible()
+        expect(history).to_have_js_property("open", False)
+        assert fake.calls.total() == 12
+
+
+def test_archived_partial_summary_reveals_keyboard_recovery_target_without_a_fetch(browser):
+    with dashboard(browser) as (page, fake):
+        lookup(page, "evidence-archive-outage")
+        history = page.locator("#archive-history")
+        expect(history).to_be_visible()
+        expect(history).to_have_js_property("open", False)
+        expect(page.locator("#pr-recovery")).to_be_hidden()
+        activate(page.locator('#partial-summary a[href="#pr-recovery"]'))
+        expect(history).to_have_js_property("open", True)
+        expect(history.locator("#pr-recovery")).to_be_focused()
+        expect(history.locator("#pr-recovery")).to_be_in_viewport()
+        assert fake.calls.total() == 5
+
+
+@pytest.mark.parametrize("collapse_pending", [True, False])
+def test_archive_history_cannot_hide_or_restart_a_section_wait(browser, collapse_pending):
+    with dashboard(browser) as (page, fake):
+        freeze_clock(page)
+        lookup(page, "evidence-archive-limit")
+        history = page.locator("#archive-history")
+        toggle = history.locator(":scope > summary")
+        activate(toggle)
+        try:
+            activate(page.locator("#load-issues"))
+            assert fake.late_started.wait(timeout=5)
+            if collapse_pending:
+                activate(toggle)
+        finally:
+            fake.release_late.set()
+        if not collapse_pending:
+            expect(page.locator("#issues-error #countdown")).to_have_text("1:15")
+            activate(toggle)
+        expect(history).to_have_js_property("open", False)
+        expect(page.locator("#cooldown")).to_be_visible()
+        expect(page.locator("#countdown")).to_have_text("1:15")
+        check = page.get_by_role("button", name="Check pulse")
+        expect(check).to_be_disabled()
+        assert fake.calls.total() == 7
+        advance(page, fake, 10)
+        activate(toggle)
+        expect(page.locator("#issues-error #countdown")).to_be_visible()
+        expect(page.locator("#issues-error #countdown")).to_have_text("1:05")
+        activate(toggle)
+        expect(page.locator("#cooldown")).to_be_visible()
+        advance(page, fake, 65)
+        expect(history).to_have_js_property("open", False)
+        expect(check).to_be_enabled()
+        assert fake.calls.total() == 7
+
+
+def test_few_issue_closures_show_exclusions_before_the_median(browser):
+    with dashboard(browser) as (page, fake):
+        page.set_viewport_size({"width": 320, "height": 720})
+        lookup(page, "evidence-few-issues")
+        page.locator("#load-issues").click()
+        expect(page.locator("#issue-sample")).to_have_text("Partial sample · 4 closed issues")
+        expect(page.locator("#issue-range")).to_contain_text("2022-04-12")
+        expect(page.locator("#issue-coverage")).to_contain_text("Scanned 100 items. Excluded 96 PRs.")
+        for selector in ("#issue-sample", "#issue-range", "#issue-coverage"):
+            expect_above(page, selector, "#close-time")
+        expect(page.locator("#close-time")).to_have_text("795 days")
+        expect(page.locator("#closed-week")).to_have_text("25% (1 of 4)")
+        expect(page.locator("#issue-reasons")).to_have_text("1 unknown")
+        expect(page.locator("#issue-scope")).to_contain_text("duplicates and declined requests")
+        expect(page.locator("#issue-scope")).to_contain_text(re.compile("first response", re.I))
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert fake.calls.total() == 7
+
+
+def test_one_long_closure_has_no_weekly_rate_or_inferred_reason(browser):
+    with dashboard(browser) as (page, fake):
+        lookup(page, "evidence-one-long")
+        page.locator("#load-issues").click()
+        expect(page.locator("#issue-range")).to_contain_text("2022-04-12")
+        expect(page.locator("#issue-coverage")).to_contain_text("Excluded 99 PRs. Limited evidence.")
+        expect(page.locator("#close-label")).to_have_text("Time to close")
+        expect(page.locator("#close-time")).to_have_text("2,124 days")
+        expect(page.locator("#weekly-metric")).to_be_hidden()
+        expect(page.locator("#reason-metric")).to_be_hidden()
+        assert "%" not in page.locator("#issues-details").inner_text()
+        assert fake.calls.total() == 7
+
+
+@pytest.mark.parametrize("invalid", [
+    None,  # Responses from before reason counts were available.
+    {"completed": 2, "not_planned": 1, "duplicate": 1, "unknown": 0},
+    {"completed": 2, "not_planned": -1, "duplicate": 1, "unknown": 1},
+    {"completed": 2, "not_planned": 1, "duplicate": 0},
+])
+def test_missing_or_inconsistent_reasons_keep_valid_issue_results(browser, invalid):
+    with dashboard(browser) as (page, fake):
+        def alter(route):
+            body = route.fetch().json()
+            if invalid is None:
+                del body["closed_within_7d_reasons"]
+            else:
+                body["closed_within_7d_reasons"] = invalid
+            route.fulfill(json=body)
+
+        for changed in (False, True):
+            lookup(page, "analytics")
+            if changed:
+                page.route("**/api/maintenance/octo/analytics/issues", alter, times=1)
+            page.locator("#load-issues").click()
+            expect(page.locator("#issues-details")).to_be_visible()
+            expect(page.locator("#close-time")).to_have_text("6 days")
+            expect(page.locator("#closed-week")).to_have_text("75% (3 of 4)")
+            expect(page.locator("#issues-error")).to_be_hidden()
+            if changed:
+                expect(page.locator("#reason-metric")).to_be_hidden()
+                expect(page.locator("#issue-reasons")).to_be_empty()
+            else:
+                expect(page.locator("#issue-reasons")).to_be_visible()
+                expect(page.locator("#issue-reasons")).to_have_text("1 completed · 1 not planned · 1 duplicate")
+        assert fake.calls.total() == 7
+
+
+@pytest.mark.parametrize("width, height", [(320, 720), (390, 844)])
+def test_issue_expansion_reveals_the_result_and_scope_without_losing_the_control(browser, width, height):
+    with dashboard(browser) as (page, fake):
+        page.set_viewport_size({"width": width, "height": height})
+        page.emulate_media(reduced_motion="reduce")
+        lookup(page, "analytics")
+        button = page.locator("#load-issues")
+        expect(button).to_be_in_viewport(ratio=1)
+        for _ in range(2):
+            page.evaluate("scrollTo(0, 0)")
+            activate(button)
+            expect(page.locator("#issues-details")).to_be_visible()
+            expect(button).to_be_focused()
+            for selector in ("#load-issues", "#issue-coverage", "#close-time",
+                             "#closed-week", "#issue-reasons", "#issue-scope"):
+                expect(page.locator(selector)).to_be_in_viewport(ratio=1)
+            scope_bottom = page.locator("#issue-scope").evaluate("el => el.getBoundingClientRect().bottom")
+            # If the result fit initially, it should not have shifted the page.
+            scroll = page.evaluate("scrollY")
+            if width == 320:
+                assert scroll > 0
+            if scroll:
+                assert scope_bottom >= height - 13
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            activate(button)
+            expect(page.locator("#issues-details")).to_be_hidden()
+            assert fake.calls.total() == 7
+
+
+def test_issue_expansion_leaves_already_visible_scope_in_place(browser):
+    with dashboard(browser) as (page, fake):
+        page.set_viewport_size({"width": 390, "height": 1080})
+        lookup(page, "analytics")
+        page.locator("#load-issues").click()
+        expect(page.locator("#issue-scope")).to_be_in_viewport(ratio=1)
+        assert page.evaluate("scrollY") == 0
+        assert fake.calls.total() == 7
+
+
+@pytest.mark.parametrize("action", ["focus", "scroll"])
+def test_late_issue_response_does_not_interrupt_deliberate_navigation(browser, action):
+    with dashboard(browser) as (page, fake):
+        page.set_viewport_size({"width": 320, "height": 720})
+        lookup(page, "details-late")
+        try:
+            activate(page.locator("#load-issues"))
+            assert fake.late_started.wait(timeout=5)
+            if action == "focus":
+                page.locator("#repo-input").focus()
+            else:
+                page.evaluate("scrollTo(0, 25)")
+                page.wait_for_function("scrollY === 25")
+        finally:
+            fake.release_late.set()
+        expect(page.locator("#issues-details")).to_be_visible()
+        expect(page.locator("#load-issues")).to_be_enabled()
+        if action == "focus":
+            expect(page.locator("#repo-input")).to_be_focused()
+            assert page.evaluate("scrollY") == 0
+        else:
+            assert page.evaluate("scrollY") == 25
+        assert fake.calls.total() == 7
+
+
+def test_missing_latest_release_allows_explicit_history_with_one_observed_gap(browser):
+    with dashboard(browser) as (page, fake):
+        lookup(page, "evidence-history")
+        expect(page.locator("#repo-name")).to_have_text("octo/evidence-history")
+        expect(page.locator("#no-release")).to_contain_text("No latest stable release found on GitHub")
+        expect(page.locator("#no-release")).to_be_visible()
+        expect(page.locator("#releases-link")).to_have_text("View releases")
+        expect(page.locator("#readme-link")).to_be_visible()
+        button = page.locator("#load-releases")
+        expect(button).to_have_accessible_name("Check GitHub release history")
+        assert fake.calls["/repos/octo/evidence-history/releases"] == 0
+        button.click()
+        expect(page.locator("#release-count")).to_have_text("2")
+        expect(page.locator("#release-sample")).to_contain_text("3 stable releases")
+        expect_above(page, "#release-count", "#release-range")
+        expect_above(page, "#release-range", "#release-interval")
+        expect_above(page, "#release-interval", "#release-sample")
+        expect(page.locator("#interval-label")).to_have_text("Gap between two releases")
+        expect(page.locator("#release-interval")).to_have_text("62.5 days")
+        expect(page.locator("#release-days")).to_be_hidden()
+        expect(page.locator("#interval-details")).to_be_hidden()
+        expect(page.locator("#no-release")).to_have_text("No latest stable release found on GitHub")
+        assert fake.calls["/repos/octo/evidence-history/releases"] == 1
+        assert fake.calls.total() == 7
+
+
+def test_clustered_publications_show_dates_and_keep_the_original_gap_on_demand(browser):
+    with dashboard(browser) as (page, fake):
+        page.set_viewport_size({"width": 320, "height": 720})
+        lookup(page, "details-clustered")
+        page.locator("#load-releases").click()
+        expect(page.locator("#release-count")).to_have_text("At least 4")
+        expect(page.locator("#release-days")).to_be_visible()
+        expect(page.locator("#release-days")).to_have_text("2 distinct UTC dates in sample")
+        expect(page.locator("#release-interval")).to_be_hidden()
+        expect(page.locator("#interval-details")).to_have_js_property("open", False)
+        activate(page.locator("#interval-details > summary"))
+        expect(page.locator("#interval-details #release-interval")).to_be_visible()
+        expect(page.locator("#interval-label")).to_have_text("Median interval in sample")
+        expect(page.locator("#release-interval")).to_have_text("11 minutes")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert fake.calls.total() == 7
+        lookup(page, "analytics")
+        page.locator("#load-releases").click()
+        expect(page.locator("#release-days")).to_be_hidden()
+        expect(page.locator("#interval-details")).to_be_hidden()
+        expect(page.locator("#release-interval")).to_be_visible()
+        expect(page.locator("#release-interval")).to_have_text("30 days")
+        assert fake.calls.total() == 14
+
+
+@pytest.mark.parametrize("days", [None, 1, 5])
+def test_release_dates_must_match_existing_counts_and_date_range(browser, days):
+    with dashboard(browser) as (page, fake):
+        def alter(route):
+            body = route.fetch().json()
+            if days is None:
+                del body["release_days_last_year"]
+            else:
+                body["release_days_last_year"] = days
+            route.fulfill(json=body)
+
+        lookup(page, "analytics")
+        page.route("**/api/maintenance/octo/analytics/releases", alter)
+        page.locator("#load-releases").click()
+        expect(page.locator("#release-count")).to_have_text("4")
+        expect(page.locator("#release-days")).to_be_hidden()
+        expect(page.locator("#interval-details")).to_be_hidden()
+        expect(page.locator("#release-interval")).to_be_visible()
+        expect(page.locator("#release-interval")).to_have_text("30 days")
+        assert fake.calls.total() == 7
+
+
 def test_small_samples_explain_denominators_and_partial_intervals_on_mobile(browser):
     with dashboard(browser) as (page, fake):
         page.set_viewport_size({"width": 320, "height": 720})
         lookup(page, "evidence-small")
+        expect(page.locator("#pr-observation")).to_be_visible()
+        expect(page.locator("#pr-observation")).to_contain_text("2022-04-11")
         expect(page.locator("#merge-time")).to_have_text("1 day")
         for evidence in ("1 merge from 50 closed PRs", "Partial sample", "Limited evidence"):
             expect(page.locator("#merge-basis")).to_contain_text(evidence)
@@ -1505,7 +2267,12 @@ def test_small_samples_explain_denominators_and_partial_intervals_on_mobile(brow
         expect(page.locator("#merge-range")).to_contain_text("2022-04-11")
         assert fake.calls.total() == 5
         page.locator("#load-issues").click()
-        expect(page.locator("#closed-week")).to_have_text("100% (1 of 1)")
+        expect(page.locator("#close-label")).to_have_text("Time to close")
+        expect(page.locator("#close-time")).to_have_text("1 day")
+        expect(page.locator("#weekly-metric")).to_be_hidden()
+        expect(page.locator("#issue-reasons")).to_be_visible()
+        expect(page.locator("#issue-reasons")).to_have_text("1 not planned")
+        assert "%" not in page.locator("#issues-details").inner_text()
         expect(page.locator("#issue-scope")).to_contain_text("Only sampled closed issues count")
         expect(page.locator("#issue-coverage")).to_contain_text("Scanned 100 items. Excluded 99 PRs.")
         expect(page.locator("#issue-coverage")).to_contain_text("Limited evidence")
@@ -1574,12 +2341,43 @@ def test_disabled_issue_tracker_keeps_open_pr_counts(browser):
         expect(page.locator("#stat-issues")).to_have_text("Disabled")
         expect(page.locator("#counts-note")).to_contain_text("Issues are disabled")
         expect(page.locator("#stat-prs")).to_have_text("1")
-        page.locator("#load-issues").click()
-        expect(page.locator("#issue-sample")).to_have_text("Issues are disabled")
+        expect(page.locator("#load-issues")).to_be_hidden()
+        expect(page.locator("#issues-link")).to_be_hidden()
+        expect(page.locator("#readme-link")).to_be_visible()
+        expect(page.locator("#readme-link")).to_have_attribute(
+            "href", "https://github.com/octo/evidence-issues-disabled#readme")
+        expect(page.locator("#issues-panel #readme-link")).to_contain_text("reporting guidance")
+        expect(page.locator("#prs-link")).to_be_visible()
+        assert fake.calls["/repos/octo/evidence-issues-disabled"] == 1
         assert fake.calls["/repos/octo/evidence-issues-disabled/issues"] == 0
         lookup(page, "evidence-small")
         expect(page.locator("#stat-issues")).to_have_text("2")
         expect(page.locator("#counts-note")).not_to_contain_text("Issues are disabled")
+        expect(page.locator("#load-issues")).to_be_visible()
+        expect(page.locator("#issues-link")).to_be_visible()
+        expect(page.locator("#readme-link")).to_be_hidden()
+
+
+def test_tracker_disabled_between_lookup_and_detail_request(browser):
+    with dashboard(browser) as (page, fake):
+        lookup(page, "tracker-turned-off")
+        expect(page.locator("#stat-issues")).to_have_text("3")
+        activate(page.locator("#load-issues"))
+        expect(page.locator("#issue-sample")).to_be_visible()
+        expect(page.locator("#issue-sample")).to_have_text("Issues are disabled")
+        expect(page.locator("#issues-details")).to_be_focused()
+        expect(page.locator("#stat-issues")).to_be_hidden()
+        expect(page.locator("#load-issues")).to_be_hidden()
+        expect(page.locator("#issues-link")).to_be_hidden()
+        expect(page.locator("#issue-metrics")).to_be_hidden()
+        expect(page.locator("#readme-link")).to_be_visible()
+        expect(page.locator("#issues-panel #readme-link")).to_contain_text("reporting guidance")
+        assert fake.calls["/repos/octo/tracker-turned-off"] == 2
+        assert fake.calls["/repos/octo/tracker-turned-off/issues"] == 0
+        lookup(page, "analytics")
+        expect(page.locator("#stat-issues")).to_be_visible()
+        expect(page.locator("#stat-issues")).to_have_text("142")
+        expect(page.locator("#load-issues")).to_be_visible()
 
 
 def test_compact_release_timestamp_renders_fresh_and_cached(browser):
@@ -1659,12 +2457,16 @@ def test_incomplete_commit_dates_and_unmerged_pr_do_not_imply_zero_time(browser)
         lookup(page, "incomplete")
         expect(page.locator("#stat-commits")).to_have_text("1")
         expect(page.locator("#active-days")).to_have_text("Active days unavailable")
-        expect(page.locator("#commit-chart")).to_be_hidden()
+        expect_suppressed_chart(page)
         expect(page.locator("#chart-note")).to_contain_text("date")
         expect(page.locator("#author-share")).to_have_text("Unavailable")
         expect(page.locator("#author-exclusions")).to_contain_text("1 unlinked commit")
         expect(page.locator("#pr-unmerged")).to_have_text("1")
         expect(page.locator("#merge-time")).to_have_text("No merges")
+        expect(page.locator("#pr-merged-label")).to_have_text("Merged on GitHub")
+        expect(page.locator("#pr-all-merged")).to_have_text("0 of 1 (0%)")
+        expect(page.locator("#pr-all-median")).to_be_hidden()
+        expect(page.locator("#readme-link")).to_be_visible()
 
 
 def test_maintenance_details_are_optional_and_cached_on_mobile(browser):
@@ -1714,10 +2516,29 @@ def test_maintenance_details_are_optional_and_cached_on_mobile(browser):
 def test_maintenance_details_disclose_limits(browser, name, issue_note, release_note):
     with dashboard(browser) as (page, fake):
         lookup(page, name)
-        page.locator("#load-issues").click()
-        expect(page.locator("#issues-details")).to_contain_text(issue_note)
+        if name == "disabled":
+            expect(page.locator("#dashboard")).to_be_visible()
+            expect(page.locator("#load-issues")).to_be_hidden()
+            expect(page.locator("#issues-link")).to_be_hidden()
+            expect(page.locator("#counts-note")).to_contain_text(issue_note)
+            expect(page.locator("#pr-empty")).to_be_visible()
+            expect(page.locator("#pr-open")).to_be_hidden()
+            expect(page.locator("#prs-link")).to_be_hidden()
+            expect(page.locator("#development")).to_be_hidden()
+            assert fake.calls.total() == 5
+        else:
+            page.locator("#load-issues").click()
+            expect(page.locator("#issues-details")).to_contain_text(issue_note)
         page.locator("#load-releases").click()
-        expect(page.locator("#releases-details")).to_contain_text(release_note)
+        if name in ("disabled", "empty"):
+            expect(page.locator("#no-release")).to_have_text("No stable releases found on GitHub")
+            expect(page.locator("#load-releases")).to_be_hidden()
+            expect(page.locator("#release-sample")).to_be_hidden()
+            expect(page.locator("#readme-link")).to_be_visible()
+            expect(page.locator("#releases-fetched")).to_be_visible()
+            assert page.locator("#releases-panel").inner_text().count(release_note) == 1
+        else:
+            expect(page.locator("#releases-details")).to_contain_text(release_note)
         if name == "busy":
             expect(page.locator("#pr-sample")).to_contain_text("Partial sample")
             expect(page.locator("#release-count")).to_have_text("At least 4")
@@ -1741,6 +2562,9 @@ def test_maintenance_details_single_release_has_no_interval(browser):
         page.locator("#load-releases").click()
         expect(page.locator("#release-count")).to_have_text("1")
         expect(page.locator("#release-interval")).to_have_text("Unavailable")
+        expect(page.locator("#release-interval")).to_be_hidden()
+        expect(page.locator("#interval-note")).to_be_visible()
+        expect(page.locator("#interval-note")).to_contain_text("two releases")
 
 
 @pytest.mark.parametrize("name, section, remedy", [
@@ -1765,8 +2589,8 @@ def test_maintenance_details_recover_independently(browser, name, section, remed
         expect(page.locator("#dashboard")).to_be_visible()
         expect(page.locator(f"#{sibling}-details")).to_be_visible()
         if name == "details-token":
-            expect(page.locator("#auth-status")).to_have_text("Token invalid")
-            page.locator("#verify-token").click()
+            expect(page.locator("#auth-status")).to_have_text("Last check failed")
+            verification_button(page).click()
             expect(page.locator("#auth-status")).to_have_text("Token verified")
             expect(page.locator(f"#{sibling}-details")).to_be_visible()
         expect(button).to_contain_text("Retry")
@@ -1781,6 +2605,7 @@ def test_maintenance_details_recover_independently(browser, name, section, remed
 @pytest.mark.parametrize("section, mode", [("issues", "valid"), ("releases", "anonymous")])
 def test_section_token_repair_changes_to_manual_retry_after_verification(browser, section, mode):
     with restartable_dashboard(browser, "valid") as (page, _, restart):
+        page.set_viewport_size({"width": 320, "height": 720})
         sibling = "releases" if section == "issues" else "issues"
         lookup(page, "analytics")
         page.locator(f"#load-{sibling}").click()
@@ -1790,21 +2615,89 @@ def test_section_token_repair_changes_to_manual_retry_after_verification(browser
         button.click()
         error = page.locator(f"#{section}-error")
         expect(error).to_contain_text("Replace GITHUB_TOKEN")
-        page.locator("#verify-token").click()
+        expect(error).to_contain_text("Ask the server operator to replace the token and restart Repo Pulse.")
+        expect(error).to_contain_text("Never share tokens.")
+        expect(error.locator(".token-handoff")).to_contain_text(
+            "Once they confirm the restart, select Check authentication under Connection."
+        )
+        expect(error.locator("code:visible, a:visible")).to_have_count(0)
+        expect(error.locator(".token-setup")).to_have_js_property("open", False)
+        jump = error.get_by_role("button", name="Go to Connection")
+        expect(jump).to_have_count(1)
+        expect(jump).to_be_in_viewport(ratio=1)
+        expect(error.locator(".token-handoff button, details button")).to_have_count(0)
+        setup = error.locator("details.token-setup")
+        expect(setup.locator("summary")).to_be_visible()
+        expect_above(page, f"#{section}-error .token-setup", f"#{section}-error .verify-repair")
+        requests = []
+        page.on("request", requests.append)
+        activate(setup.locator("summary"))
+        expect(setup).to_have_js_property("open", True)
+        bounds = setup.bounding_box()
+        assert jump.bounding_box()["y"] >= bounds["y"] + bounds["height"]
+        activate(jump)
+        expect(page.locator("#verify-token")).to_be_focused()
+        assert not requests
+        verification_button(page).click()
         expect(page.locator("#recovery-steps")).to_contain_text("Replace GITHUB_TOKEN")
         expect(error).to_contain_text("Replace GITHUB_TOKEN")
         fresh = restart(mode)
-        page.locator("#verify-token").click()
+        verification_button(page).click()
         expect(page.locator("#auth-status")).to_have_text("Token verified" if mode == "valid" else "Anonymous")
         expect(error).to_contain_text(f"Retry {section[:-1]} details")
+        expect(page.locator("#status")).to_contain_text(f"Back to {section.title()}")
+        expect(button).to_have_accessible_name(f"Retry {section[:-1]} details")
+        expect(page.get_by_role("button", name="Retry lookup")).to_have_count(0)
         expect(error).not_to_contain_text("Replace GITHUB_TOKEN")
+        resume = page.locator(f'#status a[href="#load-{section}"]')
+        expect(resume).to_have_accessible_name(f"Back to {section.title()}")
+        requests.clear()
+        activate(resume)
+        expect(button).to_be_focused()
+        expect(button).to_be_in_viewport(ratio=1)
+        expect(page.locator(f"#{sibling}-details")).to_be_visible()
+        assert not requests
         assert fresh.calls.total() == (1 if mode == "valid" else 0)
         button.click()
         expect(page.locator(f"#{section}-details")).to_be_visible()
         expect(page.locator(f"#{sibling}-details")).to_be_visible()
+        expect(resume).to_have_count(0)
         expect(error).to_be_hidden()
         assert fresh.calls[f"/repos/octo/analytics/{section}"] == 1
         assert fresh.calls[f"/repos/octo/analytics/{sibling}"] == 0
+
+
+def test_verified_section_links_reopen_history_and_expire_on_address_edit(browser):
+    with restartable_dashboard(browser, "valid") as (page, _, restart):
+        page.set_viewport_size({"width": 320, "height": 720})
+        lookup(page, "evidence-archived")
+        history = page.locator("#archive-history")
+        toggle = history.locator(":scope > summary")
+        activate(toggle)
+        restart("invalid")
+        for section in ("issues", "releases"):
+            activate(history.locator(f"#load-{section}"))
+            expect(history.locator(f"#{section}-error")).to_contain_text("Replace GITHUB_TOKEN")
+        activate(toggle)
+        expect(history).to_have_js_property("open", False)
+        fresh = restart("valid")
+        activate(verification_button(page))
+        expect(page.locator("#auth-status")).to_have_text("Token verified")
+        expect(page.locator("#status a")).to_have_count(2)
+        expect(history).to_have_js_property("open", False)
+        for section in ("issues", "releases"):
+            resume = page.locator(f'#status a[href="#load-{section}"]')
+            expect(resume).to_have_accessible_name(f"Back to {section.title()}")
+            activate(resume)
+            expect(history).to_have_js_property("open", True)
+            retry = history.locator(f"#load-{section}")
+            expect(retry).to_be_focused()
+            expect(retry).to_be_in_viewport(ratio=1)
+            activate(toggle)
+        page.locator("#repo-input").fill("octo/other")
+        expect(page.locator("#status a")).to_have_count(0)
+        expect(page.locator("#dashboard")).to_be_hidden()
+        assert fresh.calls == {"/user": 1}
 
 
 @pytest.mark.parametrize("section", ["issues", "releases"])
@@ -1818,7 +2711,7 @@ def test_sibling_status_refresh_clears_removed_token_guidance(browser, section):
         button.click()
         error = page.locator(f"#{section}-error")
         expect(error).to_contain_text("Replace GITHUB_TOKEN")
-        page.locator("#verify-token").click()
+        verification_button(page).click()
         expect(page.locator("#recovery-steps")).to_contain_text("Replace GITHUB_TOKEN")
 
         fresh = restart("anonymous")
@@ -1851,6 +2744,17 @@ def test_maintenance_details_wait_for_targeted_manual_retry(browser, name):
             expect(error).not_to_contain_text(re.compile("rate limit", re.I))
         else:
             expect(error).to_contain_text(re.compile("rate limit", re.I))
+            if name == "details-primary":
+                setup = error.locator(".quota-setup")
+                expect(setup).to_have_js_property("open", False)
+                expect_above(page, "#issues-error #cooldown", "#issues-error .quota-setup")
+                expect(error.locator("code:visible")).to_have_count(0)
+                activate(setup.locator("summary"))
+                expect(setup.get_by_role("link", name="Token setup guide")).to_be_visible()
+                expect(error).to_contain_text("Optional")
+                expect(error).to_contain_text("Reloading clears the address and any open results.")
+            else:
+                expect(error).not_to_contain_text("GITHUB_TOKEN")
         expect(page.locator("#countdown")).to_have_text("1:15")
         expect(page.locator("#dashboard")).to_be_visible()
         expect(page.locator("#verify-token")).to_be_disabled()
@@ -1859,12 +2763,63 @@ def test_maintenance_details_wait_for_targeted_manual_retry(browser, name):
         expect(retry).to_be_disabled()
         advance(page, fake, 75)
         expect(retry).to_be_enabled()
+        if name != "details-delay":
+            expect(error.locator(".retry-ready")).to_be_visible()
+            expect(error.locator("ol")).to_contain_text("The wait has ended. Select Retry issue details once.")
+            expect(error.locator("ol")).not_to_contain_text("countdown")
         assert fake.calls.total() == 7
         retry.click()
         expect(page.locator("#close-time")).to_have_text("6 days")
         expect(page.locator("#issues-error")).to_be_hidden()
         assert fake.calls.total() == 9
         assert fake.calls[f"/repos/octo/{name}/issues"] == 2
+
+
+def test_release_limit_expiry_names_the_failed_action_and_keeps_issue_results(browser):
+    with dashboard(browser, "valid") as (page, fake):
+        freeze_clock(page)
+        lookup(page, "details-release-limit")
+        page.locator("#load-issues").click()
+        expect(page.locator("#close-time")).to_have_text("6 days")
+        page.locator("#load-releases").click()
+        error = page.locator("#releases-error")
+        expect(error.locator("#countdown")).to_have_text("1:15")
+        retry = page.get_by_role("button", name="Retry release details")
+        expect(retry).to_be_disabled()
+        advance(page, fake, 75)
+        expect(error.locator("ol")).to_contain_text("The wait has ended. Select Retry release details once.")
+        expect(error.locator("ol")).not_to_contain_text("countdown")
+        expect(retry).to_be_enabled()
+        assert fake.calls["/repos/octo/details-release-limit/releases"] == 1
+        activate(retry)
+        expect(page.locator("#release-count")).to_have_text("4")
+        expect(page.locator("#close-time")).to_have_text("6 days")
+        assert fake.calls["/repos/octo/details-release-limit/releases"] == 2
+        assert fake.calls["/repos/octo/details-release-limit/issues"] == 1
+
+
+def test_section_unknown_reset_keeps_advisory_wait_next_to_manual_retry(browser):
+    with dashboard(browser, "valid") as (page, fake):
+        freeze_clock(page)
+        lookup(page, "details-no-reset")
+        page.locator("#load-releases").click()
+        expect(page.locator("#releases-details")).to_be_visible()
+        page.locator("#load-issues").click()
+        retry = page.get_by_role("button", name="Retry issue details")
+        error = page.locator("#issues-error")
+        expect(error.locator("ol li").first).to_contain_text(
+            "Wait at least one minute before selecting Retry issue details."
+        )
+        expect(error).to_contain_text("No reliable reset time")
+        expect(page.locator("#countdown")).to_be_hidden()
+        expect(retry).to_be_enabled()
+        advance(page, fake, 60)
+        assert fake.calls["/repos/octo/details-no-reset/issues"] == 1
+        retry.click()
+        expect(page.locator("#close-time")).to_have_text("6 days")
+        expect(page.locator("#releases-details")).to_be_visible()
+        assert fake.calls["/repos/octo/details-no-reset/issues"] == 2
+        assert fake.calls["/repos/octo/details-no-reset/releases"] == 1
 
 
 @pytest.mark.parametrize("name", ["details-late", "details-late-limit"])
@@ -1952,6 +2907,7 @@ def test_maintenance_stop_guidance_survives_address_edits(browser, section):
         address.press("Enter")
         advance(page, fake, 1)
         expect(page.locator("#status")).to_contain_text("Check other GitHub traffic")
+        expect(page.locator("#recovery .retry-ready")).to_be_hidden()
         assert fake.calls == calls
         page.get_by_role("button", name="Check pulse").click()
         expect(page.locator("#repo-name")).to_have_text("octo/empty")
@@ -2017,6 +2973,7 @@ def test_disabled_prs_and_inverted_merges_do_not_erase_the_summary(browser):
         expect(page.locator("#closed-metrics")).to_be_visible()
         lookup(page, "evidence-disabled")
         expect(page.locator("#prs-disabled")).to_be_visible()
+        expect(page.locator("#prs-link")).to_be_hidden()
         expect(page.locator("#pr-summary")).to_be_hidden()
         expect(page.locator("#stat-issues")).to_have_text("Unavailable")
         expect(page.locator("#merge-time")).to_have_text("Disabled")
@@ -2043,6 +3000,7 @@ def test_closed_pr_outage_keeps_open_counts_and_allows_manual_refresh(browser):
         expect(banner).to_contain_text("Partial results")
         expect(banner).to_contain_text("Closed PRs unavailable")
         expect(page.locator("#status")).not_to_contain_text("Pulse is active")
+        expect(page.locator("#status")).to_have_text("Showing octo/evidence-outage without merge data.")
         expect(banner.locator("#partial-countdown")).to_have_text("0:35")
         expect(page.locator("#stat-prs")).to_have_text("1")
         expect(page.locator("#stat-issues")).to_have_text("2")
@@ -2160,6 +3118,17 @@ def test_summary_wait_covers_verified_rename_in_both_directions(browser, old, ne
             assert failed.value.status == 200
             expect(page.locator("#partial-countdown")).to_have_text("0:35")
             expect(page.locator("#repo-name")).to_have_text(f"octo/{new}")
+            # An unconfirmed license shares the one verified repository destination.
+            expect(page.locator("#stat-license")).to_be_visible()
+            expect(page.locator("#stat-license")).to_have_text("Unconfirmed")
+            expect(page.locator(f'a[href="https://github.com/octo/{new}"]')).to_have_count(1)
+            destinations = {"repo": "", "issues": "/issues", "releases": "/releases", "prs": "/pulls"}
+            for key, suffix in destinations.items():
+                link = page.locator(f"#{key}-link")
+                expect(link).to_be_visible()
+                expect(link).to_have_attribute("href", f"https://github.com/octo/{new}{suffix}")
+                expect(link).to_have_attribute("target", "_blank")
+                assert {"noopener", "noreferrer"} <= set(link.get_attribute("rel").split())
         else:
             assert_service_wait(failed.value, 35)
             expect(page.locator("#countdown")).to_have_text("0:35")
@@ -2234,7 +3203,7 @@ def test_service_wait_survives_reload_and_other_tabs_without_blocking_other_look
 
         lookup(other, "hello")
         expect(other.locator("#repo-name")).to_have_text("octo/hello")
-        other.locator("#verify-token").click()
+        verification_button(other).click()
         expect(other.locator("#auth-status")).to_have_text("Token verified")
         assert fake.calls.total() == calls + 6
         advance(page, fake, seconds - 6)
@@ -2283,7 +3252,7 @@ def test_verification_service_wait_survives_reload_and_preserves_loaded_summary(
     with dashboard(browser, "valid") as (page, fake):
         freeze_clock(page)
         fake.verification = 503
-        page.locator("#verify-token").click()
+        verification_button(page).click()
         expect(page.locator("#countdown")).to_have_text("0:45")
         advance(page, fake, 15)
         page.reload()
@@ -2291,7 +3260,7 @@ def test_verification_service_wait_survives_reload_and_preserves_loaded_summary(
         expect(page.locator("#dashboard")).to_be_visible()
         fake.verification = 200
         with page.expect_response("**/api/auth/verify") as repeated:
-            page.locator("#verify-token").click()
+            verification_button(page).click()
         assert_service_wait(repeated.value, 30)
         expect(page.locator("#countdown")).to_have_text("0:30")
         expect(page.locator("#retry")).to_have_text("Retry verification")
@@ -2312,7 +3281,7 @@ def activate(button):
 
 def test_keyboard_verify_and_section_load_keep_focus_after_failure_and_success(browser):
     with dashboard(browser, "denied") as (page, fake):
-        verify = page.locator("#verify-token")
+        verify = verification_button(page)
         activate(verify)
         expect(page.locator("#recovery-title")).to_contain_text("denied")
         expect(verify).to_be_focused()
@@ -2328,6 +3297,30 @@ def test_keyboard_verify_and_section_load_keep_focus_after_failure_and_success(b
         page.keyboard.press("Enter")
         expect(page.locator("#issues-details")).to_be_visible()
         expect(load).to_be_focused()
+
+
+def test_scroll_queued_before_retry_does_not_cancel_keyboard_focus(browser):
+    with dashboard(browser) as (page, fake):
+        lookup(page, "details-outage")
+        button = page.locator("#load-issues")
+        activate(button)
+        expect(button).to_have_text("Retry issue details")
+        expect(button).to_be_focused()
+        # Retry within the same frame as a scroll. Let the browser deliver the
+        # queued event during the request, before the response restores focus.
+        held = []
+        route = "**/api/maintenance/octo/details-outage/issues"
+        page.route(route, lambda request: held.append(request))
+        with page.expect_request(route):
+            button.evaluate("""button => {
+                window.addEventListener('scroll', () => { window.scrolled = true }, {once: true})
+                window.scrollBy(0, 10)
+                button.click()
+            }""")
+        page.wait_for_function("window.scrolled")
+        held[0].continue_()
+        expect(page.locator("#issues-details")).to_be_visible()
+        expect(button).to_be_focused()
 
 
 def test_keyboard_retry_tracks_the_visible_action_or_result(browser):
@@ -2363,3 +3356,95 @@ def test_keyboard_cooldown_and_deliberate_focus_move(browser):
         activate(page.locator("#load-issues"))
         expect(page.locator("#issues-error > strong")).to_be_focused()
         expect(page.locator("#load-issues")).to_be_disabled()
+
+
+@pytest.mark.parametrize("standalone", [True, False])
+def test_narrow_screen_shows_token_steps_next_to_verification(browser, standalone):
+    with dashboard(browser, "invalid") as (page, fake):
+        page.set_viewport_size({"width": 320, "height": 720})
+        if standalone:
+            verification_button(page).click()
+        else:
+            lookup(page, "hello")
+        recovery(page, "GitHub token", "GitHub rejected")
+        for selector in ("#verify-token", "#recovery-title", "#recovery-steps", "#recovery .token-handoff"):
+            expect(page.locator(selector)).to_be_in_viewport(ratio=1)
+        assert fake.calls.total() == 1
+        if standalone:
+            lookup(page, "hello")
+            expect(page.locator("#intro")).to_be_hidden()
+            expect_above(page, "#repo-form", "#recovery-title")
+            assert fake.calls["/repos/octo/hello"] == 1
+
+
+@pytest.mark.parametrize("hour, period", [(12, "AM"), (17, "PM")])
+def test_narrow_screen_keeps_anonymous_and_local_clock_intact(browser, hour, period):
+    with dashboard(browser) as (page, _):
+        page.set_viewport_size({"width": 320, "height": 720})
+        activate(page.locator("#connection > summary"))
+        status = page.locator("#auth-status")
+        expect(status).to_have_text("Anonymous")
+        assert status.evaluate("el => el.offsetHeight <= Math.ceil(parseFloat(getComputedStyle(el).lineHeight))")
+        expect(page.locator("#verify-token")).to_be_in_viewport(ratio=1)
+        page.clock.install(time=f"2028-12-29T{hour - 1}:59:00Z")
+        page.clock.pause_at(f"2028-12-29T{hour}:00:00Z")
+        lookup(page, "details-limit")
+        activate(page.locator("#load-issues"))
+        clock = page.locator("#issues-error #retry-time span")
+        expect(clock).to_contain_text(f":01:15 {period}")
+        assert clock.evaluate("el => el.offsetHeight <= Math.ceil(parseFloat(getComputedStyle(el).lineHeight))")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.parametrize("name", ["details-limit", "details-primary", "details-token"])
+def test_touch_error_shows_the_remedy_and_preserves_loaded_release(browser, name):
+    with dashboard(browser, "valid") as (original, fake):
+        with browser.new_context(viewport={"width": 320, "height": 720}, is_mobile=True, has_touch=True) as phone:
+            page = phone.new_page()
+            page.goto(original.url)
+            freeze_clock(page)
+            lookup(page, name)
+            page.locator("#load-releases").tap()
+            expect(page.locator("#release-count")).to_have_text("4")
+            issues = page.locator("#load-issues")
+            issues.tap()
+            error = page.locator("#issues-error")
+            expect(error).to_be_visible()
+            for target in (issues, error.locator(":scope > strong"), error.locator("ol")):
+                expect(target).to_be_in_viewport(ratio=1)
+            initial = fake.calls.total()
+            if name == "details-token":
+                jump = error.locator(".verify-repair")
+                expect(jump).to_have_accessible_name("Go to Connection")
+                expect(jump).to_be_in_viewport(ratio=1)
+                requests = []
+                page.on("request", requests.append)
+                jump.tap()
+                verify = page.locator("#verify-token")
+                expect(verify).to_be_focused()
+                expect(verify).to_be_in_viewport(ratio=1)
+                assert not requests
+                assert fake.calls.total() == initial
+                verify.tap()
+                expect(page.locator("#status")).to_contain_text("Back to Issues")
+                expect(issues).to_have_accessible_name("Retry issue details")
+                page.locator('#status a[href="#load-issues"]').tap()
+                expect(issues).to_be_focused()
+                expect(issues).to_be_in_viewport(ratio=1)
+                assert [request.url for request in requests] == [page.url + "api/auth/verify"]
+                assert fake.calls.total() == initial + 1
+            else:
+                expect(error.locator("#cooldown")).to_be_in_viewport(ratio=1)
+                expect(issues).to_be_disabled()
+                advance(page, fake, 75)
+                expect(error).to_contain_text("Retry issue details")
+                expect(error.locator("ol li").first).to_contain_text("Pause other tools")
+                expect(error.locator("details summary")).to_contain_text("original response")
+                assert fake.calls.total() == initial
+            expect(issues).to_be_enabled()
+            issues.tap()
+            expect(page.locator("#close-time")).to_have_text("6 days")
+            expect(page.locator("#releases-details")).to_be_visible()
+            assert fake.calls[f"/repos/octo/{name}/releases"] == 1
+            assert fake.calls[f"/repos/octo/{name}/issues"] == 2
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

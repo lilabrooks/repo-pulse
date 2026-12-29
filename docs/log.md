@@ -1,6 +1,224 @@
 # Log
 
+## 2026-12-29
+
+- Moved **Go to Connection** below both paths in issue and release
+  token errors. One button remains available with the server steps
+  expanded or collapsed. Kept **Anonymous** on one line at 320 px and
+  grouped the local clock with AM or PM in both countdowns. Updated
+  the frontend spec, README and browser tests under ADRs 0005, 0007,
+  0010, 0011, 0013, 0019 and 0025. The ADR helper flagged API and
+  security changes in the wider worktree. These two presentation
+  changes preserve credential handling, request timing and API behavior.
+- Six new independent AI testers used Chromium at 1366 × 768, 390 × 844
+  and 320 × 720. Operators and browser-only testers each completed 15/15
+  tasks, matching the previous round. All 12 panel token recoveries
+  used the shortcut. It was fully visible when each error appeared.
+  The 320 px operator scrolled back up before both panel checks last
+  round and neither this round. All 18 interrupted panels kept the other
+  result. All 12 timed retries succeeded on the first tap. One browser-only
+  tester navigated to Connection after acknowledgement and waited for
+  restart confirmation before checking. GitHub responses, credential
+  changes, restarts, waits and operator contact were simulated.
+- Both phone operators still scrolled up to verify after reading the
+  initial lookup instructions and wanted the anonymous choice earlier.
+  All three browser-only testers assumed they knew how to reach the
+  operator. These are follow-up observations. No contact settings or
+  new recovery actions were added. Shorter 320 × 568 and 360 × 640
+  scripted checks also kept the shortcut in view and preserved release
+  results. Verification passed with 439 offline tests, 262 browser tests,
+  compilation, whitespace, environment-file ignore and OKF checks.
+
+- Renamed the post-check links to **Back to Issues** and **Back to
+  Releases**. They focus the corresponding manual retry without making
+  a request. On anonymous primary limits, **Increase the limit with a
+  GitHub token** now keeps setup instructions and the guide below the
+  countdown and retry controls. Updated the frontend spec, README,
+  screenshot and browser coverage. The ADR helper flagged the broader
+  worktree. These presentation changes leave the API, authentication,
+  caching and retry policies under the existing ADRs unchanged.
+- Six new AI testers completed five tasks each on desktop, 390 px and
+  320 px Chromium viewports. Operators completed 15/15, including three
+  replacements in a session that required authentication and six switches
+  to anonymous access for public data. Browser-only testers completed
+  15/15, including nine requests for a simulated operator to replace
+  the token and restart. One waited through an acknowledgement for
+  confirmation. GitHub responses, waits and server changes were simulated.
+  The prior browser-only group also finished all 12 comparable tasks.
+- All 12 timed retries succeeded on the first tap. All 18 interrupted
+  panels kept the other result. The four phone testers used **Back to
+  Issues** and one used **Back to Releases**. The others went directly
+  to the visible buttons. All three operators found **Go to Connection**
+  misplaced under **Don’t have server access?**. Browser-only testers
+  assumed an operator contact was available. At 320 px, **Anonymous**
+  and the time suffix wrapped awkwardly. One tester misread the secondary
+  limit reminder after expiry. The recorded message said the wait had ended.
+- Verification passed with 439 offline tests, 260 browser tests, compilation,
+  whitespace, environment-file ignore and OKF checks. An initial session
+  audit ran before the last tester retried releases. The same audit passed
+  on all 30 completed tasks.
+
+- Separated **Don’t have server access?** from the operator instructions
+  for malformed and rejected tokens. The browser steps include what to
+  request, when to check authentication and a reminder to keep credentials
+  private. Local commands, both configuration choices and GitHub settings
+  links are in a closed disclosure. Updated the README, screenshots,
+  frontend spec and browser coverage. ADRs 0005, 0007, 0010, 0011, 0013
+  and 0025 still apply. The ADR helper considered earlier worktree edits.
+  This change affects presentation only and keeps the API, server access,
+  authentication, retry and caching policies intact.
+- Three fresh browser-only AI participants completed 12/12 controlled
+  tasks on desktop and phone viewports. The previous browser-only session
+  completed 4/4. All six token recoveries used a simulated operator and
+  the full guidance fit on screen without opening server setup. One
+  participant waited for confirmation after an initial acknowledgement.
+  All six timed retries succeeded and all six interrupted issue checks
+  kept their release results. The sessions used mocked GitHub responses
+  and simulated waiting. They assume the operator can be reached.
+- Adjusted the confirmation sentence because Connection may already be
+  open. Replayed all 107 recorded steps after the wording and spacing
+  refinements. Requests, focus and results matched. Remaining feedback
+  concerned the return link's repeated retry wording and optional server
+  instructions before the primary-limit timer. Final verification passed
+  with 439 offline tests, 256 browser tests, compilation, whitespace,
+  environment-file ignore and OKF checks.
+
+- Implemented the first-use P1 and P2 changes under ADRs 0005, 0007,
+  0010, 0011, 0013, 0019, 0020 and 0025. The dashboard keeps retry
+  targets in place when timers end. It distinguishes quota readiness
+  from the end of a service delay. **Check authentication** confirms
+  a token or anonymous access. People without server access see how to
+  ask the operator for help. Links focus the connection check or the
+  failed panel's retry control without submitting. **Issues** now labels
+  the count as open and keeps closure statistics together. Updated the
+  frontend contract, README and screenshots. The ADR helper flagged the
+  broader worktree. These UI changes preserve the API, credential handling,
+  access policy, caching and retry rules.
+- Three new independent AI participants answered the same four questions
+  each, using Chromium at the prior desktop and phone widths. Both rounds
+  completed 12/12 tasks and kept the release result for all six interrupted
+  issue requests. The prior 68-pixel jump caused one missed tap. All six
+  new quota retries stayed in place and succeeded on the first tap.
+  Two credential recoveries used a local replacement, two used anonymous
+  access and two relied on a simulated operator. The browser-only tester
+  had to read through local setup instructions to find the next step.
+  The authenticated tester checked credentials before every lookup and
+  encountered one rejection before the search. The same questions produced
+  different request sequences. GitHub responses, restarts and waits were
+  simulated. These observations are not human success rates.
+- The initial full browser run passed 251 tests and exposed one keyboard
+  focus failure on a quick issue retry. Reproduced the problem with a
+  queued scroll event, distinguished actual movement during a request
+  and added a regression check. The final run passed 439 offline tests
+  and 256 browser tests. Replayed the 115 recorded session steps after
+  the focus and service-wait changes. Requests, focus states and results
+  matched. Compilation, whitespace, ignore and documentation checks passed.
+
+- Completed P0 and P1 recovery improvements under ADRs 0005, 0007,
+  0010, 0011, 0019 and 0025. The dashboard gives separate anonymous and
+  replacement instructions, keeps verification explicit and names the
+  interrupted lookup or section after a successful check. Editing the
+  address clears the old target. Narrow screens reveal the steps and
+  countdowns. Quota guidance separates optional setup, unknown reset
+  times and manual retries. After review, put the traffic precaution
+  before the retry and label the original API response. Updated the
+  frontend spec, README, screenshots and browser coverage. No change to
+  credential handling, API fields, caching or wait policy.
+- Rechecked the same 30 public projects through the local app. All 30
+  summaries, 30 release histories and 27 enabled issue requests succeeded.
+  For each of the three viewport sizes the measured layout matched the
+  prior dashboard with both saved and fresh data. In separate controlled
+  320 × 720 replays, both versions could complete all 87 interrupted
+  requests with scripted help. The new interface named the original
+  lookup after verification in 30/30 cases, up from 0/30. Fully visible
+  section countdowns went from 25/57 to 57/57. These checks use simulated
+  failures and establish no human completion rate.
+- A first local screenshot check matched the two new option labels as
+  well as the error heading. Scoped that inspection to the heading and
+  reran it at all three sizes. Final verification passed with 439 offline
+  tests and 245 browser tests, compilation, whitespace and OKF checks.
+
+- Implemented the three dashboard priorities from the 30-repository review.
+  [ADR 0028](adr/0028-maintenance-context.md) is proposed for owner review.
+  It adds seven-day closure reason counts and distinct UTC release dates
+  to the existing optional responses. No change to request limits, caching,
+  authentication or the prior response fields. Updated the API reference,
+  frontend contract, README and dashboard examples.
+- Prioritized read-only status for archives and README guidance when a
+  latest release is missing. Kept history on demand. Clarified single
+  observations, old merge dates and publication clusters. Linked live PR
+  lists, grouped inactivity with the draft caveat and removed repeated
+  links and counts. Kept all seven meaningful author comparisons.
+- Replayed the original 30 summaries with supplemental counts from the
+  earlier matching GitHub checks, then verified the same set using 30 fresh
+  summaries, 27 issue samples and 30 release histories. All 57 optional
+  aggregates agreed apart from fetch times. Six summaries changed in
+  activity, PR history, count or inactivity. At 320 × 720 the full issue
+  interpretation note fit after expansion in 27/27 cases, up from 0/27.
+  Open PR counts fit initially in 26/26 applicable unarchived projects,
+  up from 22/26. Merge fractions still require scrolling at this size.
+  They fit at 390 × 844 and 1366 × 768 on unarchived projects. These were
+  Chromium checks with saved data, without human usability testing.
+- Initial browser checks exposed two rename assertions expecting a second
+  license link. Replaced them with verified destination and unique link
+  checks. Gave the delayed response fixture enough content to test scrolling.
+  Fixed narrow control placement, archive waits and text overlap at enlarged
+  sizes. Final verification passed with 439 offline tests and 233 browser
+  tests. Checked Python compilation, whitespace and OKF mappings.
+
 ## 2026-12-28
+
+- Accepted [ADR 0027](adr/0027-conditional-pr-comparison.md) with owner
+  approval. It supersedes only the display rule in ADR 0024. Show one
+  overall result when GitHub identified all or none of the sampled PRs
+  as coming from user accounts. Compare distinct groups even when their
+  medians agree. The API, calculations and request budget are unchanged.
+  Replayed the same ten saved repository responses at three widths. Eight
+  showed one summary, psf/requests showed both groups and torvalds/linux
+  kept its disabled PR notice.
+
+- Removed stars, forks and watchers from the dashboard and renamed the
+  remaining section **How these metrics are calculated**. The repository
+  API still returns all three counts. Added checks for both behaviors.
+
+- Moved open PR counts, sampled merge dates and counts ahead of merge
+  times. Kept both author groups and reduced repetitive sample notes.
+  Clarified the difference between elapsed time and first review or
+  response. Annual releases and eligible issue closures now precede
+  historical totals and durations. Added README guidance for unavailable
+  GitHub features, a license check for `NOASSERTION`, and counts in
+  place of single-commit share graphics. Updated the
+  [frontend spec](specs/frontend.md) and [examples](../README.md).
+  The API and request budget are unchanged.
+- Rechecked ten public repositories on 2026-12-29 UTC. All ten
+  summaries, ten release histories and seven enabled issue histories
+  loaded. Replayed both saved data sets after refining the reporting
+  link and narrow search layout. At 390 × 844, fully visible open PR
+  counts went from zero of nine to nine of nine. All 17 maintenance
+  controls remained visible. At 320 × 720 the medians still require
+  scrolling. Agent reviews suggested moving README guidance to the
+  disabled tracker. Human comprehension remains unverified.
+  Five new regression cases bring the browser suite to 211 passing
+  tests. All 436 offline tests, compilation, long-text and recovery
+  checks passed. No new ADR was indicated.
+
+- Reorganized the [dashboard](specs/frontend.md#result-layout) around
+  release recency, open issues and pull requests. Put each optional
+  action beside its result. Label the verdict as push activity, flag
+  bot majorities and single merges, and keep secondary statistics and
+  connection settings collapsed. Omit empty charts and unavailable
+  actions. If a tracker turns off between requests, hide the earlier
+  count and move keyboard focus to the explanation. Refreshed the
+  [README examples](../README.md) with simulated GitHub responses.
+  The API, authentication, cache and request budgets are unchanged.
+- Verified 436 offline tests and 206 Chromium tests with GitHub mocked.
+  The sandbox blocked Chromium at launch. Stopped the initial outside
+  baseline when edits began, then ran the integrated suite to completion
+  outside the sandbox. Both maintenance actions and PR medians fit the
+  first viewport in the bot-heavy example at 1366 × 768 and 390 × 844.
+  Also checked touch interaction, long text at 320–1280 pixels, keyboard
+  focus, light and dark modes, and narrow recovery states. Python
+  compilation and OKF mapping checks passed. No new ADR was needed.
 
 - Clarified when the [dashboard](../README.md#partial-results) offers
   a retry for one maintenance section. [ADR 0026](adr/0026-dependency-documentation.md)

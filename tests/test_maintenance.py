@@ -1,6 +1,6 @@
 """Offline checks for optional issue and release details (ADR 0013)."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -28,8 +28,8 @@ def test_closed_issue_sample_filters_prs_and_includes_exact_week(monkeypatch):
                 "state": "closed", "sort": "updated", "direction": "desc", "per_page": "100",
             }
             return httpx.Response(200, json=[
-                {"created_at": ago(10), "closed_at": ago(3)},
-                {"created_at": ago(12), "closed_at": ago(3)},
+                {"created_at": ago(10), "closed_at": ago(3), "state_reason": "completed"},
+                {"created_at": ago(12), "closed_at": ago(3), "state_reason": "duplicate"},
                 {"pull_request": {"url": "hidden"}, "created_at": ago(4), "closed_at": ago(4)},
             ])
         return fake_github(request)
@@ -40,9 +40,44 @@ def test_closed_issue_sample_filters_prs_and_includes_exact_week(monkeypatch):
     assert data == {
         "full_name": "octo/hello", "enabled": True, "partial": False,
         "sample_size": 2, "closed_within_7d": 1, "median_close_seconds": 8 * DAY,
+        "closed_within_7d_reasons": {"completed": 1, "not_planned": 0, "duplicate": 0, "unknown": 0},
         "items_scanned": 3, "excluded_prs": 1, "skipped_dates": 0, "has_more": False,
         "first_event_at": ago(3), "last_event_at": ago(3),
     }
+
+
+def test_only_eligible_quick_closures_contribute_reasons(monkeypatch):
+    calls = []
+    quick = {"created_at": ago(8), "closed_at": ago(1)}
+    late = (NOW - timedelta(days=8, microseconds=1)).isoformat()
+
+    def upstream(request):
+        calls.append(request.url.path)
+        if request.url.path == REPO + "/issues":
+            rows = [{**quick, "state_reason": reason} for reason in (
+                "completed", "not_planned", "duplicate", "duplicate", None, "unrecognized", {}, [],
+            )]
+            rows.extend([
+                quick,
+                {**quick, "created_at": late, "state_reason": "completed"},
+                {**quick, "pull_request": {}, "state_reason": "completed"},
+                {**quick, "closed_at": None, "state_reason": "completed"},
+                {**quick, "closed_at": ago(-1), "state_reason": "completed"},
+                {**quick, "closed_at": ago(9), "state_reason": "completed"},
+            ])
+            return httpx.Response(200, json=rows)
+        return fake_github(request)
+
+    use_fake_github(monkeypatch, upstream)
+    data = client.get(API + "/issues").json()
+    assert data["sample_size"] == 10 and data["median_close_seconds"] == 7 * DAY
+    assert data["skipped_dates"] == 3 and data["excluded_prs"] == 1
+    assert data["closed_within_7d"] == 9
+    assert data["closed_within_7d_reasons"] == {
+        "completed": 1, "not_planned": 1, "duplicate": 2, "unknown": 5,
+    }
+    assert client.get(API + "/issues").json() == data
+    assert calls == [REPO, REPO + "/issues"]
 
 
 def test_release_sample_excludes_drafts_and_prereleases_and_sorts_by_publication(monkeypatch):
@@ -61,10 +96,38 @@ def test_release_sample_excludes_drafts_and_prereleases_and_sorts_by_publication
     assert datetime.fromisoformat(data.pop("fetched_at")).tzinfo == UTC
     assert data == {
         "full_name": "octo/hello", "partial": False, "sample_size": 4,
-        "releases_last_year": 3, "median_interval_seconds": 7 * DAY,
+        "releases_last_year": 3, "release_days_last_year": 3, "median_interval_seconds": 7 * DAY,
         "first_event_at": ago(15), "last_event_at": ago(1),
         "skipped_dates": 0, "has_more": False,
     }
+
+
+def test_publication_days_count_distinct_utc_dates_inside_the_sample(monkeypatch):
+    calls = []
+    first = (NOW - timedelta(days=3)).replace(hour=23, minute=55, second=0, microsecond=0)
+    local = timezone(timedelta(hours=2))
+
+    def upstream(request):
+        calls.append(request.url.path)
+        if request.url.path == REPO + "/releases":
+            # All three publications share a local date but cross midnight UTC.
+            rows = [
+                {**release(1), "published_at": (first + timedelta(minutes=m)).astimezone(local).isoformat()}
+                for m in (15, 0, 10)
+            ]
+            rows.extend([release(366), release(-1), {**release(1), "published_at": None}])
+            return httpx.Response(200, json=rows, headers={"Link": f'<{request.url}&page=2>; rel="next"'})
+        return fake_github(request)
+
+    use_fake_github(monkeypatch, upstream)
+    data = client.get(API + "/releases").json()
+    assert data["partial"] and data["has_more"] and data["skipped_dates"] == 2
+    assert data["sample_size"] == 4 and data["releases_last_year"] == 3
+    assert data["release_days_last_year"] == 2
+    assert data["median_interval_seconds"] == 450
+    assert data["first_event_at"] == first.isoformat()
+    assert client.get(API + "/releases").json() == data
+    assert calls == [REPO, REPO + "/releases"]
 
 
 def test_disabled_issues_skip_list_and_cache_separately_from_summary_and_releases(monkeypatch):
@@ -84,11 +147,15 @@ def test_disabled_issues_skip_list_and_cache_separately_from_summary_and_release
     calls.clear()
     issue = client.get(API + "/issues").json()
     assert issue["enabled"] is False and issue["median_close_seconds"] is None
+    assert issue["closed_within_7d_reasons"] == {
+        "completed": 0, "not_planned": 0, "duplicate": 0, "unknown": 0,
+    }
     assert issue["items_scanned"] == issue["excluded_prs"] == issue["skipped_dates"] == 0
     assert issue["first_event_at"] is None and issue["last_event_at"] is None
     assert calls == [REPO]
     releases = client.get(API + "/releases").json()
     assert releases["releases_last_year"] == 1 and releases["median_interval_seconds"] is None
+    assert releases["release_days_last_year"] == 1
     assert releases["first_event_at"] == releases["last_event_at"] == ago(2)
     for section, data in (("issues", issue), ("releases", releases)):
         assert client.get("/api/maintenance/OCTO/Hello/" + section).json() == data
@@ -110,6 +177,10 @@ def test_missing_or_future_dates_are_partial_not_a_complete_empty_sample(monkeyp
     use_fake_github(monkeypatch, upstream)
     data = client.get(API + "/" + section).json()
     assert data["partial"] is True and data["sample_size"] == 0
+    if section == "issues":
+        assert sum(data["closed_within_7d_reasons"].values()) == 0
+    else:
+        assert data["release_days_last_year"] == 0
     assert data["skipped_dates"] == 1 and data["has_more"] is False
     assert data["first_event_at"] is None and data["last_event_at"] is None
 

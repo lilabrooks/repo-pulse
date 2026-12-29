@@ -17,7 +17,7 @@ If a request fails, the dashboard explains how to [fix a rejected token](#check-
 
 [Quickstart](#quickstart) · [Activity verdicts](#activity-verdicts) · [Maintenance](#maintenance) · [Error recovery](#error-recovery) · [Optional GitHub token](#optional-github-token) · [API and tests](#api-and-tests) · [Project docs](#project-docs)
 
-![Repo Pulse shows 21 active days, five linked authors, a median PR merge time of 2.5 days and a release 12 days ago.](docs/images/dashboard.jpg)
+![Repo Pulse shows a release 12 days ago, 142 open issues and a 2.5-day median merge time for both PR groups.](docs/images/dashboard.jpg)
 
 *Screenshots show the running app with simulated GitHub responses.*
 
@@ -35,18 +35,35 @@ make run
 The first run creates `.venv` and installs dependencies. Leave the terminal open.
 
 1. Open [localhost:8000](http://localhost:8000).
-2. Enter `psf/requests` or paste `github.com/psf/requests`.
-3. Select **Check pulse**. Look for the repository name, activity verdict and summary cards.
-4. Under **Explore maintenance details**, select **Load issue details** or **Load release details**.
+2. Choose the `psf/requests` example or paste a public GitHub repository URL.
+3. Select **Check pulse**. Confirm the repository name, then compare the latest release with recent pushes and pull requests.
+4. Select **Show release frequency** or **Show issue closure times** to investigate further. Each section loads on request. If the repository has disabled issues, the closure action stays hidden.
+
+If GitHub has no latest stable release, select **Read project README** to
+look for installation instructions or another release channel. You can
+still select **Check GitHub release history** to look for earlier releases.
+When issues are disabled, look beside the tracker for reporting guidance.
+**License Unconfirmed** means GitHub could not identify the license.
+Use the **GitHub** link by the project name to inspect it.
+
+Archived projects show their read-only status, README link and last stable
+release when available. Expand **View history** for past activity. Issue
+and release details still load only when you request them.
+
+Expand **Development · 30 days** for the daily commit chart and contributor
+breakdown. Open **How these metrics are calculated** for activity thresholds,
+sampling rules and request costs. Both sections use the results already loaded.
 
 If a request fails, [find the dashboard message](#error-recovery).
 Press **Ctrl+C** in the terminal to stop the server.
 
 ## Activity verdicts
 
-A recent push can earn an **Active** verdict even if open PRs have waited
-months for attention. Check the **Pull requests** card for the longest
-time an open PR has gone without an update. A single draft can set that value.
+**Push activity** describes how recently the project received a push.
+A repository can be **Active** even if it hasn't published a stable release
+in years. Expand **Open PR inactivity** to check the longest time an open PR
+has gone without an update and see the least recently updated PRs on GitHub.
+A single draft can set that value.
 
 | Verdict | Last push in whole days |
 | --- | --- |
@@ -60,6 +77,12 @@ time an open PR has gone without an update. A single draft can set that value.
 
 ### Pull request merge times
 
+If user accounts opened every sampled PR, Repo Pulse shows a single
+summary. If GitHub identified no user accounts, the summary explains why
+there is no comparison. When the sample mixes user accounts with bots
+or unknown account types, Repo Pulse compares **All authors** with
+**User accounts**, even if their median times match.
+
 This example shows a second repository. Bots opened 40 of the 50 most
 recently updated closed PRs. The median time to merge was **10 minutes**
 overall and **20 days** for
@@ -68,9 +91,13 @@ check the sample size before drawing conclusions.
 
 <img src="docs/images/pr-comparison.jpg" width="736" alt="PR comparison in a repository with 40 bot PRs. Overall, 43 of 50 merged (86%). For user accounts, 3 of 10 merged (30%).">
 
-The **All authors** column includes bots and unknown author types.
+**All authors** includes bots and unknown author types.
 GitHub user accounts can also run automation. Both medians measure the
 time from creation to merge, including drafts. First review times can differ.
+Check the merge fraction and latest sampled merge date before using the
+median. Open **How PRs are counted** for the full range and author counts.
+The open count and **Closed PRs** link to live GitHub lists, which can
+change after the dashboard loads.
 
 <details>
 <summary>How Repo Pulse counts commits, PRs and issues</summary>
@@ -79,18 +106,20 @@ time from creation to merge, including drafts. First review times can differ.
   Each bar spans 24 hours. A **+** indicates more results. Repo Pulse
   hides incomplete charts, excludes dates outside the window and flags
   undated rows included in totals and participation.
-- **Top author share** shows the percentage of linked user commits by
-  the most frequent author. Bots and unlinked commits count separately.
+- **Top author share** uses commits linked to user accounts. Bots and
+  unlinked commits count separately. One linked author gets a count
+  alone. The share bar compares contributions across multiple accounts.
 - **Time to merge** uses up to 50 closed PRs ordered by last update.
   PRs closed without merging count toward the sample but do not affect
-  the median. Both columns exclude merges dated in the future or before
+  the median. Both groups exclude merges dated in the future or before
   creation. Repo Pulse reports these exclusions separately.
   Conflicting author counts hide the comparison.
   Conflicting totals hide the closed PR metrics.
-- **Open issues** is unavailable when PRs are disabled, the PR count is
-  uncertain or it exceeds the combined count. A missing last page can leave
-  only a minimum PR count. If issue tracking is off, **Open issues** shows
-  **Disabled**. Available PR figures remain visible.
+- **Issues** shows the open count beside the action for closed-issue
+  statistics. The count is unavailable when PRs are disabled, the PR count
+  is uncertain or it exceeds the combined count. A missing last page can
+  leave only a minimum PR count. When tracking is off, **GitHub Issues**
+  shows **Disabled**. Available PR figures remain visible.
 
 </details>
 
@@ -102,13 +131,20 @@ year give three intervals between releases.
 
 <img src="docs/images/maintenance.jpg" width="736" alt="Issue closure and release frequency. Median time to close was six days. Four of five sampled stable releases fell within 365 days, with a median interval of 30 days.">
 
-- **Load issue details** samples up to 100 recently updated closed items,
-  then excludes PRs. Closures include duplicates and declined requests.
+- **Show issue closure times** samples up to 100 recently updated closed items,
+  then excludes PRs. Check the remaining count and closure dates above
+  the median. For closures within a week, GitHub's reasons show how many
+  were marked completed, not planned, duplicate or unknown. A closure
+  alone cannot tell you when someone replied or whether a bug was fixed.
+  For one issue, the dashboard shows its elapsed time and omits the percentage.
   Open issues are outside the sample. If no usable dates remain, the
   dashboard leaves the median and percentage unavailable.
-- **Load release details** samples up to 100 releases, excluding drafts
-  and prereleases. The median needs two stable releases in the last 365
-  days. The summary shows the age of the release GitHub marks as latest.
+- **Show release frequency** samples up to 100 releases, excluding drafts
+  and prereleases. The annual count comes first. Two stable releases
+  in the last 365 days give one gap. When releases share a UTC date,
+  check the number of distinct dates and expand **Time between publications**
+  for the interval. The summary shows the age of
+  the release GitHub marks as latest.
 
 A **partial sample** means more pages exist or some dates were unusable.
 For example, Repo Pulse skips issues dated closed before creation.
@@ -138,7 +174,7 @@ GitHub outage. Open **API details** for the server's explanation when available.
 
 | Dashboard message | First action |
 | --- | --- |
-| [Token invalid](#check-your-github-token) | Replace or remove the token, restart and verify again. |
+| [GitHub token error](#check-your-github-token) | Ask the server operator to replace the token and restart Repo Pulse, or follow the local setup steps if you run it. |
 | [GitHub API rate limit reached](#github-api-rate-limit-reached) | Wait for the primary quota to reset. |
 | [GitHub secondary rate limit](#github-secondary-rate-limit) | Pause other GitHub requests and follow the countdown. |
 | [Check repository permissions](#check-repository-permissions) | Open the repository while signed out. |
@@ -148,17 +184,33 @@ GitHub outage. Open **API details** for the server's explanation when available.
 
 ### Check your GitHub token
 
-**Token invalid** means the last check found a formatting error or GitHub
-rejected the token. Check for extra spaces, expiration or revocation.
-If you've already replaced it and restarted the server, skip to step 3.
+**Last check failed** means Repo Pulse found a formatting error or GitHub
+rejected the server token. Keep this tab open to preserve your results.
 A missing repository or permission error can leave the previous badge in place.
 
-1. **Keep the dashboard open.** Reloading or starting another lookup clears expanded results.
-2. Stop the server. Replace `GITHUB_TOKEN` in `.env` or your shell, or remove it from both for anonymous access. Even a blank assignment in `.env` overrides the shell. Restart with `make run`.
-3. Once all countdowns end, select **Verify token** in the same tab. Look for **Token verified** or **Anonymous**.
-4. Select **Retry issue details** or **Retry release details** in the affected section. If the summary failed, select **Check pulse**.
+**Don’t have server access?** Ask the person running Repo Pulse to replace
+the server token and restart the app. Never share tokens. Once they confirm
+the restart, select **Check authentication** under **Connection**.
 
-<img src="docs/images/invalid-token.jpg" width="736" alt="The last token check failed. Replace or remove the token, restart the server and select Verify token.">
+<details>
+<summary>Run the server? Update or remove the token</summary>
+
+Stop the server with **Ctrl+C**. Check for extra spaces, expiration or
+revocation. To stay authenticated, replace `GITHUB_TOKEN` in `.env` or
+your shell. Even a blank assignment in `.env` overrides the shell.
+For anonymous access, remove it from both places. Restart with `make run`
+in the same terminal and select **Check authentication** under **Connection**.
+
+</details>
+
+Wait for any countdowns to end before checking. **Token verified** means
+GitHub accepted the token. **Anonymous** confirms the server has no token.
+Neither result automatically repeats the request or establishes repository access.
+
+- For a failed summary, confirm the repository name and select **Retry lookup**. Editing the address restores **Check pulse**.
+- In a failed panel, use **Go to Connection** below both sets of instructions. After checking, use **Back to Issues** or **Back to Releases** to return to the panel. These shortcuts move focus without sending a request. Select **Retry issue details** or **Retry release details** to try again. The other results stay open.
+
+<img src="docs/images/invalid-token.jpg" width="736" alt="Instructions for requesting a server restart and checking authentication, with local token setup collapsed below.">
 
 **Authentication required** means the request went out without a token.
 Confirm the repository is public, then try a [personal access token](#optional-github-token).
@@ -169,21 +221,27 @@ Confirm the repository is public, then try a [personal access token](#optional-g
 Waiting alone won't fix a rejected token. The timer blocks requests while
 the repair steps remain visible.
 
-<img src="docs/images/token-during-rate-limit.jpg" width="375" alt="Token repair steps and settings links remain visible while a 30-second GitHub wait disables verification and lookup.">
+<img src="docs/images/token-during-rate-limit.jpg" width="375" alt="Instructions for contacting the server operator remain visible while a 30-second GitHub wait disables verification and lookup.">
 
 </details>
 
 ### GitHub API rate limit reached
 
-You've used the primary quota. Wait for the countdown to end, then retry.
+You've used the primary quota. When a countdown ends, **Ready to retry**
+appears beside the retry action. Select that action once. The countdown
+ending sends no request.
 Without a countdown, **wait at least one minute** even if retry is enabled.
-If you're anonymous, [add a token](#optional-github-token) for a higher
-quota, restart the server and reload the page.
+
+You can retry without a token. If you're using anonymous access and want
+a higher quota, open **Increase the limit with a GitHub token** below the
+retry controls. After [adding a token](#optional-github-token), restart
+the server and reload the page. Reloading clears the address and any open
+results.
 
 <details>
 <summary>Anonymous lookup with two minutes until the quota resets</summary>
 
-<img src="docs/images/primary-rate-limit.jpg" width="736" alt="The primary limit pauses lookups and offers a token setup guide for a higher quota.">
+<img src="docs/images/primary-rate-limit.jpg" width="736" alt="A two-minute countdown and disabled Retry lookup button appear above the collapsed token setup instructions.">
 
 </details>
 
@@ -209,15 +267,17 @@ the next secondary delay.
 The running server enforces rate limits across tabs and reloads. Cached
 results remain available. A late limit still applies after an address edit
 or token check. Once traffic is under control and the wait ends, follow
-the action for your latest request. After editing the address or successfully
-verifying the token, select **Check pulse** for the current repository.
+the action for your latest request. After editing the address, select
+**Check pulse** for the current repository. For a timed failure,
+**API details (original response)** preserves the message from the failed
+request. Follow the updated steps above it when the countdown ends.
 
 | Failed request | After the wait | After a stop and the wait |
 | --- | --- | --- |
 | Summary | **Retry lookup** | **Check pulse** |
-| Token check | **Retry verification** | **Verify token** |
-| Issue closure | **Retry issue details** | **Load issue details** |
-| Release frequency | **Retry release details** | **Load release details** |
+| Token check | **Retry verification** | **Check authentication** |
+| Issue closure | **Retry issue details** | **Show issue closure times** |
+| Release frequency | **Retry release details** | **Show release frequency** |
 
 <img src="docs/images/repeated-rate-limit.jpg" width="375" alt="The stop message shows 24 seconds remaining and asks the user to investigate traffic before another lookup.">
 
@@ -251,7 +311,7 @@ limits still block the entire summary.
 **Keep the dashboard tab open during a service wait.** Reloading clears
 the uncached cards. Repeating the lookup early can return HTTP 502.
 
-<img src="docs/images/partial-results.jpg" width="736" alt="The summary shows a 35-second service wait. Only median PR merge time is unavailable among the four indicators.">
+<img src="docs/images/partial-results.jpg" width="736" alt="The summary shows a service wait for closed PRs. The latest release and open issues remain visible.">
 
 <details>
 <summary>How to refresh the summary or retry just one section</summary>
@@ -269,7 +329,7 @@ button to keep the other results visible.
 A [repository rename or legal restriction](#other-messages) hides the
 retry button. If you see **Stop retrying**, follow the
 [secondary limit instructions](#github-secondary-rate-limit) before
-using **Load issue details** or **Load release details** again.
+using **Show issue closure times** or **Show release frequency** again.
 
 ![GitHub denied read access to Issues. The dashboard offers a retry for that section while release results remain visible.](docs/images/maintenance-recovery.jpg)
 
@@ -281,8 +341,9 @@ Check [GitHub Status](https://www.githubstatus.com/) and wait for service
 to recover. A **Service wait** pauses requests on the current page.
 The running server enforces it for the failed operation across tabs and
 reloads, including after a verified rename. If a rate limit also applies,
-wait for both timers and follow any stop instructions. Retry the affected
-request manually once service recovers.
+wait for both timers and follow any stop instructions. **Service wait
+ended** confirms that the delay has elapsed. Check that GitHub has
+recovered before retrying the affected request manually.
 
 ### Other messages
 
@@ -305,8 +366,8 @@ by following the recovery steps before reloading.
 
 1. Stop the server. If you don't have a `.env` file, copy [`.env.example`](.env.example) to `.env` in the project root.
 2. Replace `value` in `GITHUB_TOKEN=value` with your token. Leave no spaces around `=`. Keep it out of Git and the dashboard.
-3. Restart with `make run` and reload the page. **Token configured** means the server found a value. A cached lookup can show this badge without checking the token.
-4. Select **Verify token**. **Token verified** means GitHub accepted the token at the last account check. Verify again after replacing it.
+3. Restart with `make run`, reload the page and open **Connection**. **Token configured** means the server found a value. A cached lookup can show this status without checking the token.
+4. Select **Check authentication**. **Token verified** means GitHub accepted the token at the last account check. Check again after replacing it.
 5. Enter the repository address and select **Check pulse**.
 
 You can export `GITHUB_TOKEN` in your shell instead. **Even a blank assignment

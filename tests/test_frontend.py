@@ -11,6 +11,8 @@ def test_index_contains_form_and_script():
     response = client.get("/")
     assert response.status_code == 200
     assert 'id="repo-form"' in response.text
+    assert 'id="try-example"' in response.text
+    assert 'id="connection"' in response.text
     assert "/static/app.js" in response.text
     assert "/static/style.css" in response.text
 
@@ -32,9 +34,15 @@ def test_dashboard_includes_maintenance_metrics_and_accessible_chart():
         "pr-inactivity", "pr-sample", "pr-merged", "pr-unmerged", "merge-time",
         "summary-fetched", "counts-note", "author-basis", "merge-basis", "merge-rate",
         "merge-range", "pr-excluded", "issue-range", "issue-coverage", "release-range",
+        "pr-observation", "pr-empty", "development", "repo-details",
+        "issues-link", "releases-link", "prs-link", "repo-link", "stat-license",
+        "archive-overview", "archive-history", "pr-closed-link", "pr-idle-link",
+        "pr-inactivity-details", "pr-years", "issue-reasons", "close-label",
+        "weekly-metric", "release-days", "interval-details",
     ):
-        assert f'id="{hook}"' in page
+        assert page.count(f'id="{hook}"') == 1
     assert 'id="commit-chart" role="img" hidden' in page
+    assert 'id="license-link"' not in page
 
 
 def test_static_assets_are_served():

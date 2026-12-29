@@ -133,6 +133,8 @@ def test_repo_summary_happy_path(monkeypatch, authenticated):
     assert datetime.fromisoformat(data["fetched_at"]).tzinfo == UTC
     assert data["repo"]["full_name"] == "octo/hello"
     assert data["repo"]["stars"] == 420
+    assert data["repo"]["forks"] == 55
+    assert data["repo"]["watchers"] == 17
     assert data["repo"]["license"] == "MIT"
     assert data["issues"] == {"open_issues": 8, "open_prs": 4, "longest_inactivity_days": 30}
     assert data["release"]["tag"] == "v1.2.3"
