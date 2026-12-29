@@ -836,6 +836,49 @@ def test_secondary_limit_with_exhausted_quota_respects_both_waits(monkeypatch):
     assert "whichever is later" in detail and "GITHUB_TOKEN" not in detail
 
 
+@pytest.mark.parametrize("reset, retry, waits", [
+    (600, 75, (600, 150, 300, 600)),
+    (15, None, (60, 120)),
+    (600, None, (600, 120)),
+    (30, 75, (75, 150)),
+    (-15, None, (60, 120)),
+    (600, 1800, (1800, 1800)),
+])
+def test_combined_limit_keeps_primary_reset_out_of_secondary_history(monkeypatch, reset, retry, waits):
+    elapsed = 0
+    monkeypatch.setattr(cooldown, "now", lambda: elapsed)
+    calls = []
+
+    def throttled(request):
+        calls.append(request.url.path)
+        headers = {}
+        if len(calls) == 1:
+            headers = {
+                "Date": "Fri, 15 Jan 2027 08:00:00 GMT",
+                "X-RateLimit-Remaining": "0",
+                "X-RateLimit-Reset": str(1800000000 + reset),
+            }
+        if retry is not None:
+            headers["Retry-After"] = str(retry)
+        return httpx.Response(403, headers=headers, json={"message": "Secondary rate limit"})
+
+    use_fake_github(monkeypatch, throttled)
+    for attempt, seconds in enumerate(waits, start=1):
+        limited = client.get("/api/repo/octo/limited")
+        assert limited.status_code == 503
+        body = limited.json()
+        assert body["code"] == "secondary_rate_limit"
+        assert body["attempts"] == attempt and body["stop"] is (attempt >= 4)
+        assert body["retry_after_seconds"] == int(limited.headers["Retry-After"]) == seconds
+        if attempt == 1 and reset == 15:
+            assert "60 seconds" in body["detail"] and "08:00:15 UTC" in body["detail"]
+        elapsed += seconds - 1
+        blocked = client.get("/api/repo/octo/other")
+        assert blocked.status_code == 503 and blocked.headers["Retry-After"] == "1"
+        assert blocked.json()["attempts"] == attempt and len(calls) == attempt
+        elapsed += 1
+
+
 @pytest.mark.parametrize("skew", [-3600, 3600])
 def test_primary_reset_uses_upstream_date_despite_local_clock_skew(monkeypatch, skew):
     upstream = datetime.now(UTC).replace(microsecond=0) + timedelta(seconds=skew)

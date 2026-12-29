@@ -349,6 +349,31 @@ def test_rate_limit_guidance(browser, mode, name):
                 expect(page.locator("#countdown")).to_have_text("1:00")
 
 
+@pytest.mark.parametrize("name, waits", [
+    ("combined-long", (600, 150)),
+    ("combined-fallback", (60, 120)),
+])
+def test_combined_limit_countdown_tracks_secondary_retries(browser, name, waits):
+    with dashboard(browser, "valid") as (page, fake):
+        freeze_clock(page)
+        for attempt, seconds in enumerate(waits, start=1):
+            with page.expect_response(f"**/api/repo/octo/{name}") as result:
+                if attempt == 1:
+                    lookup(page, name)
+                else:
+                    page.locator("#retry").click()
+            assert result.value.status == 503
+            assert result.value.json()["retry_after_seconds"] == int(result.value.headers["retry-after"]) == seconds
+            recovery(page, "secondary rate limit", "retry")
+            expect(page.locator("#countdown")).to_have_text(f"{seconds // 60}:{seconds % 60:02}")
+            advance(page, fake, seconds - 1)
+            expect(page.locator("#retry")).to_be_disabled()
+            expect(page.locator("#countdown")).to_have_text("0:01")
+            advance(page, fake, 1)
+            expect(page.locator("#retry")).to_be_enabled()
+            assert fake.calls == {f"/repos/octo/{name}": attempt}
+
+
 def test_primary_wait_uses_github_clock_and_manual_retry(browser):
     with dashboard(browser, "valid") as (page, fake):
         freeze_clock(page)

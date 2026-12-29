@@ -2,6 +2,13 @@
 
 ## 2026-12-28
 
+- Fixed combined primary and secondary rate limits under
+  [ADR 0011](adr/0011-recovery-policy.md). Three regression cases
+  reproduced an inflated second wait or a shortened fallback. The
+  server now enforces the longer deadline without counting the primary
+  reset toward the next secondary delay. Chromium confirmed 600 then
+  150 seconds with both hints, and 60 then 120 without a secondary delay.
+
 - Proposed [ADR 0025](adr/0025-safe-token-startup.md) for the owner-authorized
   revision of [ADR 0002](adr/0002-in-memory-ttl-cache.md)'s file loading
   rule. `make run` reads a literal token assignment and stops on invalid

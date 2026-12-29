@@ -296,8 +296,12 @@ three unsuccessful manual retries. Double the preceding secondary wait up to 900
 seconds, always honoring a longer GitHub delay. Concurrent failures within
 the same wait count once. When primary and secondary limits overlap,
 return secondary guidance with the longest remaining wait in either arrival
-order. A longer primary delay preserves the stop instruction and does not
-increase the next secondary backoff. A failed closed PR request preserves the streak
+order or when a single response contains both hints. A primary reset
+preserves the stop instruction and never enters secondary backoff history.
+For example, a 600-second reset and a secondary `Retry-After: 75` give a
+600-second wait. Another 75-second throttle at expiry gives 150 seconds.
+Without a usable secondary delay, even a reset in 15 seconds leaves the
+60-second fallback in force. A failed closed PR request preserves the streak
 even though the available summary returns HTTP 200. A successful fresh
 operation clears the streak, as do 15 idle minutes after expiry.
 A primary-only limit after expiry interrupts the sequence of consecutive
