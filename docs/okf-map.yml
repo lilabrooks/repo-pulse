@@ -6,6 +6,14 @@
 # `*` as an alias marker.
 
 mappings:
+  - source: "tests/test_startup.py"
+    docs:
+      - "docs/adr/0025-safe-token-startup.md"
+
+  - source: ".env.example"
+    docs:
+      - "docs/adr/0025-safe-token-startup.md"
+
   - source: "tests/test_openapi.py"
     docs:
       - "docs/adr/0024-pr-author-breakdown.md"
@@ -46,6 +54,7 @@ mappings:
 
   - source: "app/**"
     docs:
+      - "docs/adr/0025-safe-token-startup.md"
       - "docs/adr/0024-pr-author-breakdown.md"
       - "docs/adr/0023-validate-openapi.md"
       - "docs/adr/0022-upstream-diagnostics.md"
@@ -143,6 +152,7 @@ mappings:
 
   - source: "Makefile"
     docs:
+      - "docs/adr/0025-safe-token-startup.md"
       - "docs/adr/0010-guided-recovery.md"
       - "docs/adr/0001-python-web-stack.md"
       - "docs/adr/0002-in-memory-ttl-cache.md"

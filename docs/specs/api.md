@@ -51,6 +51,12 @@ Liveness check. Always returns HTTP 200 with:
 
 ## GET /api/auth/status
 
+With `make run`, the [startup loader](../adr/0025-safe-token-startup.md)
+applies the optional file assignment before FastAPI starts. An explicit
+blank overrides the shell. An absent assignment preserves it. Invalid
+file syntax stops startup with a fixed message. Token validity remains a
+separate check.
+
 Return `{"status":"configured"}` when the server has a nonempty `GITHUB_TOKEN`,
 or `{"status":"anonymous"}` otherwise. This is a local configuration check.
 It never contacts GitHub or asserts that a token is valid.
