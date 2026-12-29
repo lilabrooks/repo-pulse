@@ -2,6 +2,11 @@
 
 ## 2026-12-28
 
+- Clarified when the [dashboard](../README.md#partial-results) offers
+  a retry for one maintenance section. [ADR 0026](adr/0026-dependency-documentation.md)
+  now names the decision to update for each requirements file.
+  Application behavior, CI rules and ADR statuses are unchanged.
+
 - Accepted [ADR 0026](adr/0026-dependency-documentation.md) for validating
   dependency updates against documented package roles while keeping exact
   versions in the requirements files.

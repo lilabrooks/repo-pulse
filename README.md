@@ -262,8 +262,14 @@ Once service recovers and the countdown ends, select **Check pulse**.
 <img src="docs/images/partial-recovery.jpg" width="736" alt="The Closed PRs unavailable panel links to GitHub Status. The open PR count stays visible.">
 
 If only issue or release details fail, follow that card's instructions.
-Select **Retry issue details** or **Retry release details** after fixing
-the problem to preserve the other results.
+If the card offers **Retry issue details** or **Retry release details**,
+fix the problem and wait for any countdown to end. Then select that
+button to keep the other results visible.
+
+A [repository rename or legal restriction](#other-messages) hides the
+retry button. If you see **Stop retrying**, follow the
+[secondary limit instructions](#github-secondary-rate-limit) before
+using **Load issue details** or **Load release details** again.
 
 ![GitHub denied read access to Issues. The dashboard offers a retry for that section while release results remain visible.](docs/images/maintenance-recovery.jpg)
 

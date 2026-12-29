@@ -38,10 +38,17 @@ Require unchanged names, order, file placement, file mode and surrounding
 text. Validate each manifest separately. A routine update satisfies only
 its own documentation check. Keep checking every other changed file.
 
-For major upgrades, downgrades or other manifest edits, require an
-update to the governing decision. Added or removed packages must also
-match the documented inventory. Reject unsupported syntax, duplicates
-and unreadable inputs. Keep Actions workflows and their lockfile under
+For major upgrades, downgrades and other nonroutine changes, update the
+decision for each affected requirements file.
+
+- For `requirements.txt`, update [ADR 0001](0001-python-web-stack.md).
+- For `requirements-browser.txt`, update [ADR 0010](0010-guided-recovery.md).
+
+Editing ADR 0016, ADR 0023 or the log alone cannot satisfy this check.
+Added or removed packages must also match the documented inventory.
+Reject unsupported syntax, duplicates and unreadable inputs.
+
+Keep Actions workflows and their lockfile under
 the existing review policy. Keep both required checks and read-only PR
 permissions. Never push generated changes from CI.
 
