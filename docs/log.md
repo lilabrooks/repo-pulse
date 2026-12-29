@@ -2,6 +2,11 @@
 
 ## 2026-12-28
 
+- Accepted [ADR 0024](adr/0024-pr-author-breakdown.md) for comparing
+  merge rates and times across all sampled PRs and the subset opened
+  by user accounts. [ADR 0003](adr/0003-homepage-to-repo-resolution.md)
+  remains proposed.
+
 - Proposed [ADR 0024](adr/0024-pr-author-breakdown.md) for comparing
   all closed PRs with those opened by user accounts. Added aggregate
   counts and merge times to the summary, OpenAPI and dashboard. In

@@ -23,4 +23,4 @@
 - [0021 Honor service waits across verified repository renames](0021-verified-rename-waits.md): Respect service waits under verified public names. Status: accepted.
 - [0022 Distinguish certificate and legal access failures](0022-upstream-diagnostics.md): Guide TLS trust repair and explain HTTP 451. Status: accepted.
 - [0023 Validate published response schemas in offline tests](0023-validate-openapi.md): Validate response schemas with jsonschema in offline tests. Status: accepted.
-- [0024 Compare closed pull requests by author type](0024-pr-author-breakdown.md): Compare the full sample with PRs opened by user accounts. Status: proposed.
+- [0024 Compare closed pull requests by author type](0024-pr-author-breakdown.md): Compare the full sample with PRs opened by user accounts. Status: accepted.
