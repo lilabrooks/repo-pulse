@@ -1204,7 +1204,10 @@ def test_metadata_disconnect_recovers_without_token_repair(browser):
             lookup(page, "analytics")
         assert failed.value.status == 502
         assert failed.value.json()["code"] == "github_connection"
-        recovery(page, "Check your connection", "api.github.com")
+        recovery(page, "Check your connection", r"api\.github\.com")
+        expect(page.locator("#recovery-steps li").first).to_have_text(
+            "Confirm your internet connection and network access to api.github.com."
+        )
         expect(page.locator("#token-settings")).to_be_hidden()
         expect(page.locator("#dashboard")).to_be_hidden()
         assert fake.calls.total() == 1

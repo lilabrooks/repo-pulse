@@ -9,6 +9,8 @@
   metrics visible. Added regression coverage for dropped connections
   during metadata lookup and prepared [draft v3.0.0 notes](releases/unreleased.md).
   The published version and API version label remain unchanged.
+  CodeQL flagged unescaped dots in the new browser assertion. Escaped
+  the hostname and added an exact check of the connection guidance.
 
 - Fixed combined primary and secondary rate limits under
   [ADR 0011](adr/0011-recovery-policy.md). Three regression cases
