@@ -33,6 +33,8 @@ make run
 ```
 
 The first run creates `.venv` and installs dependencies. Leave the terminal open.
+The GNOME-inspired dashboard follows your browser’s light or dark theme.
+You don’t need the GNOME desktop or a frontend build step.
 
 1. Open [localhost:8000](http://localhost:8000).
 2. Choose the `psf/requests` example or paste a public GitHub repository URL.
@@ -92,8 +94,9 @@ check the sample size before drawing conclusions.
 <img src="docs/images/pr-comparison.jpg" width="736" alt="PR comparison in a repository with 40 bot PRs. Overall, 43 of 50 merged (86%). For user accounts, 3 of 10 merged (30%).">
 
 **All authors** includes bots and unknown author types.
-GitHub user accounts can also run automation. Both medians measure the
-time from creation to merge, including drafts. First review times can differ.
+GitHub user accounts can belong to maintainers and can run automation.
+Both medians measure the time from creation to merge, including drafts.
+First review times can differ.
 Check the merge fraction and latest sampled merge date before using the
 median. Open **How PRs are counted** for the full range and author counts.
 The open count and **Closed PRs** link to live GitHub lists, which can
@@ -125,7 +128,7 @@ change after the dashboard loads.
 
 ### Explore maintenance details
 
-Each section loads independently. In a separate example, three of four
+Each section loads independently. In the expanded rows below, three of four
 sampled issues closed within a week. Four stable releases in the past
 year give three intervals between releases.
 
@@ -159,8 +162,10 @@ are disabled. Each optional section normally takes two more, including
 a public visibility check. Simultaneous requests for the same result
 on one server share a lookup.
 
-The server caches successful results for five minutes with their original
-fetch time, even if a repository becomes private during that period.
+**Checked again** below the repository name confirms a repeat lookup.
+**As of** shows when Repo Pulse collected the data, so the time may stay
+the same. The server caches successful results for five minutes with their
+original fetch time, even if a repository becomes private during that period.
 It skips summaries with a failed closed PR request or a merge dated
 before creation. Hide and reopen a loaded section without extra calls.
 Editing the address or starting a new lookup clears the displayed results.

@@ -1543,6 +1543,113 @@ def test_landing_example_only_populates_the_form(browser):
         assert fake.calls.total() == 5
 
 
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [1200, 390])
+def test_check_pulse_keeps_contrast_and_keyboard_focus_after_invalid_input(browser, scheme, width):
+    with dashboard(browser) as (page, fake):
+        page.set_viewport_size({"width": width, "height": 760})
+        page.emulate_media(color_scheme=scheme)
+        field = page.locator("#repo-input")
+        field.fill("missing-owner")
+        field.press("Enter")
+        expect(page.locator("#edit-repo")).to_be_visible()
+        field.press("Tab")
+        button = page.locator("#repo-form button")
+        expect(button).to_be_focused()
+        expect(button).to_have_css("outline-style", "solid")
+
+        def contrast():
+            # Canvas resolves color-mix and rgb to the same sRGB representation.
+            return button.evaluate("""el => {
+                const style = getComputedStyle(el);
+                const ctx = document.createElement("canvas").getContext("2d");
+                function luminance(color) {
+                    ctx.fillStyle = color;
+                    ctx.fillRect(0, 0, 1, 1);
+                    const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, v => {
+                        const x = v / 255;
+                        return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+                    });
+                    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                }
+                return (luminance(style.color) + 0.05) / (luminance(style.backgroundColor) + 0.05);
+            }""")
+
+        rest = contrast()
+        button.hover()
+        hover = contrast()
+        page.mouse.down()
+        pressed = contrast()
+        page.mouse.move(0, 0)
+        page.mouse.up()
+        assert pressed > hover > rest >= 4.5
+        assert contrast() == rest
+        assert not fake.calls
+
+
+@pytest.mark.parametrize("width, height", [(1200, 760), (390, 760), (320, 568)])
+def test_repeat_check_stays_by_verified_name_with_connection_open(browser, width, height):
+    with dashboard(browser) as (page, fake):
+        page.set_viewport_size({"width": width, "height": height})
+        lookup(page, "renamed-analytics")
+        check = page.locator("#summary-check")
+        stamp = page.locator("#summary-fetched")
+        expect(page.locator("#repo-name")).to_have_text("octo/analytics")
+        expect(check).to_have_text("Checked")
+        expect_above(page, "#repo-name", "#summary-check")
+        original = stamp.inner_text()
+        assert fake.calls.total() == 6
+        page.locator("#repo-form button").click()
+        expect(check).to_have_text("Checked again")
+        expect(page.locator("#status[role=status]")).to_contain_text("Loaded octo/analytics again")
+        page.locator("#connection > summary").click()
+        for selector in ("#auth-status", "#repo-name", "#summary-check", "#summary-fetched"):
+            expect(page.locator(selector)).to_be_in_viewport(ratio=1)
+        expect(check).to_have_text("Checked again")
+        expect(stamp).to_have_text(original)
+        assert fake.calls.total() == 6
+        # A different address can refer to the same verified repository.
+        page.locator("#repo-input").fill("octo/analytics")
+        expect(check).to_be_hidden()
+        page.locator("#repo-input").press("Enter")
+        expect(check).to_have_text("Checked again")
+        expect(check).to_be_visible()
+        lookup(page, "hello")
+        expect(page.locator("#repo-name")).to_have_text("octo/hello")
+        expect(check).to_have_text("Checked")
+
+
+@pytest.mark.parametrize("width, scheme", [(1200, "light"), (390, "dark"), (320, "light")])
+def test_dashboard_keeps_actions_in_their_rows_and_connection_clear_of_search(browser, width, scheme):
+    with dashboard(browser) as (page, fake):
+        page.set_viewport_size({"width": width, "height": 800})
+        page.emulate_media(color_scheme=scheme)
+        lookup(page, "analytics")
+        expect(page.locator("#repo-name")).to_have_text("octo/analytics")
+        calls = fake.calls.copy()
+
+        connection = page.locator("#connection > summary")
+        connection.press("Enter")
+        expect(page.locator("#verify-token")).to_be_visible()
+        auth = page.locator(".auth").bounding_box()
+        assert auth["y"] + auth["height"] <= page.locator("#repo-form").bounding_box()["y"]
+        connection.press("Enter")
+        expect(page.locator("#verify-token")).to_be_hidden()
+
+        expect_above(page, "#releases-panel", "#issues-panel")
+        expect_above(page, "#issues-panel", "#pull-requests")
+        expect_above(page, "#pull-requests", "#development")
+        for section, metric in (("releases", "#release-summary"), ("issues", "#issue-count")):
+            row = page.locator(f"#{section}-panel").bounding_box()
+            value = page.locator(metric).bounding_box()
+            action = page.locator(f"#load-{section}").bounding_box()
+            assert value["x"] + value["width"] <= action["x"]
+            assert row["y"] <= action["y"]
+            assert action["y"] + action["height"] <= row["y"] + row["height"]
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert fake.calls == calls
+
+
 @pytest.mark.parametrize("width, height", [(1366, 768), (390, 844)])
 def test_first_screen_pairs_maintenance_actions_with_merge_evidence(browser, width, height):
     with dashboard(browser) as (page, fake):
@@ -1572,6 +1679,8 @@ def test_first_screen_pairs_maintenance_actions_with_merge_evidence(browser, wid
         heading.press("Enter")
         expect(methods).to_have_js_property("open", True)
         expect(methods.get_by_text("Push activity reflects")).to_be_visible()
+        expect(methods).to_contain_text("up to 100 closed items, most recently updated first")
+        expect(methods).to_contain_text("excludes pull requests")
         expect(page.locator("#dashboard")).not_to_contain_text(re.compile(r"\b(stars|forks|watchers)\b", re.I))
         assert fake.calls.total() == 5
         lookup(page, "analytics")
@@ -1678,6 +1787,8 @@ def test_historical_merges_have_visible_dates_and_open_work_before_methods(brows
         page.locator("#pr-methods > summary").press("Enter")
         expect(page.locator("#pr-author-counts")).to_be_visible()
         expect(page.locator("#pr-author-counts")).to_contain_text(re.compile("All 50.*user accounts.*automation"))
+        expect(page.locator("#pr-author-counts")).to_contain_text("maintainers")
+        expect(page.locator("#pr-author-counts")).to_contain_text("Outside contributors’ merge rate could be higher or lower")
         expect(page.locator("#merge-range")).to_be_visible()
         expect(page.locator("#merge-range")).to_contain_text("2013-03-12 to 2020-02-11")
         assert fake.calls.total() == 5
@@ -1694,6 +1805,8 @@ def test_minority_bot_prs_can_account_for_most_merges(browser):
         expect(note).to_be_visible()
         expect(note).to_contain_text("Bots opened 11 of 50 PRs, including 7 of 11 that merged")
         expect(note).to_contain_text("user accounts can also run automation")
+        expect(note).to_contain_text("maintainers")
+        expect(note).to_contain_text("Outside contributors’ merge rate could be higher or lower")
         assert fake.calls.total() == 5
 
 
@@ -1766,11 +1879,13 @@ def test_pr_author_breakdown_distinguishes_no_user_prs_from_no_user_merges(brows
         expect(page.locator("#pr-user-median")).to_be_hidden()
         expect(page.locator("#pr-author-note")).to_be_visible()
         expect(page.locator("#pr-author-note")).to_contain_text("no user accounts")
+        expect(page.locator("#pr-author-note")).not_to_contain_text("outside contributor")
         expect(page.locator("#pr-observation")).to_contain_text("Bots opened 2 of 2")
         lookup(page, "evidence-user-no-merges")
         expect(page.get_by_role("table", name="Closed PRs by author type")).to_be_visible()
         expect(page.locator("#pr-user-merged")).to_be_visible()
         expect(page.locator("#pr-user-merged")).to_have_text("0 of 1 (0%)")
+        expect(page.locator("#pr-author-note")).to_contain_text("can’t predict an outside contributor’s chances")
         expect(page.locator("#pr-user-median")).to_have_text("No merges")
         expect(page.locator("#pr-all-median")).to_have_text("1 day · Limited evidence")
 
@@ -1782,6 +1897,7 @@ def test_pr_comparison_follows_group_membership_even_if_results_match(browser):
         comparison = page.get_by_role("table", name="Closed PRs by author type")
         expect(comparison.get_by_role("cell")).to_have_text(["3 of 3 (100%)", "2 of 2 (100%)", "1 day", "1 day"])
         expect(page.locator("#pr-author-note")).to_contain_text("unknown for 1 PR")
+        expect(page.locator("#pr-author-note")).to_contain_text("can’t predict an outside contributor’s chances")
         lookup(page, "evidence-history")
         expect(page.get_by_role("table", name="Closed PR summary")).to_be_visible()
         expect(page.locator("#pr-user-median")).to_be_empty()
@@ -1877,12 +1993,15 @@ def test_partial_and_empty_analytics_replace_previous_results(browser):
         page.locator("#development > summary").click()
         expect(page.locator("#commit-chart")).to_be_visible()
         lookup(page, "busy")
+        expect(page.locator("#pulse-banner")).to_contain_text("At least 100 commits in 30 days (default branch)")
         expect(page.locator("#stat-commits")).to_have_text("100+")
         expect(page.locator("#active-days")).to_have_text("Partial sample")
         expect_suppressed_chart(page)
         expect(page.locator("#chart-note")).to_contain_text("100")
+        expect(page.locator("#chart-note")).to_contain_text("at least 100 commits")
         expect(page.locator("#author-detail")).to_contain_text("40 of 80 linked commits")
         lookup(page, "empty")
+        expect(page.locator("#pulse-banner")).not_to_contain_text("At least")
         expect(page.locator("#stat-commits")).to_have_text("0")
         expect_suppressed_chart(page)
         expect(page.locator("#chart-note")).to_contain_text("No commits")
@@ -2061,6 +2180,7 @@ def test_few_issue_closures_show_exclusions_before_the_median(browser):
             expect_above(page, selector, "#close-time")
         expect(page.locator("#close-time")).to_have_text("795 days")
         expect(page.locator("#closed-week")).to_have_text("25% (1 of 4)")
+        expect(page.locator("#reason-label")).to_have_text("Reason for 1 issue closed within 7 days")
         expect(page.locator("#issue-reasons")).to_have_text("1 unknown")
         expect(page.locator("#issue-scope")).to_contain_text("duplicates and declined requests")
         expect(page.locator("#issue-scope")).to_contain_text(re.compile("first response", re.I))
@@ -2112,6 +2232,7 @@ def test_missing_or_inconsistent_reasons_keep_valid_issue_results(browser, inval
                 expect(page.locator("#issue-reasons")).to_be_empty()
             else:
                 expect(page.locator("#issue-reasons")).to_be_visible()
+                expect(page.locator("#reason-label")).to_have_text("Reasons for 3 issues closed within 7 days")
                 expect(page.locator("#issue-reasons")).to_have_text("1 completed · 1 not planned · 1 duplicate")
         assert fake.calls.total() == 7
 
@@ -2132,6 +2253,9 @@ def test_issue_expansion_reveals_the_result_and_scope_without_losing_the_control
             for selector in ("#load-issues", "#issue-coverage", "#close-time",
                              "#closed-week", "#issue-reasons", "#issue-scope"):
                 expect(page.locator(selector)).to_be_in_viewport(ratio=1)
+            expect(page.locator("#issue-scope")).to_contain_text(
+                "Even a “completed” label can’t verify a fix or show the first response time."
+            )
             scope_bottom = page.locator("#issue-scope").evaluate("el => el.getBoundingClientRect().bottom")
             # If the result fit initially, it should not have shifted the page.
             scroll = page.evaluate("scrollY")
@@ -2271,6 +2395,7 @@ def test_small_samples_explain_denominators_and_partial_intervals_on_mobile(brow
         expect(page.locator("#close-time")).to_have_text("1 day")
         expect(page.locator("#weekly-metric")).to_be_hidden()
         expect(page.locator("#issue-reasons")).to_be_visible()
+        expect(page.locator("#reason-label")).to_have_text("Closure reason")
         expect(page.locator("#issue-reasons")).to_have_text("1 not planned")
         assert "%" not in page.locator("#issues-details").inner_text()
         expect(page.locator("#issue-scope")).to_contain_text("Only sampled closed issues count")
@@ -2426,6 +2551,7 @@ def test_event_ranges_and_independent_fetch_times_survive_cache_hits(browser, mo
         fake.elapsed = 331
         lookup(page, "analytics")
         expect(page.locator("#summary-fetched")).to_have_text("As of 2028-01-01 12:05:31 UTC")
+        expect(page.locator("#summary-check")).to_have_text("Checked again")
         assert "octo/analytics/issues" not in cache._store
         page.locator("#load-issues").click()
         expect(page.locator("#issues-fetched")).to_have_text("As of 2028-01-01 12:05:31 UTC")

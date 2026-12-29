@@ -3,7 +3,7 @@ type: Spec
 title: Repo Pulse frontend
 description: Behavior contract for the static dashboard served at /.
 tags: [frontend, dashboard, static]
-timestamp: 2026-12-29T17:11:00Z
+timestamp: 2026-12-29T20:32:00Z
 owner: Lila Brooks
 deciders: [Lila Brooks]
 ---
@@ -35,10 +35,17 @@ The dashboard is hand-written static HTML/CSS/JS under `static/`, served by the 
   verdict unless the repository is archived. Include open issues and PRs,
   commits in 30 days, the latest stable GitHub release,
   license and a link to the repository on GitHub.
-- Dark and light color schemes follow `prefers-color-scheme`. In forced
-  colors, use the system text color for commit bars and top author share.
+- Dark and light color schemes follow `prefers-color-scheme`. Keep the
+  primary **Check pulse** button legible at rest, on hover and while
+  pressed. Preserve the visible keyboard focus outline. In forced colors,
+  use the system text color for commit bars and top author share.
 
 # Result layout
+
+Use a GNOME-inspired header bar with **Connection** on the right. Opening
+it moves the search form down so the repository field and **Check pulse**
+remain usable. Keep the lookup, results and recovery steps in one centered
+column. Use the system font and local icons.
 
 Lead with the verified repository name, description, license and observation
 time. Label the verdict as **Push activity** and identify the default branch
@@ -46,13 +53,22 @@ as the scope of the commit count. Announce a successful lookup without
 repeating the verdict in a second visible line. Keep errors, partial results
 and waits visible.
 
+Show **Checked** with the original **As of** UTC time immediately below
+the verified name. Use **Checked again** when the previous successful
+summary on this page had the same verified name, even after a redirect.
+Keep this line visible when opening **Connection**. A repeat check can
+reuse cached data. Never infer a cache hit or a new GitHub fetch from
+the timestamp. Edits and new requests for summaries hide old results.
+
 For an archived repository lead with **Archived**, **Read-only**, the last
 stable GitHub release if available and **Read project README**. Place past
 activity under **View history**. Opening it makes no requests. Keep recovery
 and any active wait accessible even when history is closed.
 
-Place the latest stable GitHub release beside **Show release frequency**
-and the open issue count beside **Show issue closure times**. Use **Issues**
+Group releases and issues in two stacked rows above the PR results. Each
+row expands in place below its control. Place the latest stable GitHub
+release beside **Show release frequency** and the open issue count beside
+**Show issue closure times**. Use **Issues**
 as the heading for both open and closed data. Label the linked count
 with **open**, including when it is zero. Keep these
 actions close to the top on phones. Provide direct links to the repository,
@@ -85,7 +101,9 @@ closed PRs and no open PRs needs only one explanation. Keep disabled,
 unavailable and excluded data distinct from empty results.
 
 Put the commit chart and contributor breakdown in an expandable development
-section. Skip the empty chart and share breakdown for a confirmed zero
+section below the PR results. On narrow screens, reveal active days and
+linked author counts when the section opens. Skip the empty chart and
+share breakdown for a confirmed zero
 commits. With one linked author show the count without a percentage.
 Draw a share bar only when there are multiple linked authors. Keep activity
 thresholds, sampling rules and request costs under **How these metrics are
@@ -132,13 +150,20 @@ Keep partial-sample and single-merge warnings visible. Hide the table for
 empty, disabled or unavailable samples.
 
 - If all PRs came from user accounts, show one overall result. Explain
-  the classification and possibility of automation under **How PRs are counted**.
+  under **How PRs are counted** that user accounts can belong to
+  maintainers and can run automation.
 - If no PRs were attributed to user accounts, show one overall result and
   a visible notice. Identify unknown author types separately from bots.
 - Otherwise compare **All authors** and **User accounts** side by side in
   an accessible table, even when percentages or medians match. A nonempty
   user-account group with no merges shows its denominator, 0% and **No merges**.
-  Explain that user accounts can run automation.
+  Explain beside the comparison that user accounts can belong to
+  maintainers and can run automation.
+
+Alongside the user-account explanation, clarify that outside contributors’
+merge rate could be higher or lower. For a user group with zero or all
+PRs merged, explain that the sample cannot predict an outside contributor’s
+chances. Keep this caveat under **How PRs are counted** for all-user samples.
 
 When bots opened a minority or half of the sample, explain their contribution
 to the merges if every PR has a known author type. Never attribute unknown
@@ -168,8 +193,11 @@ Retain it when showing cached data.
 
 Show daily commit counts in chronological order with an accessible text
 alternative and the number of active days. Suppress an incomplete chart.
-When more commits exist, show 100+ and scope contributor statistics to the
-sample. Compute the largest author's percentage over linked user commits,
+For a truncated page with eligible commits, spell out the lower bound
+in the push activity banner, for example **At least 100 commits in 30 days**.
+Keep the compact **100+** count in Development with an adjacent explanation
+of the lower bound. Use the eligible count after exclusions. Scope contributor
+statistics to the sample. Compute the largest author's percentage over linked user commits,
 excluding bots and unlinked commits. Explain exclusions and avoid a
 percentage when the denominator is zero. See [ADR 0012](../adr/0012-maintenance-analytics.md).
 Explain excluded out-of-window commits and included undated rows.
@@ -185,15 +213,19 @@ explicit request, using the repository returned by the summary.
 - For multiple closures show the sample size, median time to close and
   fraction closed within seven days. For a single closure show its date,
   elapsed time and limited evidence warning. Omit the percentage and
-  median label. Show nonzero GitHub reason counts for closures within
-  seven days only when all four categories are valid and sum to the
+  median label. For multiple issues, label the reasons with the number
+  of issues closed within seven days. Show nonzero GitHub reason counts
+  for those closures only when all four categories are valid and sum to the
   seven-day total. Keep valid timing results if this breakdown is absent
-  or inconsistent. Explain that the list uses update order and
-  excludes PRs. Treat disabled tracking, no closed issues and missing dates
+  or inconsistent. Explain under **How these metrics are calculated**
+  that the sample starts with up to 100 closed items in descending
+  update order, then excludes PRs and issues with unusable dates.
+  Treat disabled tracking, no closed issues and missing dates
   as distinct from a zero median.
   Put the observation dates and numbers of items examined and PRs excluded
-  before the median. Distinguish time to close from time to first response. Qualify the
-  percentage as applying to sampled closures.
+  before the median. Explain next to the reasons that even a “completed”
+  label cannot verify a fix or show when anyone first replied. Qualify
+  the percentage as applying to sampled closures.
   Show the number of closures dated before creation separately from
   missing or future dates. Validate that this count is a positive subset
   of the skipped total when present. Show unavailable metrics when all

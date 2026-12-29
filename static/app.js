@@ -123,7 +123,7 @@ function renderActivity(activity) {
   const chart = document.getElementById("commit-chart");
   chart.hidden = partial || !count || !daily;
   const notes = [];
-  if (partial) notes.push("Only the first " + quantity(count + excluded, "commit") + " sampled.");
+  if (partial && count) notes.push("The first page shows at least " + quantity(count, "commit") + " in this period.");
   if (excluded) notes.push("Excluded " + quantity(excluded, "commit") + " outside the 30-day window.");
   if (undated) notes.push("Included " + quantity(undated, "commit") + " without a date.");
   if (partial || !daily) notes.push("The daily trend is incomplete.");
@@ -191,9 +191,13 @@ function usablePrAuthors(pulls) {
 
 function prAuthorNote(pulls, botMajority) {
   const authors = pulls.author_breakdown;
+  const outside = authors.user_merged > 0 && authors.user_merged < authors.user_prs ?
+    "Outside contributors’ merge rate could be higher or lower." :
+    "This sample can’t predict an outside contributor’s chances.";
   if (authors.user_prs === pulls.sample_size) {
-    return pulls.sample_size === 1 ? "A user account opened this PR. User accounts can run automation." :
-      "All " + pulls.sample_size + " sampled PRs came from user accounts, which can include automation.";
+    const group = pulls.sample_size === 1 ? "A user account opened this PR." :
+      "All " + pulls.sample_size + " sampled PRs came from user accounts.";
+    return group + " User accounts can belong to maintainers and can run automation. " + outside;
   }
   const notes = [];
   if (authors.bot_prs && !botMajority) {
@@ -205,7 +209,7 @@ function prAuthorNote(pulls, botMajority) {
     notes.push(bots + ".");
   }
   if (authors.unknown_prs) notes.push("Author type is unknown for " + quantity(authors.unknown_prs, "PR") + ".");
-  notes.push(authors.user_prs ? "GitHub user accounts can also run automation." :
+  notes.push(authors.user_prs ? "GitHub user accounts can also run automation. Some may belong to maintainers. " + outside :
     "GitHub identified no user accounts among the sampled PR authors.");
   return notes.join(" ");
 }
@@ -425,9 +429,11 @@ function render(data) {
   verdict.textContent = (data.pulse.verdict === "archived" ? "" : "Push activity · ") + data.pulse.verdict.toUpperCase();
   const reasons = document.createElement("span");
   const archived = data.pulse.verdict === "archived";
-  reasons.textContent = archived ? "Read-only" : data.pulse.reasons.map(reason =>
-    reason.includes("commit") ? reason.replace("in the last 30 days", "in 30 days") + " (default branch)" : reason
-  ).join(" · ");
+  reasons.textContent = archived ? "Read-only" : data.pulse.reasons.map(reason => {
+    if (!reason.includes("commit")) return reason;
+    const count = reason.replace(/^(\d+)\+ commits\b/, (_, n) => "At least " + quantity(Number(n), "commit"));
+    return count.replace("in the last 30 days", "in 30 days") + " (default branch)";
+  }).join(" · ");
   banner.replaceChildren(verdict, reasons);
   banner.className = "banner " + data.pulse.verdict;
 
@@ -516,7 +522,8 @@ function renderIssues(data) {
     Math.round(100 * closed / count) + "% (" + closed + " of " + count + ")" : "Unavailable");
   const reasons = closureReasons(data.closed_within_7d_reasons, closed);
   document.getElementById("reason-metric").hidden = !reasons;
-  setText("reason-label", count === 1 ? "Closure reason" : "Reasons for closures within 7 days");
+  setText("reason-label", count === 1 ? "Closure reason" :
+    (closed === 1 ? "Reason for " : "Reasons for ") + quantity(closed, "issue") + " closed within 7 days");
   setText("issue-reasons", reasons);
   document.getElementById("issue-scope").hidden = !count;
   document.getElementById("issue-order").hidden = !data.items_scanned;
@@ -617,6 +624,8 @@ const sections = {
   releases: { label: "release details", topic: "release frequency", render: renderReleases },
 };
 let currentRepo = null;
+// A repeat check can return cached data. Only the server supplies the observation time.
+let lastCheckedRepo = null;
 for (const [key, section] of Object.entries(sections)) {
   section.button = document.getElementById("load-" + key);
   section.result = document.getElementById(key + "-details");
@@ -1362,8 +1371,11 @@ async function request(verifying, key = null) {
         ], ["retry"]]);
         return;
       }
-      showStatus(body.pull_requests.error ? "Showing " + body.repo.full_name + " without merge data." :
-        "Loaded " + body.repo.full_name + ". Push activity is " + body.pulse.verdict + ".", true);
+      const checkedAgain = lastCheckedRepo === currentRepo.toLowerCase();
+      lastCheckedRepo = currentRepo.toLowerCase();
+      setText("summary-check", checkedAgain ? "Checked again" : "Checked");
+      showStatus(body.pull_requests.error ? "Showing " + currentRepo + " without merge data." :
+        "Loaded " + currentRepo + (checkedAgain ? " again" : "") + ". Push activity is " + body.pulse.verdict + ".", true);
       loadAuth(id);
     } else if (body.status === "verified" || body.status === "anonymous") {
       showVerificationResult(body.status);
