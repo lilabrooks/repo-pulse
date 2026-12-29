@@ -50,9 +50,11 @@ A fresh summary normally costs five requests plus redirects. With
 [PRs disabled](0017-disabled-pull-requests.md), it takes three. A
 [temporary closed PR failure](0018-partial-merge-samples.md) preserves
 the other results. Other failures follow the usual recovery flow.
-A truncated sample cannot establish the full activity pattern. Linked
-authors exclude bots and unknown accounts. Draft time counts toward
-time to merge, and an old PR may reenter the sample after an update.
+A truncated sample cannot establish the full activity pattern. The
+linked commit author count excludes bots and unknown accounts. Overall
+PR metrics include all author types. [ADR 0024](0024-pr-author-breakdown.md)
+defines the comparison with PRs opened by user accounts. Draft time counts
+toward time to merge, and an old PR may reenter the sample after an update.
 
 # Rollback / revisit trigger
 

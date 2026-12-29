@@ -2,6 +2,12 @@
 
 ## 2026-12-28
 
+- Clarified the median release interval in the README screenshot
+  description and the merge date exclusions in both PR columns.
+  Updated [ADR 0012](adr/0012-maintenance-analytics.md) to distinguish
+  linked commit authors from the [PR author comparison](adr/0024-pr-author-breakdown.md).
+  Application behavior and ADR statuses are unchanged.
+
 - Accepted [ADR 0024](adr/0024-pr-author-breakdown.md) for comparing
   merge rates and times across all sampled PRs and the subset opened
   by user accounts. [ADR 0003](adr/0003-homepage-to-repo-resolution.md)
