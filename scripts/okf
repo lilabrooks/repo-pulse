@@ -171,7 +171,26 @@ is_meta_file() {
   esac
 }
 
+dependency_error() {
+  if [ "${OKF_HOOK:-}" = "1" ]; then
+    printf '%s\n' '{"decision":"block","reason":"Dependency documentation check failed. Run bash scripts/okf check-stale and check the linked package roles and ADR 0026."}'
+    return 0
+  fi
+  printf 'Check Python dependency documentation and mappings (ADR 0026).\n' >&2
+  return 1
+}
+
 check_stale() {
+  # Repo Pulse extension. Both CI and the two Stop hooks use this entry point.
+  # Run before the log fallback so a log entry cannot hide a stale inventory.
+  if [ -e "$ROOT/scripts/check-dependency-docs.py" ] ||
+     [ -e "$ROOT/requirements.txt" ] || [ -e "$ROOT/requirements-browser.txt" ] ||
+     git -C "$ROOT" cat-file -e "$BASE:requirements.txt" 2>/dev/null; then
+    if ! mapping_pairs | (cd "$ROOT" && python3 scripts/check-dependency-docs.py --base "$BASE"); then
+      dependency_error
+      return $?
+    fi
+  fi
   if [ ! -f "$MAP_FILE" ]; then
     [ "${OKF_HOOK:-}" = "1" ] && exit 0
     printf 'No OKF map found. Add docs/okf-map.yml after install, or okf-map.yml in this source-kit layout.\n'
@@ -196,6 +215,10 @@ check_stale() {
   while IFS= read -r file; do
     [ -n "$file" ] || continue
     is_workflow_file "$file" && continue
+    # These two files have already passed their stricter, per-manifest check.
+    case "$file" in
+      requirements.txt|requirements-browser.txt) continue ;;
+    esac
 
     matched_docs=""
     mapped_doc_changed=0
