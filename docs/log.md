@@ -2,6 +2,11 @@
 
 ## 2026-12-28
 
+- Accepted [ADR 0026](adr/0026-dependency-documentation.md) for validating
+  dependency updates against documented package roles while keeping exact
+  versions in the requirements files.
+  [ADR 0003](adr/0003-homepage-to-repo-resolution.md) remains proposed.
+
 - Reorganized the [README](../README.md) around the dashboard preview,
   quickstart, maintenance questions and recovery actions. Captured separate
   Chromium examples for the PR comparison and expanded issue and release

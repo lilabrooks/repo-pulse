@@ -4,13 +4,15 @@ title: Keep dependency documentation current across routine version updates
 description: Keep exact pins in the requirements files and verify package roles and version changes in local and CI documentation checks.
 tags: [adr, dependencies, ci]
 timestamp: 2026-12-29T03:16:18Z
-status: proposed
+status: accepted
 ---
 
 # Status
 
-Proposed for owner review. This extends [ADR 0001](0001-python-web-stack.md)
-and the documentation check in [ADR 0008](0008-ci-and-repository-security.md).
+Accepted by Lila Brooks on 2026-12-28. The implementation shipped in
+[PR #60](https://github.com/lilabrooks/repo-pulse/pull/60). This extends
+[ADR 0001](0001-python-web-stack.md) and the documentation check in
+[ADR 0008](0008-ci-and-repository-security.md).
 
 # Context
 

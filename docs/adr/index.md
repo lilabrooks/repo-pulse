@@ -25,4 +25,4 @@
 - [0023 Validate published response schemas in offline tests](0023-validate-openapi.md): Validate response schemas with jsonschema in offline tests. Status: accepted.
 - [0024 Compare closed pull requests by author type](0024-pr-author-breakdown.md): Compare the full sample with PRs opened by user accounts. Status: accepted.
 - [0025 Load the server token without executing shell code](0025-safe-token-startup.md): Read a literal token assignment before starting Uvicorn. Status: accepted.
-- [0026 Keep dependency documentation current across routine version updates](0026-dependency-documentation.md): Validate Python pins, documented package roles and links. Status: proposed.
+- [0026 Keep dependency documentation current across routine version updates](0026-dependency-documentation.md): Validate Python pins, documented package roles and links. Status: accepted.
