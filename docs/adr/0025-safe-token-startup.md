@@ -4,14 +4,14 @@ title: Load the server token without executing shell code
 description: Parse a single optional token assignment before starting Uvicorn and reject ambiguous files without echoing input.
 tags: [adr, security, configuration]
 timestamp: 2026-12-29T02:28:26Z
-status: proposed
+status: accepted
 ---
 
 # Status
 
-Proposed for owner review. The owner authorized revisiting the startup
-rule in [ADR 0002](0002-in-memory-ttl-cache.md). Its cache and GitHub
-request policies are unchanged.
+Accepted by Lila Brooks on 2026-12-28. [PR #54](https://github.com/lilabrooks/repo-pulse/pull/54)
+replaced only the shell sourcing step in [ADR 0002](0002-in-memory-ttl-cache.md).
+Its cache and GitHub request policies are unchanged.
 
 # Context
 

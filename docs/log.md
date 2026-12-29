@@ -2,6 +2,11 @@
 
 ## 2026-12-28
 
+- Accepted [ADR 0025](adr/0025-safe-token-startup.md) for loading the server
+  token without executing shell code. The cache policy in
+  [ADR 0002](adr/0002-in-memory-ttl-cache.md) is unchanged.
+  [ADR 0003](adr/0003-homepage-to-repo-resolution.md) remains proposed.
+
 - Aligned the published disabled issue schemas with
   [ADR 0020](adr/0020-issue-and-release-evidence.md) and the existing
   responses. The dashboard checks PR counts and medians before
