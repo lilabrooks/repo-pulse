@@ -56,14 +56,19 @@ class RateLimited(GitHubError):
         now = _response_time(response)
         if response.headers.get("X-RateLimit-Remaining") == "0":
             reset = _positive_seconds(response.headers.get("X-RateLimit-Reset"))
-        minimum = max((reset or 0) - now, delay or 0) or None
-        wait = cooldown.record(secondary, minimum)
+        reset_seconds = max(0, (reset or 0) - now)
+        wait = cooldown.record(secondary, delay, reset_seconds=reset_seconds)
         error = cls(wait, "Authorization" in response.request.headers)
-        # Keep both upstream hints when they explain the actual wait.
-        if wait.secondary == secondary and wait.seconds == (minimum or (60 if secondary else None)):
+        # Keep both hints when they explain the actual wait. A reset does
+        # not replace the secondary fallback when Retry-After is missing.
+        fallback = cooldown.SECONDARY_FALLBACK if secondary else 0
+        minimum = max(reset_seconds, delay or fallback) or None
+        if wait.secondary == secondary and wait.seconds == minimum:
             error.retry_after = delay
-            if reset and reset > now:
+            if reset_seconds:
                 error.reset_at = datetime.fromtimestamp(reset, UTC)
+                if secondary and delay is None:
+                    error.retry_after = fallback
             error.reset_elapsed = bool(reset and reset <= now)
         return error
 

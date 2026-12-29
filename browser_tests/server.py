@@ -265,6 +265,18 @@ class FakeGitHub:
                 headers["Retry-After"] = "75"
                 return httpx.Response(403, headers=headers, json={"message": "Secondary rate limit"})
             return httpx.Response(403, headers=headers)
+        if name in ("combined-long", "combined-fallback"):
+            headers = {}
+            if self.calls[path] == 1:
+                now = int(time.time())
+                headers = {
+                    "Date": formatdate(now, usegmt=True),
+                    "X-RateLimit-Remaining": "0",
+                    "X-RateLimit-Reset": str(now + (600 if name == "combined-long" else 15)),
+                }
+            if name == "combined-long":
+                headers["Retry-After"] = "75"
+            return httpx.Response(403, headers=headers, json={"message": "Secondary rate limit"})
         if name == "clock-skew":
             now = int(time.time()) + 3600
             return httpx.Response(403, headers={
