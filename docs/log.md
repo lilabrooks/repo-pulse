@@ -2,6 +2,71 @@
 
 ## 2026-12-28
 
+- Set the FastAPI version and its OpenAPI assertion to `3.0.0`. Finalized
+  the [release notes](releases/v3.0.0.md) and documented the two HTTP 502
+  codes from [ADR 0022](adr/0022-upstream-diagnostics.md) that strict v2
+  clients must handle. The release introduces no new cache or security
+  policy. ADR 0003 remains proposed.
+- Tested the release candidate in a clean clone with Python 3.15.3 and
+  no token. The README quickstart served health and anonymous status.
+  `/openapi.json` reported API version `3.0.0`. Chromium loaded `psf/requests` by name and
+  GitHub URL, then both maintenance sections. Empty, malformed and
+  non-GitHub inputs made no lookup. A second server reported the occupied
+  port. All 402 offline tests and 22 focused Chromium recovery tests passed.
+
+- Clarified the README so readers can keep partial results visible
+  during a service wait, understand which rate-limit delay doubles and
+  find the [token file syntax](adr/0025-safe-token-startup.md#decision).
+  Application behavior and ADR statuses are unchanged.
+
+- Accepted [ADR 0025](adr/0025-safe-token-startup.md) for loading the server
+  token without executing shell code. The cache policy in
+  [ADR 0002](adr/0002-in-memory-ttl-cache.md) is unchanged.
+  [ADR 0003](adr/0003-homepage-to-repo-resolution.md) remains proposed.
+
+- Aligned the published disabled issue schemas with
+  [ADR 0020](adr/0020-issue-and-release-evidence.md) and the existing
+  responses. The dashboard checks PR counts and medians before
+  displaying them. Inconsistent author figures leave the overall
+  metrics visible. Added regression coverage for dropped connections
+  during metadata lookup and prepared [draft v3.0.0 notes](releases/v3.0.0.md).
+  The published version and API version label remain unchanged.
+  CodeQL flagged unescaped dots in the new browser assertion. Escaped
+  the hostname and added an exact check of the connection guidance.
+
+- Fixed combined primary and secondary rate limits under
+  [ADR 0011](adr/0011-recovery-policy.md). Three regression cases
+  reproduced an inflated second wait or a shortened fallback. The
+  server now enforces the longer deadline without counting the primary
+  reset toward the next secondary delay. Chromium confirmed 600 then
+  150 seconds with both hints, and 60 then 120 without a secondary delay.
+
+- Proposed [ADR 0025](adr/0025-safe-token-startup.md) for the owner-authorized
+  revision of [ADR 0002](adr/0002-in-memory-ttl-cache.md)'s file loading
+  rule. `make run` reads a literal token assignment and stops on invalid
+  input without echoing it. The cache and API error contracts are unchanged.
+
+- Clarified the median release interval in the README screenshot
+  description and the merge date exclusions in both PR columns.
+  Updated [ADR 0012](adr/0012-maintenance-analytics.md) to distinguish
+  linked commit authors from the [PR author comparison](adr/0024-pr-author-breakdown.md).
+  Application behavior and ADR statuses are unchanged.
+
+- Accepted [ADR 0024](adr/0024-pr-author-breakdown.md) for comparing
+  merge rates and times across all sampled PRs and the subset opened
+  by user accounts. [ADR 0003](adr/0003-homepage-to-repo-resolution.md)
+  remains proposed.
+
+- Proposed [ADR 0024](adr/0024-pr-author-breakdown.md) for comparing
+  all closed PRs with those opened by user accounts. Added aggregate
+  counts and merge times to the summary, OpenAPI and dashboard. In
+  Chromium, a simulated sample with 40 bot PRs showed a 10-minute
+  overall median and a 20-day median across three user-account merges.
+  The lookup still used five GitHub requests. The first browser run
+  collected the previous label for an empty group while the mobile
+  wording changed to “No data”, causing one assertion to fail. With
+  the final wording in place, all 191 browser and 365 offline tests passed.
+
 - Clarified the README’s recovery steps for anonymous access, token
   permissions, single sign-on and unexpected token verification responses.
   Updated [ADR 0001](adr/0001-python-web-stack.md) to list the test-only
@@ -16,7 +81,7 @@
 - Proposed [ADR 0023](adr/0023-validate-openapi.md) for the pinned
   jsonschema test dependency. Constrained OpenAPI recovery variants and
   documented cache and retry headers without changing runtime responses.
-  Added [unreleased notes](releases/unreleased.md) and refreshed four
+  Added [unreleased notes](releases/v3.0.0.md) and refreshed four
   README screenshots. The published release and version are unchanged.
 - The integrated build passed 359 offline tests and 184 Chromium tests
   in a fresh Python 3.14 environment. Checked 22 response schemas and 29

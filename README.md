@@ -64,7 +64,7 @@ In this example, 42 of the last 50 closed PRs by update time merged,
 yet one open PR has gone 47 days without an update. Check the date range
 and sample size before drawing conclusions.
 
-![Pull requests and optional details show 42 merges, a six-day median issue closure time and a 30-day median interval between releases](docs/images/maintenance.jpg)
+![42 of 50 PRs merged overall, including 31 of 38 opened by user accounts. The median time to close an issue was six days. The median interval between stable releases was 30 days.](docs/images/maintenance.jpg)
 
 - **Commit activity** shows the distribution of default-branch commit dates.
   Each bar covers 24 hours. A **+** means more commits exist beyond the
@@ -87,10 +87,18 @@ and sample size before drawing conclusions.
 - **Time to merge** uses up to 50 closed PRs ordered by their last update.
   The median runs from creation to merge, including draft time. PRs closed
   without merging count toward the sample but don't affect the median.
-  Repo Pulse counts merges dated before PR creation separately and
-  excludes them from the statistics.
-  The merge percentage uses the sampled closed PRs as its denominator.
+  Both columns exclude PRs with merge dates in the future or before
+  PR creation. Repo Pulse reports each exclusion count separately.
+  The merge percentage uses the remaining closed PRs in each column.
   Neither measure tells you how quickly a reviewer first responded.
+- Compare **All authors** with **User accounts** to see how automated
+  updates may affect merge rates and times. In the screenshot, 10 bot
+  PRs and two PRs with unknown author types count only in the overall
+  figures. The other 38 count in both columns. GitHub user accounts
+  can also run automation.
+  If only the author counts disagree, the dashboard hides the comparison.
+  If the overall figures disagree, it hides the closed PR metrics. Open
+  PRs and other maintenance details remain available.
 
 If a repository disables pull requests, Repo Pulse skips both PR lists.
 It still shows commits and releases. The combined open item count cannot
@@ -157,8 +165,9 @@ If **Token invalid** interrupted an issue or release lookup, follow
 ### Initial setup
 
 1. Stop the server. If you don't have a `.env` file, copy [`.env.example`](.env.example)
-   to `.env` in the project root. Set `GITHUB_TOKEN` in that file. Keep the
-   token out of Git and the dashboard.
+   to `.env` in the project root. Replace `value` in `GITHUB_TOKEN=value`
+   with your token. Leave no spaces around `=`. Keep the token out of Git
+   and the dashboard.
 2. Restart with `make run` and reload the page. **Token configured** means
    the server found a value. A cached lookup can also show this badge.
 3. Select **Verify token**. **Token verified** means GitHub accepted the
@@ -168,6 +177,14 @@ If **Token invalid** interrupted an issue or release lookup, follow
 You can export `GITHUB_TOKEN` in your shell instead. With `make run`,
 **even a blank assignment in `.env` overrides the shell**. For **Anonymous**
 access, clear both values, restart and reload.
+
+**If startup says “Cannot load .env”**, check that the file is readable,
+saved as UTF-8 and contains at most one token assignment. Blank lines and
+full-line comments are fine. Remove other settings, inline comments and
+shell expressions. Check the [token file syntax](docs/adr/0025-safe-token-startup.md#decision)
+for allowed characters, quotes and the optional `export` prefix. Run
+`make run` again. The launcher reads the file as data and stops before
+opening the dashboard if it cannot load it safely.
 
 ## Error recovery
 
@@ -246,6 +263,13 @@ only the failed request. Repo Pulse never retries automatically.
 
 <img src="docs/images/rate-limit.jpg" width="736" alt="Secondary rate limit with 75 seconds remaining, a local retry time and disabled request buttons">
 
+If GitHub gives no timing for a secondary limit, Repo Pulse starts
+with a one-minute secondary delay.
+Each consecutive secondary limit doubles the previous secondary delay
+up to 15 minutes. Repo Pulse always honors longer waits from GitHub.
+A later primary reset can extend the current countdown without
+increasing the next secondary delay.
+
 A rate limit from an earlier lookup still applies if you edit the
 repository address or verify a token while that lookup is in progress.
 Once the wait ends, follow the action for your latest request.
@@ -273,10 +297,7 @@ select the action for the failed request once.
 <details>
 <summary>Screenshot · GitHub keeps limiting requests after three retries</summary>
 
-Without timing from GitHub, the first secondary wait is one minute.
-Repeated limits double the wait up to 15 minutes. Longer GitHub waits
-take precedence. The screenshot shows a repository lookup after the
-third failed retry.
+The screenshot shows a repository lookup after the third failed retry.
 
 <img src="docs/images/repeated-rate-limit.jpg" width="375" alt="The stop message shows 24 seconds remaining and asks the user to investigate traffic before another lookup">
 
@@ -312,6 +333,10 @@ connection failure or GitHub server error affects only the closed PR
 sample. You can still read the other cards. Select **See recovery steps**
 to jump to the affected card. Invalid tokens, access failures and rate
 limits still block the whole summary.
+
+**Keep the dashboard tab open during a service wait.** Repo Pulse doesn't cache
+partial results. Reloading clears the cards, and repeating the lookup
+before the countdown ends can return HTTP 502.
 
 <img src="docs/images/partial-results.jpg" width="736" alt="A 35-second wait appears above the usable summary. Only the median PR merge time is unavailable among the four indicators.">
 
@@ -382,10 +407,10 @@ curl http://localhost:8000/api/maintenance/psf/requests/issues
 curl http://localhost:8000/api/maintenance/psf/requests/releases
 ```
 
-See the [v2.0.0 release notes](docs/releases/v2.0.0.md#breaking-api-changes)
-for changes since v1. For later changes, see the
-[unreleased notes](docs/releases/unreleased.md) and
-[current API reference](docs/specs/api.md).
+Repo Pulse v3.0.0 adds two HTTP 502 error codes and changes how
+`make run` reads token files. See the [upgrade notes](docs/releases/v3.0.0.md#before-upgrading)
+and [API reference](docs/specs/api.md). If you're upgrading from v1,
+also review the [v2.0.0 changes](docs/releases/v2.0.0.md#breaking-api-changes).
 
 With the server running, open the [interactive API docs](http://localhost:8000/docs)
 and expand **GET /api/repo/{owner}/{repo}**. Under **Responses**, compare

@@ -129,6 +129,49 @@ function renderActivity(activity) {
     " and " + quantity(authors.unlinked_commits, "unlinked commit") + "." : "");
 }
 
+function usableMergeGroup(total, merged, median) {
+  return Number.isInteger(total) && total >= 0 && total <= 50 &&
+    Number.isInteger(merged) && merged >= 0 && merged <= total &&
+    (merged ? Number.isFinite(median) && median >= 0 : median === null);
+}
+
+function usablePrSample(pulls) {
+  return usableMergeGroup(pulls.sample_size, pulls.merged, pulls.median_merge_seconds) &&
+    pulls.closed_unmerged === pulls.sample_size - pulls.merged;
+}
+
+function usablePrAuthors(pulls) {
+  const authors = pulls.author_breakdown;
+  return authors && usableMergeGroup(authors.user_prs, authors.user_merged, authors.user_median_merge_seconds) &&
+    Number.isInteger(authors.bot_prs) && authors.bot_prs >= 0 &&
+    Number.isInteger(authors.unknown_prs) && authors.unknown_prs >= 0 &&
+    authors.user_prs + authors.bot_prs + authors.unknown_prs === pulls.sample_size &&
+    authors.user_merged <= pulls.merged && authors.user_prs - authors.user_merged <= pulls.closed_unmerged;
+}
+
+function renderPrAuthors(pulls, available) {
+  const comparison = document.getElementById("pr-author-breakdown");
+  const authors = pulls.author_breakdown;
+  const hasSample = available && pulls.sample_size > 0;
+  const inconsistent = hasSample && !usablePrAuthors(pulls);
+  comparison.hidden = !hasSample || inconsistent;
+  document.getElementById("pr-comparison-unavailable").hidden = !inconsistent;
+  if (comparison.hidden) return;
+
+  function showGroup(group, total, merged, seconds) {
+    setText("pr-" + group + "-merged", total ?
+      merged + " of " + total + " (" + Math.round(100 * merged / total) + "%)" : "No PRs");
+    const median = !total ? "No data" : !merged ? "No merges" :
+      duration(seconds) + (merged === 1 ? " · Limited evidence" : "");
+    setText("pr-" + group + "-median", median);
+  }
+  showGroup("all", pulls.sample_size, pulls.merged, pulls.median_merge_seconds);
+  showGroup("user", authors.user_prs, authors.user_merged, authors.user_median_merge_seconds);
+  setText("pr-author-counts", (pulls.partial ? "Partial sample · " : "") +
+    quantity(authors.bot_prs, "bot PR") + " · " + quantity(authors.unknown_prs, "PR") +
+    " with unknown author type");
+}
+
 function renderPullRequests(issues, pulls) {
   const disabled = pulls.enabled === false;
   const issuesDisabled = issues.enabled === false;
@@ -136,6 +179,8 @@ function renderPullRequests(issues, pulls) {
   partialSummary.hidden = !pulls.error;
   document.getElementById("prs-disabled").hidden = !disabled;
   document.getElementById("pr-summary").hidden = disabled;
+  const available = !disabled && !pulls.error && usablePrSample(pulls);
+  renderPrAuthors(pulls, available);
   setText("stat-issues", issuesDisabled ? "Disabled" :
     issues.open_issues === null ? "Unavailable" : issues.open_issues.toLocaleString());
   const notes = [];
@@ -161,14 +206,15 @@ function renderPullRequests(issues, pulls) {
   document.getElementById("inactivity-note").hidden = issues.open_prs === 0;
   const notice = document.getElementById("pr-recovery");
   notice.hidden = !pulls.error;
-  document.getElementById("closed-metrics").hidden = Boolean(pulls.error);
-  document.getElementById("merge-note").hidden = pulls.median_merge_seconds == null;
-  if (pulls.error) {
+  document.getElementById("closed-metrics").hidden = !available;
+  document.getElementById("merge-note").hidden = !available || !pulls.merged;
+  if (!available) {
     setText("merge-time", "Unavailable");
     setText("merge-basis", "");
     setText("pr-sample", "Closed PRs unavailable");
     setText("merge-range", "");
-    setText("pr-excluded", "");
+    setText("pr-excluded", pulls.error ? "" : "The merge figures are inconsistent.");
+    if (!pulls.error) return;
     if (pulls.error === "github_certificate") {
       setText("pr-diagnosis", "Certificate verification failed. " + certificateChecks.join(" "));
       setText("pr-next", "After correcting the problem, select Check pulse to refresh the summary.");
@@ -194,8 +240,8 @@ function renderPullRequests(issues, pulls) {
   setText("pr-merged", pulls.merged);
   setText("pr-unmerged", pulls.closed_unmerged);
   setText("merge-rate", pulls.sample_size ? Math.round(100 * pulls.merged / pulls.sample_size) + "%" : "");
-  setText("merge-time", !pulls.merged ? (pulls.partial ? "Unavailable" : "No merges") :
-    pulls.median_merge_seconds == null ? "Unavailable" : duration(pulls.median_merge_seconds));
+  setText("merge-time", pulls.merged ? duration(pulls.median_merge_seconds) :
+    pulls.partial ? "Unavailable" : "No merges");
   const basis = [];
   if (pulls.sample_size) basis.push(quantity(pulls.merged, "merge") + " from " + quantity(pulls.sample_size, "closed PR"));
   if (pulls.partial) basis.push("Partial sample");

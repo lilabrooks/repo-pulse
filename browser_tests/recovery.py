@@ -349,6 +349,31 @@ def test_rate_limit_guidance(browser, mode, name):
                 expect(page.locator("#countdown")).to_have_text("1:00")
 
 
+@pytest.mark.parametrize("name, waits", [
+    ("combined-long", (600, 150)),
+    ("combined-fallback", (60, 120)),
+])
+def test_combined_limit_countdown_tracks_secondary_retries(browser, name, waits):
+    with dashboard(browser, "valid") as (page, fake):
+        freeze_clock(page)
+        for attempt, seconds in enumerate(waits, start=1):
+            with page.expect_response(f"**/api/repo/octo/{name}") as result:
+                if attempt == 1:
+                    lookup(page, name)
+                else:
+                    page.locator("#retry").click()
+            assert result.value.status == 503
+            assert result.value.json()["retry_after_seconds"] == int(result.value.headers["retry-after"]) == seconds
+            recovery(page, "secondary rate limit", "retry")
+            expect(page.locator("#countdown")).to_have_text(f"{seconds // 60}:{seconds % 60:02}")
+            advance(page, fake, seconds - 1)
+            expect(page.locator("#retry")).to_be_disabled()
+            expect(page.locator("#countdown")).to_have_text("0:01")
+            advance(page, fake, 1)
+            expect(page.locator("#retry")).to_be_enabled()
+            assert fake.calls == {f"/repos/octo/{name}": attempt}
+
+
 def test_primary_wait_uses_github_clock_and_manual_retry(browser):
     with dashboard(browser, "valid") as (page, fake):
         freeze_clock(page)
@@ -1171,6 +1196,27 @@ def test_upstream_recovery(browser, operation, path, occurrence, failure, title,
             expect(page.locator("#closed-metrics")).to_be_visible()
 
 
+def test_metadata_disconnect_recovers_without_token_repair(browser):
+    with dashboard(browser, "valid") as (page, fake):
+        path = "/repos/octo/analytics"
+        fake.failures[path, 1] = "disconnect"
+        with page.expect_response("**/api/repo/octo/analytics") as failed:
+            lookup(page, "analytics")
+        assert failed.value.status == 502
+        assert failed.value.json()["code"] == "github_connection"
+        recovery(page, "Check your connection", r"api\.github\.com")
+        expect(page.locator("#recovery-steps li").first).to_have_text(
+            "Confirm your internet connection and network access to api.github.com."
+        )
+        expect(page.locator("#token-settings")).to_be_hidden()
+        expect(page.locator("#dashboard")).to_be_hidden()
+        assert fake.calls.total() == 1
+        page.locator("#retry").click()
+        expect(page.locator("#closed-metrics")).to_be_visible()
+        expect(page.locator("#recovery")).to_be_hidden()
+        assert fake.calls[path] == 2 and fake.calls["/user"] == 0
+
+
 def test_possible_temporary_block_does_not_require_replacing_token(browser):
     with dashboard(browser, "denied") as (page, fake):
         page.locator("#verify-token").click()
@@ -1248,6 +1294,127 @@ def test_maintenance_analytics_on_mobile(browser):
         expect(page.locator("#pr-unmerged")).to_have_text("8")
         expect(page.locator("#merge-time")).to_have_text("2.5 days")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert fake.calls.total() == 5
+
+
+def test_pr_author_breakdown_compares_the_same_closed_sample(browser):
+    with dashboard(browser) as (page, fake):
+        lookup(page, "evidence-bots")
+        table = page.get_by_role("table", name="Closed PRs by author type")
+        expect(table).to_be_visible()
+        expect(table.get_by_role("columnheader")).to_have_text(["Closed PRs", "All authors", "User accounts"])
+        expect(table.get_by_role("rowheader")).to_have_text(["Merged", "Median time to merge"])
+        expect(page.locator("#pr-all-merged")).to_have_text("43 of 50 (86%)")
+        expect(page.locator("#pr-user-merged")).to_have_text("3 of 10 (30%)")
+        expect(page.locator("#pr-all-median")).to_have_text("10 minutes")
+        expect(page.locator("#pr-user-median")).to_have_text("20 days")
+        expect(page.locator("#pr-author-counts")).to_have_text("40 bot PRs · 0 PRs with unknown author type")
+        expect(page.locator("#pr-author-note")).to_contain_text("user accounts can also run automation")
+        expect(page.locator("#merge-time")).to_have_text("10 minutes")
+        expect(page.locator("#merge-rate")).to_have_text("86%")
+        assert fake.calls.total() == 5
+
+
+def test_pr_author_breakdown_marks_exclusions_and_limited_evidence_on_mobile(browser):
+    with dashboard(browser) as (page, _):
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.emulate_media(color_scheme="dark")
+        lookup(page, "evidence-mixed-authors")
+        expect(page.locator("#pr-all-merged")).to_have_text("3 of 4 (75%)")
+        expect(page.locator("#pr-user-merged")).to_have_text("1 of 2 (50%)")
+        expect(page.locator("#pr-all-median")).to_have_text("1 day")
+        expect(page.locator("#pr-user-median")).to_have_text("Under a minute · Limited evidence")
+        expect(page.locator("#pr-author-counts")).to_have_text(
+            "Partial sample · 1 bot PR · 1 PR with unknown author type")
+        expect(page.locator("#pr-excluded")).to_contain_text("Excluded 1 future-dated merge")
+        expect(page.locator("#pr-excluded")).to_contain_text("Excluded 1 PR with a merge date before creation")
+        assert page.locator("#pr-author-breakdown").evaluate("box => box.scrollWidth <= box.clientWidth")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_pr_author_breakdown_distinguishes_no_user_prs_from_no_user_merges(browser):
+    with dashboard(browser) as (page, _):
+        lookup(page, "evidence-only-bots")
+        expect(page.locator("#pr-user-merged")).to_have_text("No PRs")
+        expect(page.locator("#pr-user-median")).to_have_text("No data")
+        expect(page.locator("#pr-all-merged")).to_have_text("2 of 2 (100%)")
+        lookup(page, "evidence-user-no-merges")
+        expect(page.locator("#pr-user-merged")).to_have_text("0 of 1 (0%)")
+        expect(page.locator("#pr-user-median")).to_have_text("No merges")
+        expect(page.locator("#pr-all-median")).to_have_text("1 day · Limited evidence")
+
+
+@pytest.mark.parametrize("name", ["empty", "evidence-filtered", "evidence-disabled", "evidence-disconnect"])
+def test_pr_author_breakdown_disappears_without_a_usable_sample(browser, name):
+    with dashboard(browser) as (page, fake):
+        lookup(page, "analytics")
+        comparison = page.locator("#pr-author-breakdown")
+        expect(comparison).to_be_visible()
+        expect(page.locator("#pr-user-merged")).to_have_text("31 of 38 (82%)")
+        lookup(page, name)
+        expect(page.locator("#repo-name")).to_have_text("octo/" + name)
+        expect(page.locator("#dashboard")).to_be_visible()
+        expect(comparison).to_be_hidden()
+        before = fake.calls.total()
+        lookup(page, "analytics")
+        expect(comparison).to_be_visible()
+        expect(page.locator("#pr-user-merged")).to_have_text("31 of 38 (82%)")
+        assert fake.calls.total() == before
+
+
+@pytest.mark.parametrize("invalid", [
+    {"merged": 51}, {"closed_unmerged": 7}, {"median_merge_seconds": None},
+    {"author_breakdown": {"user_prs": 1, "bot_prs": 49, "unknown_prs": 0, "user_merged": 2}},
+    {"author_breakdown": {"user_prs": 45, "bot_prs": 3, "user_merged": 43}},
+    {"author_breakdown": {"bot_prs": 9}},
+    {"author_breakdown": {"user_merged": 29}},  # 9 unmerged user PRs exceed the total of 8.
+    {"author_breakdown": {"user_median_merge_seconds": None}},
+])
+def test_inconsistent_merge_data_preserves_independent_metrics(browser, invalid):
+    with dashboard(browser) as (page, fake):
+        page.set_viewport_size({"width": 320, "height": 720})
+        lookup(page, "analytics")
+        comparison = page.locator("#pr-author-breakdown")
+        expect(comparison).to_be_visible()
+
+        def corrupt(route):
+            body = route.fetch().json()
+            sample = body["pull_requests"]
+            if "author_breakdown" in invalid:
+                sample["author_breakdown"].update(invalid["author_breakdown"])
+            else:
+                sample.update(invalid)
+            route.fulfill(json=body)
+
+        page.route("**/api/repo/octo/analytics", corrupt, times=1)
+        lookup(page, "analytics")
+        note = page.locator("#pr-comparison-unavailable")
+        if "author_breakdown" in invalid:
+            expect(note).to_be_visible()
+            expect(note).to_contain_text("inconsistent")
+            expect(page.locator("#merge-time")).to_have_text("2.5 days")
+            expect(page.locator("#merge-rate")).to_have_text("84%")
+        else:
+            expect(page.locator("#pr-sample")).to_have_text("Closed PRs unavailable")
+            expect(page.locator("#pr-excluded")).to_contain_text("inconsistent")
+            expect(page.locator("#closed-metrics")).to_be_hidden()
+            expect(page.locator("#merge-time")).to_have_text("Unavailable")
+            expect(page.locator("#merge-basis")).to_be_empty()
+            expect(page.locator("#merge-range")).to_be_empty()
+            expect(note).to_be_hidden()
+        expect(comparison).to_be_hidden()
+        expect(page.locator("#pr-recovery")).to_be_hidden()
+        expect(page.locator("#stat-prs")).to_have_text("24")
+        expect(page.locator("#stat-issues")).to_have_text("142")
+        expect(page.locator("#commit-chart")).to_be_visible()
+        expect(page.locator("#load-issues")).to_be_enabled()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+        lookup(page, "analytics")
+        expect(comparison).to_be_visible()
+        expect(note).to_be_hidden()
+        expect(page.locator("#pr-user-merged")).to_have_text("31 of 38 (82%)")
+        expect(page.locator("#merge-rate")).to_have_text("84%")
         assert fake.calls.total() == 5
 
 

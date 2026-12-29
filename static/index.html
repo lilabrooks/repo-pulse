@@ -166,6 +166,28 @@
           <p class="label" id="inactivity-note">Time since the least recently updated PR changed. A single draft can set this value.</p>
         </div>
       </div>
+      <p id="pr-comparison-unavailable" class="label" hidden>Author comparison unavailable. The figures are inconsistent.</p>
+      <div id="pr-author-breakdown" hidden>
+        <table aria-label="Closed PRs by author type" aria-describedby="pr-author-counts pr-author-note">
+          <thead>
+            <tr><th scope="col">Closed PRs</th><th scope="col">All authors</th><th scope="col">User accounts</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Merged</th>
+              <td id="pr-all-merged"></td>
+              <td id="pr-user-merged"></td>
+            </tr>
+            <tr>
+              <th scope="row">Median time to merge</th>
+              <td id="pr-all-median"></td>
+              <td id="pr-user-median"></td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="label" id="pr-author-counts"></p>
+        <p class="label" id="pr-author-note">GitHub user accounts can also run automation.</p>
+      </div>
     </section>
 
     <section id="maintenance" aria-labelledby="maintenance-title">

@@ -13,8 +13,12 @@ deciders: [Lila Brooks]
 The backend exposes a small JSON API consumed by the static dashboard. This spec is the contract; the frontend and tests depend on it.
 
 The interactive reference at `/docs` uses the running server's
-`/openapi.json`. The version label remains `2.0.0` until the next release.
-See [unreleased changes](../releases/unreleased.md). For the tagged behavior, see the [v2.0.0 compatibility notes](../releases/v2.0.0.md#breaking-api-changes).
+`/openapi.json`, which reports API version `3.0.0`. The HTTP 502 error
+codes now include `github_certificate` and `github_restricted`. Clients
+that validate the v2 enum need to update it. For unknown codes, use
+the HTTP status and returned `detail` without assuming a token failure
+or retrying automatically. See the [v3.0.0 upgrade notes](../releases/v3.0.0.md#before-upgrading)
+and [v2.0.0 compatibility notes](../releases/v2.0.0.md#breaking-api-changes).
 
 Under **GET /api/repo/{owner}/{repo}**, compare the three HTTP 200
 examples. The `pull_requests` schema distinguishes a sample, a disabled
@@ -50,6 +54,12 @@ Liveness check. Always returns HTTP 200 with:
 ```
 
 ## GET /api/auth/status
+
+With `make run`, the [startup loader](../adr/0025-safe-token-startup.md)
+applies the optional file assignment before FastAPI starts. An explicit
+blank overrides the shell. An absent assignment preserves it. Invalid
+file syntax stops startup with a fixed message. Token validity remains a
+separate check.
 
 Return `{"status":"configured"}` when the server has a nonempty `GITHUB_TOKEN`,
 or `{"status":"anonymous"}` otherwise. This is a local configuration check.
@@ -103,7 +113,11 @@ Fetches the repository from the GitHub REST API v3 and returns a normalized summ
     "sample_size": 12, "merged": 9, "closed_unmerged": 3,
     "median_merge_seconds": 5400, "partial": false, "excluded": 0,
     "first_merge_at": "2026-03-20T12:00:00+00:00",
-    "last_merge_at": "2026-07-06T14:00:00+00:00"
+    "last_merge_at": "2026-07-06T14:00:00+00:00",
+    "author_breakdown": {
+      "bot_prs": 5, "unknown_prs": 1, "user_prs": 6,
+      "user_merged": 3, "user_median_merge_seconds": 86400
+    }
   },
   "release": {"tag": "v1.2.3", "name": "One point two three", "published_at": "2026-06-30T12:00:00Z", "age_days": 9},
   "activity": {
@@ -190,6 +204,18 @@ See [ADR 0014](../adr/0014-analytics-evidence.md).
   include `inverted` only for a nonzero count of merges before creation.
   Set `pull_requests.partial`
   if any merges were excluded or GitHub indicates another page.
+- Include [`pull_requests.author_breakdown`](../adr/0024-pr-author-breakdown.md)
+  on every available sample, even an empty one. Omit it when PRs are
+  disabled or the closed PR request fails. After the same date exclusions,
+  count each PR once by the opening account's `user.type`, including PRs
+  closed without merging. Count `Bot` in `bot_prs`, `User` in `user_prs`
+  and missing, malformed or other types in `unknown_prs`. The three counts
+  sum to `sample_size`. A User account can run automation.
+- For PRs opened by User accounts, report how many merged in `user_merged`
+  and the median creation-to-merge time in `user_median_merge_seconds`.
+  Return `null` for this median when none merged. Clients can calculate a
+  merge percentage from `user_merged / user_prs` only when `user_prs` is
+  positive. The overall merge metrics still cover all account types.
 - Set `since` and `until` on the commit request. Exclude committer dates
   at or before the start of the 30-day window or after `fetched_at` from
   both activity and participation. Count these rows in `commits_excluded`.
@@ -274,8 +300,12 @@ three unsuccessful manual retries. Double the preceding secondary wait up to 900
 seconds, always honoring a longer GitHub delay. Concurrent failures within
 the same wait count once. When primary and secondary limits overlap,
 return secondary guidance with the longest remaining wait in either arrival
-order. A longer primary delay preserves the stop instruction and does not
-increase the next secondary backoff. A failed closed PR request preserves the streak
+order or when a single response contains both hints. A primary reset
+preserves the stop instruction and never enters secondary backoff history.
+For example, a 600-second reset and a secondary `Retry-After: 75` give a
+600-second wait. Another 75-second throttle at expiry gives 150 seconds.
+Without a usable secondary delay, even a reset in 15 seconds leaves the
+60-second fallback in force. A failed closed PR request preserves the streak
 even though the available summary returns HTTP 200. A successful fresh
 operation clears the streak, as do 15 idle minutes after expiry.
 A primary-only limit after expiry interrupts the sequence of consecutive
@@ -299,7 +329,7 @@ from an invalid token without matching message text.
 | Request to GitHub timed out | 504 | `github_timeout` | Check GitHub Status and try again later. |
 | TLS certificate verification failed | 502 | `github_certificate` | Check the clock and trusted authorities. Keep TLS verification on. |
 | Upstream HTTP 451 | 502 | `github_restricted` | Check access policy with an administrator. Do not suggest retries or infer repository visibility. |
-| Other transport error reaching GitHub | 502 | `github_connection` | Check the network connection to `api.github.com` and try again. |
+| Dropped metadata connection or other transport error reaching GitHub | 502 | `github_connection` | Check the network connection to `api.github.com` and try again. |
 | Unexpected HTTP response, invalid JSON or unusable summary | 502 | `github_response` | Check GitHub Status, confirm the public repository URL for a lookup and try again. |
 
 The [closed PR exception](#maintenance-analytics) applies only to its
@@ -378,7 +408,11 @@ name and aggregate values. See [ADR 0013](../adr/0013-optional-maintenance-detai
 ```
 
 If GitHub reports issues disabled, skip the list request. Return
-`enabled: false`, zero counts and a null median. Otherwise request up to
+`enabled: false`, zero counts, null event dates and a null median. Omit
+`inverted` and set both `has_more` and `partial` to false. In the summary,
+`open_issues` must be null while available PR counts remain independent.
+
+For an enabled tracker, request up to
 100 [closed items](https://docs.github.com/en/rest/issues/issues#list-repository-issues)
 ordered by most recent update. Exclude every row containing `pull_request`
 before counting issues. Report all rows examined in `items_scanned` and

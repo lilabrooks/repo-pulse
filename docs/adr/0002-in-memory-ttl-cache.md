@@ -24,7 +24,12 @@ Unauthenticated GitHub REST calls are limited to 60 requests/hour per IP. A fres
   `owner/repo`. The [optional maintenance sections](0013-optional-maintenance-details.md)
   use `owner/repo/issues` and `owner/repo/releases`. Each entry has its
   own 300-second TTL. Tests can supply the time to control expiry.
-- Support an optional `GITHUB_TOKEN` environment variable (a personal access token shares the [user’s 5,000 requests per hour](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)). The token is attached as a Bearer header at client construction, documented in a committed `.env.example`, and never tracked: `.env` and `.env.*` are git-ignored (with `!.env.example` kept trackable), per the security guardrail. `make run` sources `.env` when present, so the copy-and-fill flow documented in `.env.example` reaches the server environment; an invalid token maps to HTTP 502 with guidance instead of an unhandled 500.
+- Support an optional `GITHUB_TOKEN` environment variable (a personal access token shares the [user’s 5,000 requests per hour](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)). The token is attached as a Bearer header at client construction, documented in a committed `.env.example`, and never tracked: `.env` and `.env.*` are git-ignored (with `!.env.example` kept trackable), per the security guardrail.
+
+Under [ADR 0025](0025-safe-token-startup.md), `make run` now reads a literal
+token assignment without executing shell code. FastAPI still reads the token
+from the environment and returns HTTP 502 with guidance for an invalid
+token. The cache policy is unchanged.
 
 Alternatives considered:
 

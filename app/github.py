@@ -56,14 +56,19 @@ class RateLimited(GitHubError):
         now = _response_time(response)
         if response.headers.get("X-RateLimit-Remaining") == "0":
             reset = _positive_seconds(response.headers.get("X-RateLimit-Reset"))
-        minimum = max((reset or 0) - now, delay or 0) or None
-        wait = cooldown.record(secondary, minimum)
+        reset_seconds = max(0, (reset or 0) - now)
+        wait = cooldown.record(secondary, delay, reset_seconds=reset_seconds)
         error = cls(wait, "Authorization" in response.request.headers)
-        # Keep both upstream hints when they explain the actual wait.
-        if wait.secondary == secondary and wait.seconds == (minimum or (60 if secondary else None)):
+        # Keep both hints when they explain the actual wait. A reset does
+        # not replace the secondary fallback when Retry-After is missing.
+        fallback = cooldown.SECONDARY_FALLBACK if secondary else 0
+        minimum = max(reset_seconds, delay or fallback) or None
+        if wait.secondary == secondary and wait.seconds == minimum:
             error.retry_after = delay
-            if reset and reset > now:
+            if reset_seconds:
                 error.reset_at = datetime.fromtimestamp(reset, UTC)
+                if secondary and delay is None:
+                    error.retry_after = fallback
             error.reset_elapsed = bool(reset and reset <= now)
         return error
 
@@ -393,6 +398,9 @@ def _closed_prs(
     )
     rows = _page(_checked(response, "Pull requests"), CLOSED_PR_LIMIT)
     durations = []
+    user_durations = []
+    user_prs = 0
+    bot_prs = 0
     dates = []
     excluded = 0
     inverted = 0
@@ -400,17 +408,27 @@ def _closed_prs(
         if "merged_at" not in row:
             raise UnexpectedResponse()
         merged = _timestamp(row["merged_at"])
-        if merged is None:
-            continue
-        created = _timestamp(row.get("created_at"))
-        if created is None:
-            raise UnexpectedResponse()
-        if merged < created or merged > now:
-            excluded += 1
-            inverted += int(merged < created)
-            continue
-        dates.append(merged)
-        durations.append((merged - created).total_seconds())
+        duration = None
+        if merged is not None:
+            created = _timestamp(row.get("created_at"))
+            if created is None:
+                raise UnexpectedResponse()
+            if merged < created or merged > now:
+                excluded += 1
+                inverted += int(merged < created)
+                continue
+            dates.append(merged)
+            duration = (merged - created).total_seconds()
+            durations.append(duration)
+
+        author = row.get("user")
+        kind = author.get("type") if isinstance(author, dict) else None
+        if kind == "User":
+            user_prs += 1
+            if duration is not None:
+                user_durations.append(duration)
+        elif kind == "Bot":
+            bot_prs += 1
     first, last = _date_range(dates)
     sample_size = len(rows) - excluded
     return {
@@ -421,6 +439,13 @@ def _closed_prs(
         "merged": len(durations),
         "closed_unmerged": sample_size - len(durations),
         "median_merge_seconds": median(durations) if durations else None,
+        "author_breakdown": {
+            "bot_prs": bot_prs,
+            "user_prs": user_prs,
+            "unknown_prs": sample_size - bot_prs - user_prs,
+            "user_merged": len(user_durations),
+            "user_median_merge_seconds": median(user_durations) if user_durations else None,
+        },
         "first_merge_at": first,
         "last_merge_at": last,
     }

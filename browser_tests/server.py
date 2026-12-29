@@ -81,7 +81,8 @@ def _activity_response(tail, request, busy):
                                   headers={"Link": f'<{request.url}&page=24>; rel="last"'})
         return httpx.Response(200, json=[
             {"created_at": ago(i + 2.5), "merged_at": ago(i) if i % 6 else None,
-             "closed_at": ago(i)}
+             "closed_at": ago(i),
+             "user": {"type": "Bot" if i <= 10 else "User"} if i <= 48 else None}
             for i in range(1, 51)
         ], headers={"Link": f'<{request.url}&page=2>; rel="next"'} if busy else {})
     assert tail == ["commits"]
@@ -105,6 +106,8 @@ def _evidence_response(name, tail, request):
     more = {"Link": f'<{request.url}&page=2>; rel="next"'}
     if tail == ["pulls"]:
         if request.url.params["state"] == "open":
+            if name == "evidence-bots":
+                return httpx.Response(200, json=[{"updated_at": (now - timedelta(days=3)).isoformat()}])
             headers = {}
             if name == "evidence-next":
                 headers = more
@@ -112,6 +115,28 @@ def _evidence_response(name, tail, request):
                 headers = {"Link": f'<{request.url}&page=4>; rel="last"'}
             return httpx.Response(200, json=[{"updated_at": "2022-04-12T00:00:00Z"}], headers=headers)
         merged = {"created_at": "2022-04-10T00:00:00Z", "merged_at": "2022-04-11T00:00:00Z"}
+        bot = {**merged, "user": {"type": "Bot"}}
+        user = {**merged, "user": {"type": "User"}}
+        unmerged = {**user, "merged_at": None}
+        if name == "evidence-bots":
+            rows = []
+            for i in range(50):
+                closed = now - timedelta(days=i + 1)
+                is_bot = i < 40
+                wait = timedelta(minutes=10) if is_bot else timedelta(days=20)
+                rows.append({"created_at": (closed - wait).isoformat(),
+                             "merged_at": closed.isoformat() if i < 43 else None,
+                             "user": {"type": "Bot" if is_bot else "User"}})
+            return httpx.Response(200, json=rows)
+        if name == "evidence-only-bots":
+            return httpx.Response(200, json=[bot, bot])
+        if name == "evidence-user-no-merges":
+            return httpx.Response(200, json=[bot, unmerged])
+        if name == "evidence-mixed-authors":
+            return httpx.Response(200, json=[
+                bot, {**user, "merged_at": user["created_at"]}, unmerged, {**merged, "user": None},
+                {**user, "merged_at": tomorrow}, {**bot, "merged_at": "2022-04-09T00:00:00Z"},
+            ])
         if name == "evidence-inverted":
             return httpx.Response(200, json=[merged, {**merged, "merged_at": "2022-04-09T00:00:00Z"}])
         if name == "evidence-small":
@@ -169,6 +194,8 @@ class FakeGitHub:
         self.calls[path] += 1
         assert request.url.host == "api.github.com"
         failure = self.failures.get((path, self.calls[path]))
+        if failure == "disconnect":
+            raise httpx.RemoteProtocolError("hidden-disconnect", request=request)
         if failure == "certificate":
             raise httpx.ConnectError("hidden-tls") from ssl.SSLCertVerificationError("hidden-issuer")
         if failure == "restricted":
@@ -240,6 +267,18 @@ class FakeGitHub:
                 headers["Retry-After"] = "75"
                 return httpx.Response(403, headers=headers, json={"message": "Secondary rate limit"})
             return httpx.Response(403, headers=headers)
+        if name in ("combined-long", "combined-fallback"):
+            headers = {}
+            if self.calls[path] == 1:
+                now = int(time.time())
+                headers = {
+                    "Date": formatdate(now, usegmt=True),
+                    "X-RateLimit-Remaining": "0",
+                    "X-RateLimit-Reset": str(now + (600 if name == "combined-long" else 15)),
+                }
+            if name == "combined-long":
+                headers["Retry-After"] = "75"
+            return httpx.Response(403, headers=headers, json={"message": "Secondary rate limit"})
         if name == "clock-skew":
             now = int(time.time()) + 3600
             return httpx.Response(403, headers={

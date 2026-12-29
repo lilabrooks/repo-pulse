@@ -6,8 +6,17 @@
 # `*` as an alias marker.
 
 mappings:
+  - source: "tests/test_startup.py"
+    docs:
+      - "docs/adr/0025-safe-token-startup.md"
+
+  - source: ".env.example"
+    docs:
+      - "docs/adr/0025-safe-token-startup.md"
+
   - source: "tests/test_openapi.py"
     docs:
+      - "docs/adr/0024-pr-author-breakdown.md"
       - "docs/adr/0023-validate-openapi.md"
       - "docs/specs/api.md"
 
@@ -45,6 +54,8 @@ mappings:
 
   - source: "app/**"
     docs:
+      - "docs/adr/0025-safe-token-startup.md"
+      - "docs/adr/0024-pr-author-breakdown.md"
       - "docs/adr/0023-validate-openapi.md"
       - "docs/adr/0022-upstream-diagnostics.md"
       - "docs/adr/0021-verified-rename-waits.md"
@@ -67,6 +78,7 @@ mappings:
 
   - source: "tests/test_repo_api.py"
     docs:
+      - "docs/adr/0024-pr-author-breakdown.md"
       - "docs/adr/0020-issue-and-release-evidence.md"
       - "docs/adr/0019-service-retry-deadlines.md"
       - "docs/adr/0018-partial-merge-samples.md"
@@ -83,6 +95,7 @@ mappings:
 
   - source: "static/**"
     docs:
+      - "docs/adr/0024-pr-author-breakdown.md"
       - "docs/adr/0022-upstream-diagnostics.md"
       - "docs/adr/0021-verified-rename-waits.md"
       - "docs/adr/0020-issue-and-release-evidence.md"
@@ -112,6 +125,7 @@ mappings:
 
   - source: "browser_tests/**"
     docs:
+      - "docs/adr/0024-pr-author-breakdown.md"
       - "docs/adr/0022-upstream-diagnostics.md"
       - "docs/adr/0021-verified-rename-waits.md"
       - "docs/adr/0020-issue-and-release-evidence.md"
@@ -138,6 +152,7 @@ mappings:
 
   - source: "Makefile"
     docs:
+      - "docs/adr/0025-safe-token-startup.md"
       - "docs/adr/0010-guided-recovery.md"
       - "docs/adr/0001-python-web-stack.md"
       - "docs/adr/0002-in-memory-ttl-cache.md"

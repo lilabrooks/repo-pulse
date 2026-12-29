@@ -86,6 +86,14 @@ details p { margin: 0.5rem 0 0; }
 #release-date { display: block; }
 #dashboard time:not(#retry-time) { white-space: nowrap; }
 #merge-rate:not(:empty)::before { content: "· "; }
+#pr-author-breakdown { margin-top: 1rem; }
+#pr-author-breakdown table { width: 100%; table-layout: fixed; border-collapse: collapse;
+  text-align: left; font-size: 0.875rem; }
+#pr-author-breakdown :is(th, td) { padding: 0.375rem; text-align: inherit; vertical-align: top; }
+#pr-author-breakdown thead { background: var(--accent-bg); }
+#pr-author-breakdown tbody th { color: var(--muted); font-weight: 400; }
+#pr-author-breakdown td { font-weight: 600; }
+#pr-author-breakdown tr + tr { border-top: 1px solid var(--border); }
 #maintenance { margin-top: 1.5rem; }
 .detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
 .detail-grid .panel { display: flex; flex-direction: column; }

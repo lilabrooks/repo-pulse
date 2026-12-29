@@ -6,6 +6,7 @@ from threading import Lock
 
 from app.clock import elapsed as now
 
+SECONDARY_FALLBACK = 60
 MAX_BACKOFF = 15 * 60
 MAX_RETRIES = 3
 SERVICE_CLEANUP_LIMIT = 8
@@ -106,7 +107,7 @@ def active() -> Wait | None:
         return _remaining(now())
 
 
-def record(secondary: bool, seconds: int | None) -> Wait:
+def record(secondary: bool, seconds: int | None, *, reset_seconds: int = 0) -> Wait:
     """Only fresh GitHub failures count. Concurrent responses share an attempt."""
     global _secondary, _prior_secondary, _until, _generation
     with _lock:
@@ -118,13 +119,13 @@ def record(secondary: bool, seconds: int | None) -> Wait:
             _prior_secondary = _secondary if at < _until + MAX_BACKOFF else _Backoff()
             _secondary = _Backoff()
         if secondary:
-            seconds = seconds or 60
+            seconds = seconds or SECONDARY_FALLBACK
             if not _secondary.attempts:
                 seconds = max(seconds, min(MAX_BACKOFF, 2 * _prior_secondary.seconds))
             _secondary = _Backoff(_prior_secondary.attempts + 1, max(seconds, _secondary.seconds))
         # Only the deadline is shared. A primary delay must neither erase
         # secondary guidance nor feed the next secondary backoff calculation.
-        _until = max(_until, at + (seconds or 0))
+        _until = max(_until, at + max(seconds or 0, reset_seconds))
         return _remaining(at) or Wait(False, None)
 
 

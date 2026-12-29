@@ -32,14 +32,33 @@ _COUNTS = _object("Open items", {
     "open_prs_min": {**_COUNT, "enum": [2], "description": "Only when pagination proves at least two open PRs."},
     "longest_inactivity_days": _NULLABLE_COUNT,
 }, optional=("enabled", "open_prs_min"))
+_COUNTS["dependentSchemas"] = {"enabled": {"properties": {"open_issues": {"type": "null"}}}}
 
+_PR_COUNT = {**_COUNT, "maximum": 50}
+_AUTHOR_BREAKDOWN = {
+    **_object("Closed PRs by opening account", {
+        "bot_prs": {**_PR_COUNT, "description": "PRs opened by accounts marked Bot."},
+        "unknown_prs": {**_PR_COUNT, "description": "Missing, malformed or unrecognized account type."},
+        "user_prs": {**_PR_COUNT, "description": "PRs opened by accounts marked User, which can run automation."},
+        "user_merged": {**_PR_COUNT, "description": "How many of user_prs merged."},
+        "user_median_merge_seconds": {
+            **_MEDIAN, "description": "Median time from creation to merge for User PRs, null if none merged.",
+        },
+    }),
+    "description": "bot_prs, unknown_prs and user_prs sum to sample_size, including PRs closed without merging.",
+    "additionalProperties": False,
+    "if": {"properties": {"user_merged": {"const": 0}}},
+    "then": {"properties": {"user_median_merge_seconds": {"type": "null"}}},
+    "else": {"properties": {"user_prs": {"minimum": 1}, "user_median_merge_seconds": {"type": "number"}}},
+}
 _MERGES = _object("Closed PR sample", {
-    "sample_size": {**_COUNT, "maximum": 50},
+    "sample_size": _PR_COUNT,
     "partial": {**_FLAG, "description": "More pages exist or some merge dates were excluded."},
     "excluded": _COUNT,
     "inverted": {**_POSITIVE, "description": "Subset of excluded PRs merged before creation."},
     "merged": _COUNT, "closed_unmerged": _COUNT, "median_merge_seconds": _MEDIAN,
     "first_merge_at": _EVENT, "last_merge_at": _EVENT,
+    "author_breakdown": _AUTHOR_BREAKDOWN,
 }, optional=("inverted",))
 
 
@@ -116,6 +135,10 @@ SUMMARY_EXAMPLES = {
             "sample_size": 2, "partial": False, "excluded": 0, "merged": 1, "closed_unmerged": 1,
             "median_merge_seconds": 5400, "first_merge_at": "2026-12-26T14:00:00+00:00",
             "last_merge_at": "2026-12-26T14:00:00+00:00",
+            "author_breakdown": {
+                "bot_prs": 1, "unknown_prs": 0, "user_prs": 1,
+                "user_merged": 0, "user_median_merge_seconds": None,
+            },
         },
     }},
     "disabled": {"summary": "Pull requests disabled", "value": {
@@ -160,6 +183,15 @@ _ISSUES = _object("Issue closure", {
     "inverted": {**_POSITIVE, "description": "Already included in skipped_dates. Omitted when zero."},
     "closed_within_7d": _COUNT, "median_close_seconds": _MEDIAN,
 }, optional=("inverted",))
+_ISSUES.update({
+    "if": {"properties": {"enabled": {"const": False}}},
+    "then": {"properties": {
+        "items_scanned": {"const": 0}, "excluded_prs": {"const": 0}, "sample_size": {"const": 0},
+        "closed_within_7d": {"const": 0}, "skipped_dates": {"const": 0}, "inverted": False,
+        "first_event_at": {"type": "null"}, "last_event_at": {"type": "null"},
+        "median_close_seconds": {"type": "null"}, "partial": {"const": False}, "has_more": {"const": False},
+    }},
+})
 _RELEASES = _object("Release frequency", {
     **_COVERAGE, "releases_last_year": _COUNT, "median_interval_seconds": _MEDIAN,
 })
