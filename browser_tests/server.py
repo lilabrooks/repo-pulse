@@ -194,6 +194,8 @@ class FakeGitHub:
         self.calls[path] += 1
         assert request.url.host == "api.github.com"
         failure = self.failures.get((path, self.calls[path]))
+        if failure == "disconnect":
+            raise httpx.RemoteProtocolError("hidden-disconnect", request=request)
         if failure == "certificate":
             raise httpx.ConnectError("hidden-tls") from ssl.SSLCertVerificationError("hidden-issuer")
         if failure == "restricted":

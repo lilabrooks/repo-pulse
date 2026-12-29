@@ -32,6 +32,7 @@ _COUNTS = _object("Open items", {
     "open_prs_min": {**_COUNT, "enum": [2], "description": "Only when pagination proves at least two open PRs."},
     "longest_inactivity_days": _NULLABLE_COUNT,
 }, optional=("enabled", "open_prs_min"))
+_COUNTS["dependentSchemas"] = {"enabled": {"properties": {"open_issues": {"type": "null"}}}}
 
 _PR_COUNT = {**_COUNT, "maximum": 50}
 _AUTHOR_BREAKDOWN = {
@@ -182,6 +183,15 @@ _ISSUES = _object("Issue closure", {
     "inverted": {**_POSITIVE, "description": "Already included in skipped_dates. Omitted when zero."},
     "closed_within_7d": _COUNT, "median_close_seconds": _MEDIAN,
 }, optional=("inverted",))
+_ISSUES.update({
+    "if": {"properties": {"enabled": {"const": False}}},
+    "then": {"properties": {
+        "items_scanned": {"const": 0}, "excluded_prs": {"const": 0}, "sample_size": {"const": 0},
+        "closed_within_7d": {"const": 0}, "skipped_dates": {"const": 0}, "inverted": False,
+        "first_event_at": {"type": "null"}, "last_event_at": {"type": "null"},
+        "median_close_seconds": {"type": "null"}, "partial": {"const": False}, "has_more": {"const": False},
+    }},
+})
 _RELEASES = _object("Release frequency", {
     **_COVERAGE, "releases_last_year": _COUNT, "median_interval_seconds": _MEDIAN,
 })

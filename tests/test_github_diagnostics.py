@@ -18,6 +18,7 @@ from tests.test_repo_api import (
 @pytest.mark.parametrize("failure, code", [
     ("certificate", "github_certificate"),
     ("refused", "github_connection"),
+    ("disconnect", "github_connection"),
     ("restricted", "github_restricted"),
     ("idna", "github_response"),
     ("gzip", "github_response"),
@@ -37,6 +38,8 @@ def test_diagnostics_across_operations(monkeypatch, operation, failure, code):
                 raise OSError("hidden-transport") from ssl.SSLCertVerificationError("hidden-certificate")
             except OSError:
                 raise httpx.ConnectError("hidden-connection", request=request)
+        if failure == "disconnect":
+            raise httpx.RemoteProtocolError("hidden-disconnect", request=request)
         if failure == "refused":
             raise httpx.ConnectError("hidden-certificate verification failed", request=request)
         if failure == "restricted":
@@ -58,7 +61,9 @@ def test_diagnostics_across_operations(monkeypatch, operation, failure, code):
     assert "retry-after" not in response.headers
     assert "hidden-" not in response.text and TEST_TOKEN not in response.text
     body = response.json()
-    if operation == "closed" and failure in ("certificate", "refused"):
+    if operation == "summary":
+        assert calls[0].path == "/repos/octo/hello"
+    if operation == "closed" and failure in ("certificate", "refused", "disconnect"):
         assert response.status_code == 200
         assert body["pull_requests"] == {"error": code}
         assert body["repo"]["full_name"] == "octo/hello"

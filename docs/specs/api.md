@@ -325,7 +325,7 @@ from an invalid token without matching message text.
 | Request to GitHub timed out | 504 | `github_timeout` | Check GitHub Status and try again later. |
 | TLS certificate verification failed | 502 | `github_certificate` | Check the clock and trusted authorities. Keep TLS verification on. |
 | Upstream HTTP 451 | 502 | `github_restricted` | Check access policy with an administrator. Do not suggest retries or infer repository visibility. |
-| Other transport error reaching GitHub | 502 | `github_connection` | Check the network connection to `api.github.com` and try again. |
+| Dropped metadata connection or other transport error reaching GitHub | 502 | `github_connection` | Check the network connection to `api.github.com` and try again. |
 | Unexpected HTTP response, invalid JSON or unusable summary | 502 | `github_response` | Check GitHub Status, confirm the public repository URL for a lookup and try again. |
 
 The [closed PR exception](#maintenance-analytics) applies only to its
@@ -404,7 +404,11 @@ name and aggregate values. See [ADR 0013](../adr/0013-optional-maintenance-detai
 ```
 
 If GitHub reports issues disabled, skip the list request. Return
-`enabled: false`, zero counts and a null median. Otherwise request up to
+`enabled: false`, zero counts, null event dates and a null median. Omit
+`inverted` and set both `has_more` and `partial` to false. In the summary,
+`open_issues` must be null while available PR counts remain independent.
+
+For an enabled tracker, request up to
 100 [closed items](https://docs.github.com/en/rest/issues/issues#list-repository-issues)
 ordered by most recent update. Exclude every row containing `pull_request`
 before counting issues. Report all rows examined in `items_scanned` and
