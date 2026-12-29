@@ -2,6 +2,12 @@
 
 ## 2026-12-28
 
+- Reorganized the [README](../README.md) around the dashboard preview,
+  quickstart, maintenance questions and recovery actions. Captured separate
+  Chromium examples for the PR comparison and expanded issue and release
+  details. The former combined screenshot showed independently simulated
+  samples together. The dashboard and API are unchanged.
+
 - Proposed [ADR 0026](adr/0026-dependency-documentation.md) after the
   documentation failure on PR #50. The requirements files hold the
   current Python pins. Linked package roles in the ADRs are checked
