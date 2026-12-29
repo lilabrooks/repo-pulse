@@ -3,7 +3,7 @@ type: Spec
 title: Repo Pulse API
 description: JSON API contract served by the Repo Pulse backend.
 tags: [api, contract, backend]
-timestamp: 2026-07-09T00:00:00Z
+timestamp: 2026-12-29T04:52:00Z
 owner: Lila Brooks
 deciders: [Lila Brooks]
 ---
@@ -385,6 +385,11 @@ fetch at most one page for the requested section. Each request follows
 the same redirect rules as a summary. Return only the verified repository
 name and aggregate values. See [ADR 0013](../adr/0013-optional-maintenance-details.md).
 
+Clients that validate a closed set of fields must allow
+`closed_within_7d_reasons` on issue responses and `release_days_last_year`
+on release responses. Both use the existing sample and cache lifetime.
+See [ADR 0028](../adr/0028-maintenance-context.md).
+
 ### Issue closure
 
 `GET /api/maintenance/octo/hello/issues`
@@ -402,6 +407,12 @@ name and aggregate values. See [ADR 0013](../adr/0013-optional-maintenance-detai
   "has_more": false,
   "skipped_dates": 0,
   "closed_within_7d": 12,
+  "closed_within_7d_reasons": {
+    "completed": 7,
+    "not_planned": 3,
+    "duplicate": 1,
+    "unknown": 1
+  },
   "median_close_seconds": 259200,
   "partial": false
 }
@@ -420,6 +431,14 @@ the PR count in `excluded_prs`. Subtract these PRs and `skipped_dates`
 from rows examined to get `sample_size`. Use elapsed seconds from creation to closure
 to calculate the median and count durations of at most seven days.
 An empty sample has no median. A closure need not indicate a fix.
+
+For each eligible issue closed within seven days, including exactly seven,
+count the GitHub `state_reason` in `closed_within_7d_reasons`. Keep
+`completed`, `not_planned` and `duplicate` distinct. Count missing,
+malformed and unrecognized values as `unknown`. These four counts sum
+to `closed_within_7d`. Return all four as zero when no closures qualify,
+including on a disabled tracker. A completed label alone does not establish
+that a fix shipped. These statistics do not measure time to first response.
 
 Exclude issues closed before creation. Count each once in `skipped_dates`
 and report that subset in `inverted` only when nonzero. For example, 99
@@ -443,6 +462,7 @@ partial sample. See [ADR 0020](../adr/0020-issue-and-release-evidence.md).
   "has_more": false,
   "skipped_dates": 0,
   "releases_last_year": 6,
+  "release_days_last_year": 5,
   "median_interval_seconds": 3456000,
   "partial": false
 }
@@ -453,7 +473,13 @@ Exclude drafts and prereleases. The sample size counts usable stable
 releases across the page. Restrict the count and interval calculation
 to publication times within the past 365 days. Sort those times and
 take the median of the consecutive gaps in seconds. Fewer than two
-qualifying dates yield a null median.
+qualifying publications yield a null median.
+
+`release_days_last_year` counts distinct UTC calendar dates among the
+same publications counted by `releases_last_year`. It is zero when no
+publications qualify. Multiple versions published on one UTC date
+contribute one day but retain their individual timestamps in the interval
+calculation. Partial samples give lower bounds for both counts.
 
 For both sections, `sample_size` counts the usable rows after exclusions.
 Return the earliest and latest qualifying timestamps in UTC as

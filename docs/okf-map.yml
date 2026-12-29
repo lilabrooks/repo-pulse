@@ -16,12 +16,14 @@ mappings:
 
   - source: "tests/test_openapi.py"
     docs:
+      - "docs/adr/0028-maintenance-context.md"
       - "docs/adr/0024-pr-author-breakdown.md"
       - "docs/adr/0023-validate-openapi.md"
       - "docs/specs/api.md"
 
   - source: "tests/test_maintenance.py"
     docs:
+      - "docs/adr/0028-maintenance-context.md"
       - "docs/adr/0020-issue-and-release-evidence.md"
       - "docs/adr/0014-analytics-evidence.md"
       - "docs/specs/api.md"
@@ -54,6 +56,7 @@ mappings:
 
   - source: "app/**"
     docs:
+      - "docs/adr/0028-maintenance-context.md"
       - "docs/adr/0025-safe-token-startup.md"
       - "docs/adr/0024-pr-author-breakdown.md"
       - "docs/adr/0023-validate-openapi.md"
@@ -95,6 +98,8 @@ mappings:
 
   - source: "static/**"
     docs:
+      - "docs/adr/0028-maintenance-context.md"
+      - "docs/adr/0027-conditional-pr-comparison.md"
       - "docs/adr/0024-pr-author-breakdown.md"
       - "docs/adr/0022-upstream-diagnostics.md"
       - "docs/adr/0021-verified-rename-waits.md"
@@ -112,6 +117,7 @@ mappings:
 
   - source: "tests/test_frontend.py"
     docs:
+      - "docs/adr/0028-maintenance-context.md"
       - "docs/adr/0014-analytics-evidence.md"
       - "docs/adr/0013-optional-maintenance-details.md"
       - "docs/adr/0012-maintenance-analytics.md"
@@ -125,6 +131,8 @@ mappings:
 
   - source: "browser_tests/**"
     docs:
+      - "docs/adr/0028-maintenance-context.md"
+      - "docs/adr/0027-conditional-pr-comparison.md"
       - "docs/adr/0024-pr-author-breakdown.md"
       - "docs/adr/0022-upstream-diagnostics.md"
       - "docs/adr/0021-verified-rename-waits.md"

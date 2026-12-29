@@ -616,6 +616,8 @@ def _issue_closure(
     rows = []
     durations = []
     dates = []
+    week = timedelta(days=7)
+    reasons = {"completed": 0, "not_planned": 0, "duplicate": 0, "unknown": 0}
     excluded_prs = 0
     skipped_dates = 0
     inverted = 0
@@ -639,9 +641,14 @@ def _issue_closure(
                     inverted += 1
                 continue
             dates.append(closed)
-            durations.append((closed - created).total_seconds())
+            duration = closed - created
+            durations.append(duration.total_seconds())
+            if duration <= week:
+                reason = row.get("state_reason")
+                if not isinstance(reason, str) or reason not in reasons:
+                    reason = "unknown"
+                reasons[reason] += 1
     first, last = _date_range(dates)
-    week = timedelta(days=7).total_seconds()
     return {
         "enabled": enabled,
         "items_scanned": len(rows),
@@ -649,7 +656,8 @@ def _issue_closure(
         **({"inverted": inverted} if inverted else {}),
         "sample_size": len(durations),
         "median_close_seconds": median(durations) if durations else None,
-        "closed_within_7d": sum(seconds <= week for seconds in durations),
+        "closed_within_7d": sum(reasons.values()),
+        "closed_within_7d_reasons": reasons,
         "first_event_at": first,
         "last_event_at": last,
         "has_more": has_more,
@@ -684,6 +692,7 @@ def _release_frequency(
     return {
         "sample_size": len(dates),
         "releases_last_year": len(recent),
+        "release_days_last_year": len({stamp.date() for stamp in recent}),
         "median_interval_seconds": median(gaps) if gaps else None,
         "first_event_at": first,
         "last_event_at": last,

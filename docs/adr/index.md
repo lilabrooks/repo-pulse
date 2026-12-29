@@ -26,3 +26,5 @@
 - [0024 Compare closed pull requests by author type](0024-pr-author-breakdown.md): Compare the full sample with PRs opened by user accounts. Status: accepted.
 - [0025 Load the server token without executing shell code](0025-safe-token-startup.md): Read a literal token assignment before starting Uvicorn. Status: accepted.
 - [0026 Keep dependency documentation current across routine version updates](0026-dependency-documentation.md): Validate Python pins, documented package roles and links. Status: accepted.
+- [0027 Show the PR author comparison only for distinct nonempty groups](0027-conditional-pr-comparison.md) supersedes the display rule in ADR 0024. Status: accepted.
+- [0028 Explain quick issue closures and clustered release dates](0028-maintenance-context.md): Count seven-day closure reasons and distinct UTC publication dates on the existing pages. Status: proposed.

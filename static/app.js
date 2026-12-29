@@ -3,6 +3,7 @@
 const form = document.getElementById("repo-form");
 const input = document.getElementById("repo-input");
 const status = document.getElementById("status");
+const connection = document.getElementById("connection");
 const recovery = document.getElementById("recovery");
 const editRepo = document.getElementById("edit-repo");
 const dashboard = document.getElementById("dashboard");
@@ -16,6 +17,16 @@ const connectionChecks = "Check your internet connection and whether a VPN or fi
 
 function setText(id, value) {
   document.getElementById(id).textContent = value;
+}
+
+function showStatus(message, announceOnly = false) {
+  status.classList.toggle("sr-only", announceOnly);
+  status.textContent = message;
+}
+
+function validSegments(owner, repo) {
+  return /^[A-Za-z0-9_-]{1,255}$/.test(owner) && /^[A-Za-z0-9._-]{1,255}$/.test(repo) &&
+    repo !== "." && repo !== "..";
 }
 
 // Extract owner/repo from bare "owner/repo", "github.com/owner/repo", or a full
@@ -35,11 +46,27 @@ function parseRepo(raw) {
 
   const [owner, name] = value.split("/");
   const repo = (name || "").replace(/\.git$/i, "");
-  if (!/^[A-Za-z0-9_-]{1,255}$/.test(owner) || !/^[A-Za-z0-9._-]{1,255}$/.test(repo) ||
-      repo === "." || repo === "..") {
-    return invalid;
-  }
+  if (!validSegments(owner, repo)) return invalid;
   return { owner, repo };
+}
+
+function renderLinks(repo) {
+  // Follow the public name verified by the server, even after a rename.
+  const parts = repo.full_name.split("/");
+  if (parts.length !== 2 || !validSegments(...parts)) throw new Error("Invalid repository name");
+  const base = "https://github.com/" + repo.full_name;
+  document.getElementById("repo-link").href = base;
+  const identified = Boolean(repo.license) && repo.license !== "NOASSERTION";
+  setText("stat-license", identified ? repo.license : "Unconfirmed");
+  document.getElementById("issues-link").href = base + "/issues";
+  document.getElementById("prs-link").href = base + "/pulls";
+  // These live lists can change after the sample is fetched.
+  document.getElementById("pr-closed-link").href =
+    base + "/pulls?" + new URLSearchParams({q: "is:pr is:closed sort:updated-desc"});
+  document.getElementById("pr-idle-link").href =
+    base + "/pulls?" + new URLSearchParams({q: "is:pr is:open sort:updated-asc"});
+  document.getElementById("releases-link").href = base + "/releases";
+  document.getElementById("readme-link").href = base + "#readme";
 }
 
 function quantity(count, unit) {
@@ -55,7 +82,8 @@ function duration(seconds) {
   const hours = seconds / 3600;
   if (hours < 1) return quantity(Math.round(seconds / 60), "minute");
   if (hours < 24) return quantity(Math.round(hours * 10) / 10, "hour");
-  return quantity(Math.round(hours / 24 * 10) / 10, "day");
+  const days = hours / 24;
+  return quantity(days >= 100 ? Math.round(days) : Math.round(days * 10) / 10, "day");
 }
 
 // Keep cached observation times and the event dates on the same UTC calendar.
@@ -84,6 +112,7 @@ function renderActivity(activity) {
   const undated = activity.commits_undated;
   const unavailable = !count && (excluded || partial);
   const daily = activity.daily_commits;
+  document.getElementById("development").hidden = !count && !unavailable;
   setText("participation", partial ? "Participation · sample" : "Participation · 30d");
   setText("stat-commits", unavailable ? "Unavailable" : count + (partial ? "+" : ""));
   setText("commit-unit", unavailable ? "" : count === 1 && !partial ? "commit" : "commits");
@@ -119,14 +148,25 @@ function renderActivity(activity) {
   const authors = activity.contributors;
   const linked = authors.linked_commits;
   setText("author-count", unavailable ? "Unavailable" : quantity(authors.linked_authors, "linked author"));
-  setText("author-basis", count ? linked + " of " + quantity(count, "commit") + " linked to users" : "");
-  const share = linked ? Math.round(100 * authors.top_author_commits / linked) + "%" : null;
+  const soleAuthor = authors.linked_authors === 1;
+  setText("author-basis", count && !soleAuthor ?
+    linked + " of " + quantity(count, "commit") + " linked to users" : "");
+  document.getElementById("author-share-row").hidden = soleAuthor;
+  const share = linked > 1 && !soleAuthor ? Math.round(100 * authors.top_author_commits / linked) + "%" : null;
   setText("author-share", share || "Unavailable");
-  document.getElementById("share-track").hidden = !linked;
+  document.getElementById("share-track").hidden = authors.linked_authors < 2;
   document.getElementById("share-bar").style.width = share || "0%";
-  setText("author-detail", linked ? authors.top_author_commits + " of " + quantity(linked, "linked commit") : "");
-  setText("author-exclusions", count ? "Excluded " + quantity(authors.bot_commits, "bot commit") +
-    " and " + quantity(authors.unlinked_commits, "unlinked commit") + "." : "");
+  let detail = "";
+  if (linked === 1) detail = count === 1 ? "1 linked commit" : "1 linked commit out of " + count + ".";
+  if (linked > 1) {
+    detail = "One author made " + (soleAuthor ? "all " : authors.top_author_commits + " of ") +
+      quantity(linked, "linked commit") + ".";
+  }
+  setText("author-detail", detail);
+  const exclusions = [];
+  if (authors.bot_commits) exclusions.push(quantity(authors.bot_commits, "bot commit"));
+  if (authors.unlinked_commits) exclusions.push(quantity(authors.unlinked_commits, "unlinked commit"));
+  setText("author-exclusions", exclusions.length ? "Excluded " + exclusions.join(" and ") + "." : "");
 }
 
 function usableMergeGroup(total, merged, median) {
@@ -149,27 +189,116 @@ function usablePrAuthors(pulls) {
     authors.user_merged <= pulls.merged && authors.user_prs - authors.user_merged <= pulls.closed_unmerged;
 }
 
+function prAuthorNote(pulls, botMajority) {
+  const authors = pulls.author_breakdown;
+  if (authors.user_prs === pulls.sample_size) {
+    return pulls.sample_size === 1 ? "A user account opened this PR. User accounts can run automation." :
+      "All " + pulls.sample_size + " sampled PRs came from user accounts, which can include automation.";
+  }
+  const notes = [];
+  if (authors.bot_prs && !botMajority) {
+    let bots = "Bots opened " + authors.bot_prs + " of " + pulls.sample_size + " PRs";
+    // Only a complete classification lets us attribute the other merges to bots.
+    if (!authors.unknown_prs && pulls.merged) {
+      bots += ", including " + (pulls.merged - authors.user_merged) + " of " + pulls.merged + " that merged";
+    }
+    notes.push(bots + ".");
+  }
+  if (authors.unknown_prs) notes.push("Author type is unknown for " + quantity(authors.unknown_prs, "PR") + ".");
+  notes.push(authors.user_prs ? "GitHub user accounts can also run automation." :
+    "GitHub identified no user accounts among the sampled PR authors.");
+  return notes.join(" ");
+}
+
 function renderPrAuthors(pulls, available) {
   const comparison = document.getElementById("pr-author-breakdown");
   const authors = pulls.author_breakdown;
   const hasSample = available && pulls.sample_size > 0;
   const inconsistent = hasSample && !usablePrAuthors(pulls);
+  const methods = document.getElementById("pr-methods");
+  methods.hidden = !hasSample;
+  methods.open = inconsistent;
+  document.getElementById("pr-fallback").hidden = !inconsistent;
   comparison.hidden = !hasSample || inconsistent;
   document.getElementById("pr-comparison-unavailable").hidden = !inconsistent;
+  const latest = document.getElementById("pr-latest");
+  latest.replaceChildren();
+  setText("pr-years", "");
+  if (hasSample && pulls.merged > 1 && utcStamp(pulls.last_merge_at)) {
+    const date = document.createElement("time");
+    date.textContent = pulls.last_merge_at.slice(0, 10);
+    latest.append("Latest sampled merge ", date);
+    if (utcStamp(pulls.first_merge_at)) {
+      const first = pulls.first_merge_at.slice(0, 4);
+      const last = pulls.last_merge_at.slice(0, 4);
+      if (first !== last) setText("pr-years", first + "–" + last);
+    }
+  }
+  const observation = document.getElementById("pr-observation");
+  const single = hasSample && pulls.merged === 1 && utcStamp(pulls.first_merge_at);
+  const botMajority = !comparison.hidden && authors.bot_prs > pulls.sample_size / 2;
+  const notes = [];
+  if (single) notes.push("Only one merge, on " + pulls.first_merge_at.slice(0, 10) + ".");
+  if (botMajority) notes.push("Bots opened " + authors.bot_prs + " of " + pulls.sample_size + " sampled PRs.");
+  observation.textContent = notes.join(" ");
+  observation.hidden = !notes.length;
+  setText("pr-author-note", "");
+  document.getElementById("pr-author-counts").hidden = comparison.hidden;
   if (comparison.hidden) return;
 
+  // Compare membership, even if the rounded percentages or medians match.
+  const allUsers = authors.user_prs === pulls.sample_size;
+  const compare = authors.user_prs > 0 && !allUsers;
+  // A single group with zero merges has no elapsed time to compare.
+  const noMerges = !compare && pulls.merged === 0;
+  document.getElementById("pr-median-row").hidden = noMerges;
+  setText("pr-merged-label", noMerges ? "Merged on GitHub" : "Merged");
+  const table = comparison.querySelector("table");
+  table.setAttribute("aria-label", compare ? "Closed PRs by author type" : "Closed PR summary");
+  for (const cell of table.querySelectorAll("[data-comparison]")) cell.hidden = !compare;
+
   function showGroup(group, total, merged, seconds) {
-    setText("pr-" + group + "-merged", total ?
-      merged + " of " + total + " (" + Math.round(100 * merged / total) + "%)" : "No PRs");
-    const median = !total ? "No data" : !merged ? "No merges" :
+    setText("pr-" + group + "-merged",
+      merged + " of " + total + " (" + Math.round(100 * merged / total) + "%)");
+    const median = !merged ? "No merges" :
       duration(seconds) + (merged === 1 ? " · Limited evidence" : "");
     setText("pr-" + group + "-median", median);
   }
   showGroup("all", pulls.sample_size, pulls.merged, pulls.median_merge_seconds);
-  showGroup("user", authors.user_prs, authors.user_merged, authors.user_median_merge_seconds);
-  setText("pr-author-counts", (pulls.partial ? "Partial sample · " : "") +
+  if (compare) {
+    showGroup("user", authors.user_prs, authors.user_merged, authors.user_median_merge_seconds);
+  } else {
+    setText("pr-user-merged", "");
+    setText("pr-user-median", "");
+  }
+  const note = prAuthorNote(pulls, botMajority);
+  if (!allUsers) setText("pr-author-note", note);
+  setText("pr-author-counts", allUsers ? note : (pulls.partial ? "Partial sample · " : "") +
     quantity(authors.bot_prs, "bot PR") + " · " + quantity(authors.unknown_prs, "PR") +
     " with unknown author type");
+}
+
+function renderIssueCount(issues) {
+  const disabled = issues.enabled === false;
+  const link = document.getElementById("issues-link");
+  const count = document.getElementById("issue-count");
+  const value = document.getElementById("stat-issues");
+  sections.issues.button.hidden = disabled;
+  count.hidden = false;
+  link.hidden = disabled;
+  // Even when the API cannot separate issues and PRs, users can browse the list.
+  if (disabled || issues.open_issues === null) {
+    count.append(value);
+    value.textContent = disabled ? "Disabled" : "Unavailable";
+    link.textContent = "View issues";
+    link.removeAttribute("aria-label");
+    document.getElementById("issues-title").after(link);
+  } else {
+    value.textContent = issues.open_issues.toLocaleString();
+    link.replaceChildren(value, " open");
+    link.setAttribute("aria-label", "View " + quantity(issues.open_issues, "open issue") + " on GitHub");
+    count.append(link);
+  }
 }
 
 function renderPullRequests(issues, pulls) {
@@ -180,14 +309,19 @@ function renderPullRequests(issues, pulls) {
   document.getElementById("prs-disabled").hidden = !disabled;
   document.getElementById("pr-summary").hidden = disabled;
   const available = !disabled && !pulls.error && usablePrSample(pulls);
+  const empty = available && !pulls.partial && !pulls.sample_size && issues.open_prs === 0;
+  document.getElementById("pr-empty").hidden = !empty;
+  document.getElementById("prs-link").hidden = disabled || empty;
+  document.getElementById("pr-closed-link").hidden = !available || !pulls.sample_size;
+  const inactivity = document.getElementById("pr-inactivity-details");
+  inactivity.hidden = disabled || issues.open_prs === 0;
+  inactivity.open = false;
+  renderIssueCount(issues);
   renderPrAuthors(pulls, available);
-  setText("stat-issues", issuesDisabled ? "Disabled" :
-    issues.open_issues === null ? "Unavailable" : issues.open_issues.toLocaleString());
   const notes = [];
   if (issuesDisabled) notes.push("Issues are disabled.");
   if (disabled) {
-    notes.push(issuesDisabled ? "Pull requests are disabled." :
-      "Pull requests are disabled. GitHub’s combined count cannot be split into issues and PRs.");
+    if (!issuesDisabled) notes.push("GitHub’s combined count cannot be split into issues and PRs.");
   } else if (estimated) {
     notes.push(issuesDisabled ? "GitHub omitted the exact PR count." :
       "GitHub omitted the exact PR count, so the open issue count is unavailable.");
@@ -195,15 +329,20 @@ function renderPullRequests(issues, pulls) {
     notes.push("GitHub’s open item and PR totals disagree. Check again after the cache expires.");
   }
   setText("counts-note", notes.join(" "));
+  // The issue and PR headings already explain disabled features.
+  document.getElementById("counts-note").hidden = issuesDisabled && !estimated;
   if (disabled) {
     setText("merge-time", "Disabled");
     setText("merge-basis", "");
     return;
   }
   setText("stat-prs", estimated ? "At least " + issues.open_prs_min.toLocaleString() : issues.open_prs.toLocaleString());
+  const open = estimated ? "at least " + quantity(issues.open_prs_min, "open PR") :
+    quantity(issues.open_prs, "open PR");
+  document.getElementById("prs-link").setAttribute("aria-label", "View " + open + " on GitHub");
   setText("pr-inactivity", issues.open_prs === 0 ? "No open PRs" :
     issues.longest_inactivity_days == null ? "Unavailable" : age(issues.longest_inactivity_days));
-  document.getElementById("inactivity-note").hidden = issues.open_prs === 0;
+  document.getElementById("inactivity-note").hidden = issues.longest_inactivity_days == null;
   const notice = document.getElementById("pr-recovery");
   notice.hidden = !pulls.error;
   document.getElementById("closed-metrics").hidden = !available;
@@ -256,30 +395,78 @@ function renderPullRequests(issues, pulls) {
   setText("pr-excluded", exclusions.join(" "));
 }
 
+function renderHistory(archived, hasRelease) {
+  const overview = document.getElementById("archive-overview");
+  const history = document.getElementById("archive-history");
+  const indicators = document.getElementById("indicators");
+  const development = document.getElementById("development");
+  const release = document.getElementById("archive-release");
+  const summary = document.getElementById("release-summary");
+  history.hidden = overview.hidden = !archived;
+  history.open = false;
+  release.hidden = !hasRelease;
+  // Reuse the same controls, state and recovery notices in both layouts.
+  if (archived) history.append(indicators, development);
+  else history.after(indicators, development);
+  if (archived && hasRelease) release.append(summary);
+  else sections.releases.button.before(summary);
+  setText("releases-title", archived && hasRelease ? "Release history" : "Stable release");
+}
+
+partialSummary.querySelector("a").addEventListener("click", () => {
+  // Reveal the recovery target before following the fragment link.
+  const history = document.getElementById("archive-history");
+  if (!history.hidden) history.open = true;
+});
+
 function render(data) {
   const banner = document.getElementById("pulse-banner");
-  banner.textContent = data.pulse.verdict.toUpperCase() + " — " + data.pulse.reasons.join("; ");
+  const verdict = document.createElement("strong");
+  verdict.textContent = (data.pulse.verdict === "archived" ? "" : "Push activity · ") + data.pulse.verdict.toUpperCase();
+  const reasons = document.createElement("span");
+  const archived = data.pulse.verdict === "archived";
+  reasons.textContent = archived ? "Read-only" : data.pulse.reasons.map(reason =>
+    reason.includes("commit") ? reason.replace("in the last 30 days", "in 30 days") + " (default branch)" : reason
+  ).join(" · ");
+  banner.replaceChildren(verdict, reasons);
   banner.className = "banner " + data.pulse.verdict;
 
-  setText("repo-name", data.repo.full_name);
+  renderLinks(data.repo);
+  // Prefer a break at the owner/repository boundary on narrow screens.
+  const [owner, name] = data.repo.full_name.split("/");
+  document.getElementById("repo-name").replaceChildren(owner + "/", document.createElement("wbr"), name);
   setText("summary-fetched", asOf(data.fetched_at));
   setText("repo-description", data.repo.description || "");
-  setText("stat-stars", data.repo.stars.toLocaleString());
-  setText("stat-forks", data.repo.forks.toLocaleString());
-  setText("stat-watchers", data.repo.watchers.toLocaleString());
   renderActivity(data.activity);
   renderPullRequests(data.issues, data.pull_requests);
+  renderHistory(archived, Boolean(data.release));
   const date = data.release?.published_at;
+  sections.releases.topic = data.release ? "release frequency" : "GitHub release history";
+  sections.releases.button.textContent = data.release ? "Show release frequency" : "Check GitHub release history";
   setText("stat-release", data.release?.tag || "");
   setText("release-date", utcStamp(date) && data.release.age_days != null ? date.slice(0, 10) : "");
   setText("release-age", !data.release ? "" : data.release.age_days == null ? "Age unavailable" :
     age(data.release.age_days) + " ago");
+  setText("no-release", "No latest stable release found on GitHub");
   document.getElementById("no-release").hidden = Boolean(data.release);
-  setText("stat-license", data.repo.license || "none detected");
-  document.getElementById("repo-link").href = data.repo.html_url;
+  const pulls = data.pull_requests;
+  const noMerges = pulls.sample_size > 0 && usablePrSample(pulls) && pulls.merged === 0;
+  renderProjectGuidance(data.issues.enabled === false, data.release?.age_days > 365 || noMerges);
 
   currentRepo = data.repo.full_name;
   dashboard.hidden = false;
+}
+
+function renderProjectGuidance(issuesDisabled, suggestReadme = false) {
+  setText("issues-title", issuesDisabled ? "GitHub Issues" : "Issues");
+  // Keep one link next to the missing evidence, even when both features are absent.
+  const archived = !document.getElementById("archive-overview").hidden;
+  const noRelease = !document.getElementById("no-release").hidden;
+  const readme = document.getElementById("readme-link");
+  readme.hidden = !archived && !noRelease && !issuesDisabled && !suggestReadme;
+  readme.textContent = issuesDisabled && !archived ? "Check README for reporting guidance" : "Read project README";
+  document.getElementById(archived ? "archive-overview" :
+    issuesDisabled ? "issues-panel" : "release-summary").append(readme);
 }
 
 function sampleLabel(data, unit, empty) {
@@ -288,15 +475,51 @@ function sampleLabel(data, unit, empty) {
   return count ? quantity(count, unit) : empty;
 }
 
+// Older responses and incomplete breakdowns still provide usable closure times.
+function closureReasons(reasons, closed) {
+  if (!closed || !reasons || typeof reasons !== "object" || Array.isArray(reasons) ||
+      Object.keys(reasons).length !== 4) return "";
+  const labels = {
+    completed: "completed", not_planned: "not planned",
+    duplicate: reasons.duplicate === 1 ? "duplicate" : "duplicates", unknown: "unknown",
+  };
+  let sum = 0;
+  const parts = [];
+  for (const [key, label] of Object.entries(labels)) {
+    const value = reasons[key];
+    if (!Number.isInteger(value) || value < 0 || value > closed) return "";
+    sum += value;
+    if (value) parts.push(value + " " + label);
+  }
+  return sum === closed ? parts.join(" · ") : "";
+}
+
 function renderIssues(data) {
   const count = data.sample_size;
+  if (!data.enabled) {
+    // The detail and summary can have different fetch times. Avoid showing
+    // an open count next to a conflicting disabled state.
+    document.getElementById("issue-count").hidden = true;
+    document.getElementById("counts-note").hidden = true;
+    document.getElementById("issues-link").hidden = true;
+    sections.issues.button.hidden = true;
+    renderProjectGuidance(true);
+  }
+  document.getElementById("issue-metrics").hidden = !count && !data.partial;
   setText("issue-sample", data.enabled ?
     sampleLabel(data, "closed issue", "No closed issues") : "Issues are disabled");
+  setText("close-label", count === 1 ? "Time to close" : "Median time to close");
   setText("close-time", data.median_close_seconds == null ? "Unavailable" : duration(data.median_close_seconds));
   const closed = data.closed_within_7d;
-  setText("closed-week", count ?
+  document.getElementById("weekly-metric").hidden = count === 1;
+  setText("closed-week", count > 1 ?
     Math.round(100 * closed / count) + "% (" + closed + " of " + count + ")" : "Unavailable");
+  const reasons = closureReasons(data.closed_within_7d_reasons, closed);
+  document.getElementById("reason-metric").hidden = !reasons;
+  setText("reason-label", count === 1 ? "Closure reason" : "Reasons for closures within 7 days");
+  setText("issue-reasons", reasons);
   document.getElementById("issue-scope").hidden = !count;
+  document.getElementById("issue-order").hidden = !data.items_scanned;
   const coverage = [];
   if (data.enabled) coverage.push("Scanned " + quantity(data.items_scanned, "item") + ".");
   if (data.excluded_prs) coverage.push("Excluded " + quantity(data.excluded_prs, "PR") + ".");
@@ -306,12 +529,38 @@ function renderIssues(data) {
 }
 
 function renderReleases(data) {
+  const missing = document.getElementById("no-release");
+  const empty = !missing.hidden && !data.partial && !data.sample_size;
+  if (empty) {
+    // A complete empty history leaves only the check time, nothing to expand.
+    missing.textContent = "No stable releases found on GitHub";
+    sections.releases.button.hidden = true;
+  }
+  document.getElementById("release-sample").hidden = empty;
   setText("release-sample", sampleLabel(data, "stable release", "No stable releases"));
+  document.getElementById("release-total-label").hidden = data.partial || !data.sample_size;
   const count = data.releases_last_year;
+  document.getElementById("release-metrics").hidden = !data.sample_size && !data.partial;
   setText("release-count", data.partial ? (count ? "At least " + count : "Unavailable") : count);
-  renderDates("release-range", "Published in the last 365 days ·", data.first_event_at, data.last_event_at);
+  renderDates("release-range", "Published", data.first_event_at, data.last_event_at);
+  // Count dates only in the same 365-day sample as the displayed publications.
+  const days = data.release_days_last_year;
+  const first = data.first_event_at?.slice(0, 10);
+  const last = data.last_event_at?.slice(0, 10);
+  const clustered = Number.isInteger(days) && days > 0 && days < count &&
+    (first === last ? days === 1 : days >= 2 && days <= (Date.parse(last) - Date.parse(first)) / 86400000 + 1);
+  document.getElementById("release-days").hidden = !clustered;
+  setText("release-days", clustered ? quantity(days, "distinct UTC date") + " in sample" : "");
+  const details = document.getElementById("interval-details");
+  const metric = document.getElementById("interval-metric");
+  details.open = false;
+  details.hidden = !clustered;
+  if (clustered) details.append(metric);
+  else details.after(metric);
+  metric.hidden = count < 2;
   document.getElementById("interval-note").hidden = count >= 2;
-  setText("interval-label", data.partial ? "Median interval in sample" : "Median interval");
+  const interval = count === 2 ? "Gap between two releases" : "Median interval";
+  setText("interval-label", data.partial ? interval + " in sample" : interval);
   setText("release-interval", data.median_interval_seconds == null ?
     "Unavailable" : duration(data.median_interval_seconds));
 }
@@ -327,9 +576,45 @@ function renderCoverage(key, data) {
   setText(key + "-fetched", asOf(data.fetched_at));
 }
 
+// Do not move the page after someone has continued reading elsewhere.
+function watchExpansion() {
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  // A scroll from revealing the last error can arrive after a fast retry.
+  // Only abandon focus restoration if the viewport has actually moved since.
+  const top = window.scrollY;
+  window.addEventListener("scroll", () => {
+    if (window.scrollY !== top) cancel();
+  }, { signal: controller.signal });
+  for (const event of ["focusin", "pointerdown", "keydown"]) {
+    window.addEventListener(event, cancel, { signal: controller.signal });
+  }
+  return controller;
+}
+
+function revealPanel(start, end) {
+  if (!start.getClientRects().length || !end.getClientRects().length) return;
+  const overflow = end.getBoundingClientRect().bottom - window.innerHeight;
+  if (overflow <= 0) return;
+  // Keep the initiating control in view even at large text sizes. Never animate.
+  const room = start.getBoundingClientRect().top - 12;
+  if (room > 0) window.scrollBy({ top: Math.min(overflow + 12, room), behavior: "instant" });
+}
+
+function revealResult(section) {
+  const { button, result, error } = section;
+  if (!error.hidden) {
+    revealPanel(button.hidden ? error : button, error);
+    return;
+  }
+  if (result.hidden || ![button, document.body].includes(document.activeElement)) return;
+  const scope = document.getElementById("issue-scope");
+  revealPanel(button, section === sections.issues && !scope.hidden ? scope : result);
+}
+
 const sections = {
-  issues: { label: "issue details", render: renderIssues },
-  releases: { label: "release details", render: renderReleases },
+  issues: { label: "issue details", topic: "issue closure times", render: renderIssues },
+  releases: { label: "release details", topic: "release frequency", render: renderReleases },
 };
 let currentRepo = null;
 for (const [key, section] of Object.entries(sections)) {
@@ -343,17 +628,20 @@ for (const [key, section] of Object.entries(sections)) {
     }
     section.result.hidden = !section.result.hidden;
     section.button.setAttribute("aria-expanded", String(!section.result.hidden));
-    section.button.textContent = (section.result.hidden ? "Show " : "Hide ") + section.label;
+    section.button.textContent = (section.result.hidden ? "Show " : "Hide ") + section.topic;
+    if (!section.result.hidden) revealResult(section);
   });
 }
 
 function resetSections() {
   currentRepo = null;
+  document.getElementById("development").open = false;
+  document.getElementById("repo-details").open = false;
   for (const section of Object.values(sections)) {
     section.loaded = false;
     section.result.hidden = section.error.hidden = true;
     section.button.hidden = false;
-    section.button.textContent = "Load " + section.label;
+    section.button.textContent = "Show " + section.topic;
     section.button.setAttribute("aria-expanded", "false");
   }
 }
@@ -407,21 +695,25 @@ let stopRequired = false;
 let sectionStop = null;
 let requestId = 0;
 let retryVerification = false;
+// Keep only the parsed public name while the user repairs a failed lookup.
+let interruptedLookup = null;
 
 function setAuth(state) {
   const labels = {
     anonymous: "Anonymous",
     configured: "Token configured",
     verified: "Token verified",
-    invalid: "Token invalid",
+    invalid: "Last check failed",
     unknown: "Token status unavailable",
   };
   auth.dataset.state = state;
   auth.textContent = labels[state];
+  if (state === "invalid") connection.open = true;
   const note = document.getElementById("verification-note");
   const notes = {
-    verified: "Verified at the last check only. After changing tokens, select Verify token again.",
-    invalid: "The last token check failed. After replacing the token, restart the server and select Verify token.",
+    configured: "Check whether GitHub accepts the server’s token or confirm anonymous access after removing it.",
+    verified: "Verified at the last check only. After changing tokens, select Check authentication again.",
+    invalid: "After a restart, select Check authentication to verify the new token or confirm anonymous access.",
   };
   note.textContent = notes[state] || "";
   note.hidden = !note.textContent;
@@ -459,7 +751,8 @@ function updateControls() {
     // Keep the current diagnosis but remove conflicting retry prompts.
     const steps = document.getElementById("recovery-steps");
     if (recovery.dataset.code === "secondary_rate_limit" || recovery.dataset.code === "primary_rate_limit") {
-      steps.firstElementChild.textContent = "Wait for the countdown to end and investigate GitHub traffic.";
+      const prompt = recovery.dataset.timed === "true" ? steps.firstElementChild : steps.lastElementChild;
+      prompt.textContent = "Investigate GitHub traffic before starting another request.";
     }
   }
   for (const section of Object.values(sections)) {
@@ -471,9 +764,12 @@ function renderDeadline(id, deadline) {
   const until = new Date(deadline);
   const local = document.getElementById(id);
   local.dateTime = until.toISOString();
-  local.textContent = "Local time · " + until.toLocaleString(undefined, {
-    month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit",
+  const date = until.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const clock = document.createElement("span");
+  clock.textContent = until.toLocaleTimeString(undefined, {
+    hour: "numeric", minute: "2-digit", second: "2-digit",
   });
+  local.replaceChildren("Local time · " + date + ", ", clock);
 }
 
 function remainingTime(seconds) {
@@ -484,6 +780,7 @@ function remainingTime(seconds) {
 // never take over a service countdown or extend it under the wrong label.
 function startCooldown(seconds, code, stop = false, separate = false) {
   if (!Number.isSafeInteger(seconds) || seconds <= 0 || seconds > 9999999999) return;
+  document.querySelector(".wait-ended")?.remove();
   const until = Date.now() + seconds * 1000;
   if (code === "github_unavailable") {
     serviceDeadline = Math.max(serviceDeadline, until);
@@ -513,6 +810,11 @@ function tick() {
   sharedLimit.hidden = !separateQuota || (!stopRequired && quotaLeft <= 0);
   sharedWait.hidden = quotaLeft <= 0;
   if (separateQuota && quotaLeft > 0) setText("shared-countdown", remainingTime(quotaLeft));
+  // Keep the page from shrinking under a user scrolled to the bottom while
+  // measuring the new line wraps at expiry. Never force layout on timer ticks.
+  const retryTop = left <= 0 && quotaLeft <= 0 && !retry.hidden && !recovery.hidden
+    ? retry.getBoundingClientRect().top : null;
+  if (retryTop !== null) recovery.style.minHeight = recovery.getBoundingClientRect().height + "px";
   cooldown.hidden = left <= 0 || (separateQuota && !serviceDeadline);
   partialWait.hidden = cooldown.hidden || cooldown.parentElement.id !== "pr-recovery";
   if (!cooldown.hidden) setText("countdown", remainingTime(left));
@@ -523,16 +825,66 @@ function tick() {
   timer = null;
   serviceDeadline = quotaDeadline = 0;
   sectionStop = null;
-  status.textContent = stopRequired ? "Check other GitHub traffic before starting another request."
-    : !dashboard.hidden && cooldown.parentElement.id === "pr-recovery" ? "The wait has ended. Select Check pulse when GitHub recovers."
+  finishWait(retryTop);
+  if (retryTop !== null) recovery.style.minHeight = "";
+  // Return the shared timer before a section retry can replace its contents.
+  if (dashboard.contains(cooldown)) recovery.querySelector(".actions").before(cooldown);
+  updateControls();
+}
+
+function finishWait(retryTop) {
+  // Keep a late limit from replacing another error's remedy. The timer can
+  // temporarily move out of an archived section when history is collapsed.
+  const collapsed = archiveWait.contains(cooldown);
+  const panel = collapsed ? document.getElementById(archiveWait.dataset.origin) : cooldown.parentElement;
+  if (panel === recovery && recovery.dataset.code === "temporary_wait") recovery.hidden = true;
+  if (stopRequired) {
+    if (separateQuota) setText("shared-advice",
+      "GitHub keeps limiting requests. Stop retrying. Pause other tools using GitHub and bring the traffic under control.");
+    showStatus("Check other GitHub traffic before starting another request.");
+    return;
+  }
+  const service = panel.dataset.code === "github_unavailable";
+  if (!panel.hidden && panel.dataset.timed === "true" &&
+      (service || panel.dataset.code === "primary_rate_limit" || panel.dataset.code === "secondary_rate_limit")) {
+    const section = Object.values(sections).find(item => item.error === panel);
+    const action = section ? section.button.textContent : retry.hidden ? "Check pulse" : retry.textContent;
+    const steps = panel.querySelector("ol");
+    if (service) {
+      // A retry deadline says nothing about whether GitHub is back online.
+      steps.lastElementChild.textContent = "When GitHub recovers, select " + action + " once.";
+    } else {
+      steps.firstElementChild.textContent = "The wait has ended. Select " + action +
+        (section || !retry.hidden ? " once." : " for the current address.");
+      // Traffic advice is a prerequisite. Optional token setup stays last.
+      if (steps.hasAttribute("data-pause-tools")) steps.append(steps.firstElementChild);
+    }
+    panel.dataset.timed = "false";
+    if (section || !retry.hidden) {
+      const ready = document.createElement("div");
+      ready.className = service ? "wait-ended" : "wait-ended retry-ready";
+      ready.textContent = service ? "Service wait ended" : "Ready to retry";
+      if (section) {
+        steps.before(ready);
+      } else {
+        cooldown.after(ready);
+        // Fill exactly the space released by the timer and updated steps.
+        const shift = retryTop - retry.getBoundingClientRect().top;
+        ready.style.minHeight = ready.getBoundingClientRect().height + shift + "px";
+      }
+    }
+    // Each panel already announces its update. Only a collapsed archive
+    // needs an additional message directing users back to the section.
+    showStatus(collapsed ? (service ? "When GitHub recovers, open" : "The wait has ended. Open") +
+      " View history and select " + action + " once." : "");
+    return;
+  }
+  showStatus(!dashboard.hidden && cooldown.parentElement.id === "pr-recovery" ? "The wait has ended. Select Check pulse when GitHub recovers."
     : !dashboard.hidden && dashboard.contains(cooldown) ? "The wait has ended. Retry the affected section when ready."
     : recovery.hidden ? "The GitHub wait has ended. Select Check pulse to look up the current address."
     : recovery.dataset.timed !== "true" ? "The GitHub wait has ended. Follow the recovery steps below."
     : retry.hidden ? "Select Check pulse to look up the current address."
-    : "The recommended wait has ended. " + retry.textContent + " when ready.";
-  // Return the shared timer before a section retry can replace its contents.
-  if (dashboard.contains(cooldown)) recovery.querySelector(".actions").before(cooldown);
-  updateControls();
+    : "The recommended wait has ended. " + retry.textContent + " when ready.");
 }
 
 function guidance(httpStatus, body, verifying, section) {
@@ -543,7 +895,7 @@ function guidance(httpStatus, body, verifying, section) {
     ], ["edit-repo"]];
   }
   const wait = body?.retry_after_seconds;
-  const restart = "Stop the server with Ctrl+C, restart with make run, then select Verify token.";
+  const restart = "Stop the server with Ctrl+C, restart with make run, then select Check authentication.";
   switch (body?.code) {
     case "invalid_repository":
       return ["Check the repository address", [
@@ -551,38 +903,44 @@ function guidance(httpStatus, body, verifying, section) {
       ], ["edit-repo"]];
     case "invalid_token":
       setAuth("invalid");
-      return ["Check your GitHub token", [
+      return ["GitHub token error", [
         body.malformed
-          ? "Repo Pulse caught a formatting error before contacting GitHub. Copy the token again without spaces or extra characters."
-          : "GitHub rejected the token. Check whether it expired or was revoked.",
-        "Replace GITHUB_TOKEN in .env or your shell, or remove it from both for anonymous access. " +
-          "With make run, a value in .env overrides the shell.",
-        restart,
-      ], ["token-settings", "token-docs"]];
+          ? "Repo Pulse caught a formatting error in the server token before contacting GitHub."
+          : "GitHub rejected the server token. It may have expired or been revoked.",
+        document.getElementById("token-repair"),
+      ], []];
     case "authentication_required":
+      connection.open = true;
       setAuth("anonymous");
       return ["Authentication required", [
         "GitHub requested authentication. No token was sent. Check that the repository is public.",
         "If needed, set GITHUB_TOKEN in .env or your shell to a personal token with public read access.",
         restart,
       ], ["edit-repo", "token-docs", "token-settings"]];
-    case "primary_rate_limit":
-      return ["GitHub API rate limit reached", [
-        wait ? "Wait until the countdown ends, then retry."
-          : body.reset_elapsed ? "The reported reset time has passed. Check your clock and wait at least one minute before retrying."
-          : "No reliable reset time is available. Wait at least one minute before retrying.",
-        body.authenticated
-          ? "Pause other tools that share your GitHub quota."
-          : "For a higher limit, set GITHUB_TOKEN in .env or your shell, restart with make run, then reload this page. " +
-            "Even a blank assignment in .env overrides the shell.",
-      ], body.authenticated ? ["retry", "rate-docs"] : ["retry", "rate-docs", "token-docs"]];
+    case "primary_rate_limit": {
+      const advice = body.authenticated
+        ? "Pause other tools that share your GitHub quota."
+        : "You can retry without a token.";
+      const steps = [wait ? "Wait until the countdown ends, then retry."
+        : body.reset_elapsed ? "The reported reset time has passed. Check your clock."
+        : "No reliable reset time is available.", advice];
+      if (!wait) {
+        // Without a deadline, keep manual retry enabled and place the
+        // recommendation next to it. Section buttons precede their errors.
+        const action = section ? "Retry " + section.label : verifying ? "Retry verification" : "Retry lookup";
+        const caution = "Wait at least one minute before selecting " + action + ".";
+        if (section) steps.unshift(caution);
+        else steps.push(caution);
+      }
+      return ["GitHub API rate limit reached", steps, ["retry", "rate-docs"]];
+    }
     case "secondary_rate_limit":
       if (body.stop) {
         return ["GitHub keeps limiting requests", [
           "Stop retrying. Three retries have failed.",
           "Pause other tools using GitHub and check how often they send requests.",
           "Once the traffic is under control and the wait has ended, select " +
-            (verifying ? "Verify token" : section ? "Load " + section.label : "Check pulse") + " once.",
+            (verifying ? "Check authentication" : section ? "Show " + section.topic : "Check pulse") + " once.",
         ], ["rate-docs"]];
       }
       return ["GitHub secondary rate limit", [
@@ -657,8 +1015,32 @@ function guidance(httpStatus, body, verifying, section) {
   }
 }
 
-function renderSteps(list, steps) {
+// Reuse only the fixed links and action labels defined in the page.
+function copyAction(id) {
+  const action = document.getElementById(id).cloneNode(true);
+  action.removeAttribute("id");
+  action.hidden = false;
+  if (id === "edit-repo") action.addEventListener("click", editAddress);
+  return action;
+}
+
+function showQuotaSetup(panel, body) {
+  panel.querySelector(".quota-setup")?.remove();
+  if (body?.code !== "primary_rate_limit" || body.authenticated !== false) return;
+  const setup = document.getElementById("quota-setup").content.cloneNode(true);
+  setup.querySelector("details").append(copyAction("token-docs"));
+  panel.querySelector(".actions").after(setup);
+}
+
+function renderSteps(list, steps, body) {
+  list.toggleAttribute("data-pause-tools", body?.code === "secondary_rate_limit" ||
+    (body?.code === "primary_rate_limit" && body.authenticated));
   list.replaceChildren(...steps.map(step => {
+    if (step instanceof HTMLTemplateElement) {
+      const repair = step.content.cloneNode(true);
+      repair.querySelector(".token-links").append(copyAction("token-settings"), copyAction("token-docs"));
+      return repair;
+    }
     const li = document.createElement("li");
     // Format only known configuration terms. Never render HTML from an error.
     const parts = step.split(/(GITHUB_TOKEN|\.env\b|make run|Ctrl\+C)/g);
@@ -671,43 +1053,69 @@ function renderSteps(list, steps) {
   }));
 }
 
+// A section wait blocks the entire form, including when history is collapsed.
+const archiveHistory = document.getElementById("archive-history");
+const archiveWait = document.getElementById("archive-wait");
+function placeArchiveWait() {
+  if (archiveHistory.hidden || dashboard.hidden || cooldown.hidden) return;
+  if (archiveHistory.open && archiveWait.contains(cooldown)) {
+    const panel = document.getElementById(archiveWait.dataset.origin);
+    panel.insertBefore(cooldown, panel.querySelector(".actions, details"));
+  } else if (!archiveHistory.open && archiveHistory.contains(cooldown) &&
+             cooldown.parentElement.classList.contains("detail-error")) {
+    archiveWait.dataset.origin = cooldown.parentElement.id;
+    archiveWait.append(cooldown);
+  }
+}
+archiveHistory.addEventListener("toggle", placeArchiveWait);
+
 function showSectionError(section, [title, steps, controls], body) {
   const { error, button } = section;
+  error.dataset.code = body?.code || "";
+  error.dataset.timed = String(body?.retry_after_seconds > 0);
   if (body?.code === "github_restricted") button.hidden = true;
   section.needsTokenRepair = body?.code === "invalid_token";
   const heading = document.createElement("strong");
   heading.tabIndex = -1;
   heading.textContent = title;
   const list = document.createElement("ol");
-  renderSteps(list, steps);
+  renderSteps(list, steps, body);
   error.replaceChildren(heading, list);
+  if (section.needsTokenRepair) {
+    const jump = document.createElement("button");
+    jump.type = "button";
+    jump.className = "outline verify-repair";
+    jump.textContent = "Go to Connection";
+    jump.addEventListener("click", () => {
+      connection.open = true;
+      (verify.disabled ? connection.querySelector("summary") : verify).focus();
+    });
+    error.append(jump);
+  }
   const actions = document.createElement("div");
   actions.className = "actions";
   for (const id of controls) {
     if (id === "retry") continue;
-    // Reuse only the fixed links and action labels defined in the page.
-    const action = document.getElementById(id).cloneNode(true);
-    action.removeAttribute("id");
-    action.hidden = false;
-    if (id === "edit-repo") action.addEventListener("click", editAddress);
-    actions.append(action);
+    actions.append(copyAction(id));
   }
-  if (actions.childElementCount) error.append(actions);
   if (body?.retry_after_seconds) {
     sectionStop = body.stop ? body : null;
     error.append(cooldown);
     startCooldown(body.retry_after_seconds, body.code, body.stop);
+    placeArchiveWait();
   }
+  if (actions.childElementCount) error.append(actions);
+  showQuotaSetup(error, body);
   if (body?.detail) {
     const details = document.createElement("details");
     const summary = document.createElement("summary");
-    summary.textContent = "API details";
+    summary.textContent = body.retry_after_seconds ? "API details (original response)" : "API details";
     const detail = document.createElement("p");
     detail.textContent = body.detail;
     details.append(summary, detail);
     error.append(details);
   }
-  button.textContent = (body?.stop ? "Load " : "Retry ") + section.label;
+  button.textContent = body?.stop ? "Show " + section.topic : "Retry " + section.label;
   error.hidden = false;
 }
 
@@ -718,7 +1126,7 @@ function finishTokenRepair() {
     if (!cooldown.hidden && recovery.contains(cooldown)) {
       showRecovery(["GitHub rate limit", [
         "Wait until all countdowns end.", "Pause other tools using GitHub before making another request.",
-      ], []]);
+      ], []], { code: "temporary_wait" });
     } else {
       recovery.hidden = true;
     }
@@ -732,21 +1140,56 @@ function finishTokenRepair() {
   }
 }
 
+function showVerificationResult(state) {
+  // setAuth replaces obsolete section instructions, so capture the affected
+  // controls first. A standalone verification has no request to resume.
+  const affected = Object.values(sections).filter(section => section.needsTokenRepair && !section.error.hidden);
+  setAuth(state);
+  let message = state === "verified" ? "GitHub accepted the token. Repository permissions may vary." :
+    "No token configured. You can check public repositories anonymously.";
+  if (timer === null && !stopRequired) {
+    if (interruptedLookup) {
+      submit.textContent = "Retry lookup";
+      message += " Select Retry lookup to check " + interruptedLookup + ".";
+    } else if (affected.length) {
+      showStatus(message);
+      for (const { button } of affected) {
+        const link = document.createElement("a");
+        link.href = "#" + button.id;
+        link.textContent = button === sections.issues.button ? "Back to Issues" : "Back to Releases";
+        link.addEventListener("click", event => {
+          event.preventDefault();
+          if (button.disabled || button.hidden || dashboard.hidden) return;
+          if (!archiveHistory.hidden) archiveHistory.open = true;
+          button.focus({ preventScroll: true });
+          button.scrollIntoView({ block: "center", behavior: "instant" });
+        });
+        status.append(" ", link);
+      }
+      return;
+    }
+  }
+  showStatus(message);
+}
+
 function showRecovery([title, steps, controls], body, verifying = false) {
+  recovery.querySelector(".wait-ended")?.remove();
   const wait = body?.retry_after_seconds;
   const detail = body?.detail;
   retryVerification = verifying;
   retry.textContent = retryVerification ? "Retry verification" : "Retry lookup";
-  status.textContent = "";
+  showStatus("");
   setText("recovery-title", title);
   recovery.dataset.code = body?.code || "";
-  renderSteps(document.getElementById("recovery-steps"), steps);
+  renderSteps(document.getElementById("recovery-steps"), steps, body);
   recovery.querySelector(".actions").before(cooldown);
   for (const action of recovery.querySelectorAll(".actions > *")) {
     action.hidden = !controls.includes(action.id);
   }
+  showQuotaSetup(recovery, body);
   // Keep the server's plain-text explanation available without repeating the steps.
   const details = document.getElementById("api-details");
+  details.querySelector("summary").textContent = wait ? "API details (original response)" : "API details";
   details.open = false;
   details.hidden = !detail;
   setText("recovery-detail", detail || "");
@@ -759,6 +1202,8 @@ function showRecovery([title, steps, controls], body, verifying = false) {
 function applyLateLimit(body) {
   // An abandoned lookup can impose a page-wide wait, but cannot fail
   // another operation or turn a successful verification into a retry.
+  if (!pending && (interruptedLookup || body.stop)) showStatus("");
+  submit.textContent = "Check pulse";
   if (pending || serviceDeadline || body.stop || separateQuota) {
     startCooldown(body.retry_after_seconds, body.code, body.stop, true);
   } else if (recovery.hidden) {
@@ -778,13 +1223,15 @@ function useCurrentAddress() {
 }
 
 function clearLookup() {
+  interruptedLookup = null;
+  submit.textContent = "Check pulse";
   dashboard.hidden = true;
   resetSections();
   // Credential verification is independent of the repository input.
   if (pending === "verification") return;
   requestId++;
   pending = false;
-  status.textContent = "";
+  showStatus("");
   // Editing a name cannot lift a shared GitHub limit.
   if (timer === null) {
     if (!retryVerification) recovery.hidden = true;
@@ -797,7 +1244,7 @@ function clearLookup() {
         "Wait until all countdowns end.",
         stopRequired ? "Bring GitHub traffic under control before selecting Check pulse." :
           "Select Check pulse for the current address.",
-      ], []]);
+      ], []], { code: "temporary_wait" });
     }
     setText("wait-label", "Wait remaining");
   } else useCurrentAddress();
@@ -806,14 +1253,19 @@ function clearLookup() {
 
 function restoreFocus(source, section, verifying) {
   if (!source || document.activeElement !== document.body) return;
-  if (!source.disabled && !source.closest("[hidden]")) {
+  if (!source.disabled && !source.closest("[hidden], details:not([open])")) {
     source.focus();
+  } else if (section?.loaded) {
+    const target = section === sections.releases && section.button.hidden ?
+      document.getElementById("no-release") : section.result;
+    target.tabIndex = -1;
+    target.focus();
   } else if (section) {
     (section.error.querySelector("button") || section.error.querySelector("strong"))?.focus();
   } else if (!recovery.hidden) {
     document.getElementById("recovery-title").focus();
   } else if (verifying) {
-    (verify.disabled ? status : verify).focus();
+    (verify.disabled || !connection.open ? status : verify).focus();
   } else if (!dashboard.hidden && !partialSummary.hidden) {
     partialSummary.querySelector("a").focus();
   } else {
@@ -824,24 +1276,32 @@ function restoreFocus(source, section, verifying) {
 async function request(verifying, key = null) {
   if (pending || timer !== null) return;
   const section = sections[key];
-  if (section && !currentRepo) return;
+  if (section && (!currentRepo || section.button.hidden)) return;
   // Disabling a button drops keyboard focus. Remember it before hiding recovery.
   const source = document.querySelector("button:focus-visible");
   const id = ++requestId;
   separateQuota = stopRequired = false;
   sharedLimit.hidden = true;
   if (!section) recovery.hidden = true;
+  submit.textContent = "Check pulse";
   let url = "/api/auth/verify";
   let options;
+  let lookupName;
   if (verifying) {
-    status.textContent = "Verifying token…";
+    // Before the first search, keep the response next to Connection instead
+    // of putting the whole welcome screen between Verify and its instructions.
+    const lookup = document.getElementById("lookup");
+    if (!lookup.hasAttribute("data-searched")) lookup.before(status, sharedLimit, recovery);
+    showStatus("Checking authentication…");
     options = { method: "POST", headers: { "X-Repo-Pulse": "verify" } };
   } else if (section) {
+    showStatus("");
     section.error.hidden = true;
-    section.button.textContent = "Loading " + section.label + "…";
+    section.button.textContent = "Loading " + section.topic + "…";
     const [owner, repo] = currentRepo.split("/");
     url = "/api/maintenance/" + encodeURIComponent(owner) + "/" + encodeURIComponent(repo) + "/" + key;
   } else {
+    interruptedLookup = null;
     dashboard.hidden = true;
     resetSections();
     const repo = parseRepo(input.value);
@@ -849,11 +1309,13 @@ async function request(verifying, key = null) {
       showRecovery(["Check the repository address", [repo.error, "Check the corrected address."], ["edit-repo"]]);
       return;
     }
-    status.textContent = "Checking pulse of " + repo.owner + "/" + repo.repo + " …";
+    lookupName = repo.owner + "/" + repo.repo;
+    showStatus("Checking pulse of " + lookupName + " …");
     url = "/api/repo/" + encodeURIComponent(repo.owner) + "/" + encodeURIComponent(repo.repo);
   }
   pending = verifying ? "verification" : "lookup";
   updateControls();
+  const expansion = watchExpansion();
   try {
     const response = await fetch(url, options);
     const body = await response.json().catch(() => null);
@@ -882,11 +1344,12 @@ async function request(verifying, key = null) {
         section.result.hidden = false;
         section.loaded = true;
         section.button.setAttribute("aria-expanded", "true");
-        section.button.textContent = "Hide " + section.label;
+        section.button.textContent = "Hide " + section.topic;
       }
       if (body?.code !== "invalid_token") loadAuth(id, !response.ok);
     } else if (!response.ok || !body) {
       if (verifying) setAuth("unknown");
+      else if (body?.code === "invalid_token") interruptedLookup = lookupName;
       showRecovery(guidance(response.status, body, verifying), body, verifying);
       if (!verifying && body?.code !== "invalid_token") loadAuth(id, true);
     } else if (!verifying) {
@@ -899,15 +1362,11 @@ async function request(verifying, key = null) {
         ], ["retry"]]);
         return;
       }
-      status.textContent = body.pull_requests.error ? "Showing " + body.repo.full_name + " without merge data." :
-        "Loaded " + body.repo.full_name + ". Pulse is " + body.pulse.verdict + ".";
+      showStatus(body.pull_requests.error ? "Showing " + body.repo.full_name + " without merge data." :
+        "Loaded " + body.repo.full_name + ". Push activity is " + body.pulse.verdict + ".", true);
       loadAuth(id);
-    } else if (body.status === "verified") {
-      setAuth("verified");
-      status.textContent = "GitHub accepted the token. Repository permissions may vary.";
-    } else if (body.status === "anonymous") {
-      setAuth("anonymous");
-      status.textContent = "No token configured. You can check public repositories anonymously.";
+    } else if (body.status === "verified" || body.status === "anonymous") {
+      showVerificationResult(body.status);
     } else {
       setAuth("unknown");
       showRecovery(guidance(response.status, body, verifying), undefined, verifying);
@@ -921,10 +1380,19 @@ async function request(verifying, key = null) {
     if (section) showSectionError(section, message);
     else showRecovery(message, undefined, verifying);
   } finally {
+    const stayed = !expansion.signal.aborted;
+    expansion.abort();
     if (id === requestId) {
       pending = false;
       updateControls();
-      restoreFocus(source, section, verifying);
+      if (stayed) {
+        restoreFocus(source, section, verifying);
+        if (section) revealResult(section);
+        else if (!recovery.hidden) {
+          const start = connection.open && (verifying || recovery.dataset.code === "invalid_token") ? verify : submit;
+          revealPanel(start, recovery);
+        }
+      }
     }
   }
 }
@@ -934,11 +1402,21 @@ function editAddress() {
   input.select();
 }
 editRepo.addEventListener("click", editAddress);
+document.getElementById("try-example").addEventListener("click", () => {
+  input.value = "psf/requests";
+  clearLookup();
+  editAddress();
+});
 verify.addEventListener("click", () => request(true));
 retry.addEventListener("click", () => request(retryVerification));
 input.addEventListener("input", clearLookup);
 form.addEventListener("submit", event => {
   event.preventDefault();
+  const lookup = document.getElementById("lookup");
+  if (!lookup.hasAttribute("data-searched")) {
+    lookup.dataset.searched = "true";
+    lookup.after(status, sharedLimit, recovery);
+  }
   request(false);
 });
 loadAuth();

@@ -12,6 +12,10 @@ status: accepted
 Accepted by Lila Brooks on 2026-12-28. The implementation shipped in
 [PR #51](https://github.com/lilabrooks/repo-pulse/pull/51).
 
+[ADR 0027](0027-conditional-pr-comparison.md) supersedes only the rule
+for when the dashboard displays both columns. The API and calculation
+rules below remain in force.
+
 # Context
 
 Automated updates can dominate a page of closed pull requests. A short

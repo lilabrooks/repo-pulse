@@ -156,10 +156,42 @@ def test_documented_maintenance_shapes(monkeypatch, section):
     branches = media["schema"]["oneOf"]
     branch, = [item for item in branches if set(item["required"]) == data.keys()]
     assert data.keys() <= example.keys() <= branch["properties"].keys()
+    validator = Draft202012Validator(media["schema"])
     if section == "issues":
         assert example["sample_size"] == example["items_scanned"] - example["skipped_dates"] - example["excluded_prs"]
         assert branch["properties"]["inverted"]["minimum"] == 1
         assert "enabled" in branch["required"]
+        assert sum(example["closed_within_7d_reasons"].values()) == example["closed_within_7d"]
+        assert data["closed_within_7d_reasons"] == {
+            "completed": 0, "not_planned": 0, "duplicate": 0, "unknown": 0,
+        }
+        for key in data["closed_within_7d_reasons"]:
+            invalid = {**data["closed_within_7d_reasons"], key: 1}
+            assert not validator.is_valid({**data, "closed_within_7d_reasons": invalid})
+    else:
+        assert data["release_days_last_year"] == 0
+        assert not validator.is_valid({**data, "release_days_last_year": 1})
+        assert example["release_days_last_year"] == example["releases_last_year"] == 2
+        assert validator.is_valid({
+            **example, "release_days_last_year": 1, "median_interval_seconds": 600,
+            "last_event_at": "2026-11-01T10:10:00+00:00",
+        })
+        for invalid in (0, 101, 1.5):
+            assert not validator.is_valid({**example, "release_days_last_year": invalid})
+
+
+def test_published_quick_closure_reasons_require_only_known_count_fields():
+    media = responses(MAINTENANCE)["200"]["content"]["application/json"]
+    validator = Draft202012Validator(media["schema"])
+    sample = media["examples"]["issues"]["value"].copy()
+    counts = sample.pop("closed_within_7d_reasons")
+    assert not validator.is_valid(sample)
+    for field in counts:
+        incomplete = counts.copy()
+        del incomplete[field]
+        assert not validator.is_valid({**sample, "closed_within_7d_reasons": incomplete})
+    for changes in [{"completed": -1}, {"unknown": 101}, {"duplicate": 0.5}, {"login": "octo"}]:
+        assert not validator.is_valid({**sample, "closed_within_7d_reasons": {**counts, **changes}})
 
 
 def test_disabled_tracker_schema_preserves_pr_counts_but_rejects_issue_data(monkeypatch):
@@ -185,6 +217,7 @@ def test_disabled_tracker_schema_preserves_pr_counts_but_rejects_issue_data(monk
     validator = Draft202012Validator(schema(responses(MAINTENANCE)["200"]))
     for key, value in {
         "sample_size": 1, "items_scanned": 1, "excluded_prs": 1, "closed_within_7d": 1,
+        "closed_within_7d_reasons": {**disabled["closed_within_7d_reasons"], "not_planned": 1},
         "skipped_dates": 1, "inverted": 1, "median_close_seconds": 0,
         "first_event_at": REPO_INFO["pushed_at"], "last_event_at": REPO_INFO["pushed_at"],
         "has_more": True, "partial": True,

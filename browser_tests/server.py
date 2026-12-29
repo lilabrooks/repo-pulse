@@ -30,6 +30,8 @@ def _maintenance_response(name, section, request, first):
         return httpx.Response(429, headers={"Retry-After": "75"})
     if section == "issues":
         if first:
+            if name == "details-no-reset":
+                return httpx.Response(403, headers={"X-RateLimit-Remaining": "0"})
             if name == "details-primary":
                 return httpx.Response(403, headers={"X-RateLimit-Remaining": "0", "Retry-After": "75"})
             if name == "details-limit":
@@ -40,14 +42,17 @@ def _maintenance_response(name, section, request, first):
                         "details-outage": 502, "details-missing": 404}
             if name in failures:
                 return httpx.Response(failures[name], json={"message": "hidden-details"})
+        outcomes = [(1, "completed"), (5, "not_planned"), (7, "duplicate"), (19, "completed")]
         rows = [
-            {"created_at": ago(age + lifetime), "closed_at": ago(age)}
-            for age, lifetime in enumerate((1, 5, 7, 19), start=1)
+            {"created_at": ago(age + lifetime), "closed_at": ago(age), "state_reason": reason}
+            for age, (lifetime, reason) in enumerate(outcomes, start=1)
         ]
         rows.append({"pull_request": {}, "created_at": ago(100), "closed_at": ago(5)})
         if name == "incomplete":
             rows = [{"created_at": ago(1), "closed_at": None}]
     else:
+        if name == "details-release-limit" and first:
+            return httpx.Response(429, headers={"Retry-After": "75"})
         if name == "details-release-delay" and first:
             return httpx.Response(503, headers={"Retry-After": "75"})
         if name == "details-contents" and first:
@@ -64,6 +69,13 @@ def _maintenance_response(name, section, request, first):
             rows = [{"draft": False, "prerelease": False, "published_at": None}]
         if name == "details-single":
             rows = rows[:1]
+        if name == "details-clustered":
+            day = (now - timedelta(days=1)).replace(hour=12, minute=0, second=0, microsecond=0)
+            rows = [
+                {"draft": False, "prerelease": False, "published_at": (day - timedelta(minutes=m)).isoformat()}
+                for m in (0, 11, 22, 60 * 24 * 32)
+            ]
+            headers["Link"] = f'<{request.url}&page=2>; rel="next"'
     return httpx.Response(200, json=rows, headers=headers)
 
 
@@ -118,6 +130,22 @@ def _evidence_response(name, tail, request):
         bot = {**merged, "user": {"type": "Bot"}}
         user = {**merged, "user": {"type": "User"}}
         unmerged = {**user, "merged_at": None}
+        if name == "evidence-history":
+            rows = []
+            for day in ("2020-02-11", "2016-04-15", "2013-03-12"):
+                rows.append({**user, "created_at": day + "T00:00:00Z", "merged_at": day + "T06:12:00Z"})
+            return httpx.Response(200, json=rows + [unmerged] * 47, headers=more)
+        if name == "evidence-minority":
+            # Bot PRs are a minority of the sample but a majority of the merges.
+            rows = []
+            for i in range(50):
+                is_bot = i < 11
+                closed = now - timedelta(days=i + 1)
+                wait = timedelta(days=1.8 if is_bot else 28.2)
+                rows.append({"user": {"type": "Bot" if is_bot else "User"},
+                             "created_at": (closed - wait).isoformat(),
+                             "merged_at": closed.isoformat() if i < 7 or 11 <= i < 15 else None})
+            return httpx.Response(200, json=rows, headers=more)
         if name == "evidence-bots":
             rows = []
             for i in range(50):
@@ -130,6 +158,9 @@ def _evidence_response(name, tail, request):
             return httpx.Response(200, json=rows)
         if name == "evidence-only-bots":
             return httpx.Response(200, json=[bot, bot])
+        if name == "evidence-equal-medians":
+            # All three merged in one day, but one has no author type.
+            return httpx.Response(200, json=[user, user, merged])
         if name == "evidence-user-no-merges":
             return httpx.Response(200, json=[bot, unmerged])
         if name == "evidence-mixed-authors":
@@ -144,6 +175,9 @@ def _evidence_response(name, tail, request):
         if name in ("evidence-future", "evidence-filtered"):
             future = {**merged, "merged_at": tomorrow}
             return httpx.Response(200, json=[future] if name == "evidence-filtered" else [merged, future])
+    if tail == ["commits"] and name == "evidence-single-commit":
+        commit = {"committer": {"date": (now - timedelta(days=1)).isoformat()}}
+        return httpx.Response(200, json=[{"commit": commit, "author": {"type": "User", "id": 1}}])
     if tail == ["commits"] and name in ("evidence-future", "evidence-mixed"):
         assert "until" in request.url.params
         # Only the third author has commits in the bounded response with no known date conflict.
@@ -156,6 +190,15 @@ def _evidence_response(name, tail, request):
         return httpx.Response(200, json=rows)
     if tail == ["issues"]:
         issue = {"created_at": "2022-04-11T00:00:00Z", "closed_at": "2022-04-12T00:00:00Z"}
+        if name == "evidence-one-long":
+            issue["created_at"] = "2016-06-18T00:00:00Z"
+        if name == "evidence-small":
+            issue["state_reason"] = "not_planned"
+        if name == "evidence-few-issues":
+            closed = datetime(2022, 4, 12, tzinfo=UTC)
+            rows = [{"created_at": (closed - timedelta(days=duration)).isoformat(),
+                     "closed_at": closed.isoformat()} for duration in (1, 794.8, 795, 1200)]
+            return httpx.Response(200, json=rows + [{"pull_request": {}}] * 96, headers=more)
         if name in ("evidence-issue-mixed", "evidence-issue-all-inverted"):
             inverted = {**issue, "closed_at": "2022-04-10T00:00:00Z"}
             valid = [issue] * 99 if name == "evidence-issue-mixed" else []
@@ -164,9 +207,16 @@ def _evidence_response(name, tail, request):
             return httpx.Response(200, json=[{**issue, "closed_at": tomorrow}])
         return httpx.Response(200, json=[{"pull_request": {}}] * 99 + [issue], headers=more)
     if tail == ["releases"]:
+        if name == "evidence-history":
+            return httpx.Response(200, json=[
+                {"draft": False, "prerelease": False, "published_at": (now - timedelta(days=age)).isoformat()}
+                for age in (93, 155.5, 410)
+            ])
         if name == "evidence-filtered":
             return httpx.Response(200, json=[{"draft": False, "prerelease": False, "published_at": tomorrow}])
         return _maintenance_response("busy", "releases", request, True)
+    if name in ("evidence-history", "evidence-archive-empty") and tail == ["releases", "latest"]:
+        return httpx.Response(404)
     if name == "evidence-filtered" and tail == ["releases", "latest"]:
         return httpx.Response(200, json={"tag_name": "v2.8.4", "published_at": tomorrow})
     if name == "evidence-compact" and tail == ["releases", "latest"]:
@@ -213,6 +263,8 @@ class FakeGitHub:
 
         if path == "/repos/octo/renamed":
             return httpx.Response(301, headers={"Location": "https://api.github.com/repositories/42"})
+        if path == "/repos/octo/renamed-analytics":
+            return httpx.Response(301, headers={"Location": "/repos/octo/analytics"})
         if path == "/repos/octo/old-partial":
             return httpx.Response(301, headers={"Location": "/repos/octo/evidence-outage"})
         if path == "/repos/octo/old-hard":
@@ -318,7 +370,7 @@ class FakeGitHub:
             if name == "evidence-late-outage":
                 self.partial_started.set()
                 assert self.release_partial.wait(timeout=10), "Expected quota response first"
-            if name in ("evidence-outage", "evidence-late-outage"):
+            if name in ("evidence-outage", "evidence-late-outage", "evidence-archive-outage"):
                 return httpx.Response(502, headers={"Retry-After": "35"})
             if name == "evidence-connect":
                 raise httpx.ConnectTimeout("hidden-connection")
@@ -326,6 +378,10 @@ class FakeGitHub:
                 raise httpx.ReadTimeout("hidden-timeout")
         if path == "/repos/octo/evidence-release-delay/releases/latest" and self.calls[path] == 1:
             return httpx.Response(503, headers={"Retry-After": "35"})
+        if path == "/repos/octo/evidence-archive-limit/issues" and self.calls[path] == 1:
+            self.late_started.set()
+            assert self.release_late.wait(timeout=10), "Expected the archive history toggle to be usable"
+            return httpx.Response(429, headers={"Retry-After": "75"})
         if name.startswith("evidence-") and tail:
             return _evidence_response(name, tail, request)
         if tail in (["issues"], ["releases"]) and (
@@ -339,7 +395,8 @@ class FakeGitHub:
             return _maintenance_response(name, tail[0], request, self.calls[path] == 1)
         if tail == ["releases", "latest"] and name.startswith("details-"):
             return _activity_response(tail, request, False)
-        if name in ("analytics", "busy") and tail:
+        # A delayed detail leaves a populated, scrollable dashboard underneath.
+        if name in ("analytics", "busy", "details-late") and tail:
             return _activity_response(tail, request, name == "busy")
         if name == "incomplete":
             if tail == ["commits"]:
@@ -367,12 +424,18 @@ class FakeGitHub:
             "has_issues": name not in ("disabled", "evidence-issues-disabled"),
             "has_pull_requests": name != "evidence-disabled",
         }
+        if name == "tracker-turned-off" and self.calls[path] > 1:
+            metadata["has_issues"] = False
+        if name == "evidence-single-commit":
+            metadata["license"] = {"spdx_id": "NOASSERTION"}
         if name in ("evidence-future", "evidence-archived"):
             metadata["pushed_at"] = (datetime.now(UTC) + timedelta(days=1)).isoformat()
             metadata["archived"] = name == "evidence-archived"
+        elif name in ("evidence-archive-empty", "evidence-archive-outage", "evidence-archive-limit"):
+            metadata["archived"] = True
         elif name.startswith("evidence-"):
             metadata["pushed_at"] = (datetime.now(UTC) - timedelta(hours=2)).isoformat()
-        if name in ("analytics", "busy"):
+        if name in ("analytics", "busy", "details-late"):
             metadata.update(
                 description="A toolkit for exploring and visualizing public datasets.",
                 stargazers_count=12458, forks_count=1582, subscribers_count=280,

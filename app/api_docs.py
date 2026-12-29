@@ -176,14 +176,32 @@ _COVERAGE = {
     "first_event_at": _EVENT, "last_event_at": _EVENT, "has_more": _FLAG,
     "skipped_dates": _COUNT, "partial": _FLAG,
 }
+_REASON_COUNTS = {
+    **_object("GitHub closure reasons within seven days", {
+        key: {**_COUNT, "maximum": 100}
+        for key in ("completed", "not_planned", "duplicate", "unknown")
+    }),
+    "description": (
+        "Counts sum to closed_within_7d. Missing or unrecognized reasons count as unknown. "
+        "Completed does not guarantee a fix."
+    ),
+    "additionalProperties": False,
+}
 _ISSUES = _object("Issue closure", {
     **_COVERAGE,
     "enabled": {**_FLAG, "description": "False for a disabled tracker. Counts are zero and the median is null."},
     "items_scanned": _COUNT, "excluded_prs": _COUNT,
     "inverted": {**_POSITIVE, "description": "Already included in skipped_dates. Omitted when zero."},
     "closed_within_7d": _COUNT, "median_close_seconds": _MEDIAN,
+    "closed_within_7d_reasons": _REASON_COUNTS,
 }, optional=("inverted",))
 _ISSUES.update({
+    "allOf": [{
+        "if": {"properties": {"closed_within_7d": {"const": 0}}},
+        "then": {"properties": {
+            "closed_within_7d_reasons": {"const": dict.fromkeys(_REASON_COUNTS["properties"], 0)},
+        }},
+    }],
     "if": {"properties": {"enabled": {"const": False}}},
     "then": {"properties": {
         "items_scanned": {"const": 0}, "excluded_prs": {"const": 0}, "sample_size": {"const": 0},
@@ -194,6 +212,15 @@ _ISSUES.update({
 })
 _RELEASES = _object("Release frequency", {
     **_COVERAGE, "releases_last_year": _COUNT, "median_interval_seconds": _MEDIAN,
+    "release_days_last_year": {
+        **_COUNT, "maximum": 100,
+        "description": "Distinct UTC dates among the observed stable releases in the past 365 days.",
+    },
+})
+_RELEASES.update({
+    "if": {"properties": {"releases_last_year": {"const": 0}}},
+    "then": {"properties": {"release_days_last_year": {"const": 0}}},
+    "else": {"properties": {"release_days_last_year": {"minimum": 1}}},
 })
 _SECTION_EXAMPLE = {
     "full_name": "octo/hello", "fetched_at": "2026-12-28T12:00:00+00:00",
@@ -204,11 +231,12 @@ _SECTION_EXAMPLES = {
     "issues": {"summary": "Issue closure with one inverted date", "value": {
         **_SECTION_EXAMPLE, "enabled": True, "items_scanned": 4, "excluded_prs": 1,
         "skipped_dates": 1, "inverted": 1, "partial": True, "closed_within_7d": 2,
+        "closed_within_7d_reasons": {"completed": 1, "not_planned": 0, "duplicate": 1, "unknown": 0},
         "median_close_seconds": 86400,
     }},
     "releases": {"summary": "Release frequency", "value": {
         **_SECTION_EXAMPLE, "skipped_dates": 0, "partial": False,
-        "releases_last_year": 2, "median_interval_seconds": 2592000,
+        "releases_last_year": 2, "release_days_last_year": 2, "median_interval_seconds": 2592000,
     }},
 }
 MAINTENANCE_RESPONSE = {

@@ -10,26 +10,34 @@
 <main>
   <header>
     <h1>
-      <svg viewBox="0 0 32 32" width="34" height="34" aria-hidden="true">
+      <svg viewBox="0 0 32 32" width="29" height="29" aria-hidden="true">
         <rect width="32" height="32" rx="9" fill="#5d3fd3"/>
         <path d="M4 17h6l3-9 5 16 3-9 2 2h5" stroke="white" stroke-width="2.3"
               fill="none" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
       Repo Pulse
     </h1>
-    <div class="auth">
-      <span id="auth-status" role="status">Checking settings…</span>
-      <button id="verify-token" aria-describedby="verification-note" class="outline" type="button">Verify token</button>
-    </div>
+    <details id="connection">
+      <summary>Connection</summary>
+      <div class="auth">
+        <span id="auth-status" role="status">Checking settings…</span>
+        <button id="verify-token" aria-describedby="verification-note" class="outline" type="button">Check authentication</button>
+        <p id="verification-note" class="sub" hidden></p>
+      </div>
+    </details>
   </header>
-  <p id="verification-note" class="sub" hidden></p>
-  <p class="sub">Vital signs for any public GitHub repository.</p>
-
-  <form id="repo-form" autocomplete="off">
-    <input id="repo-input" placeholder="owner/repo or a github.com URL — e.g. psf/requests"
-           required aria-label="Repository (owner/repo or GitHub URL)">
-    <button type="submit">Check pulse</button>
-  </form>
+  <div id="lookup">
+    <div id="intro">
+      <h2>Is this project still maintained?</h2>
+      <p class="sub">Check release frequency, issue closure times and pull request activity for any public GitHub repository.</p>
+    </div>
+    <form id="repo-form" autocomplete="off">
+      <input id="repo-input" placeholder="owner/repo or a GitHub URL" required
+             autocapitalize="none" spellcheck="false" aria-label="Repository (owner/repo or GitHub URL)">
+      <button type="submit">Check pulse</button>
+    </form>
+    <button type="button" id="try-example">Try <strong>psf/requests</strong></button>
+  </div>
 
   <p id="status" role="status" tabindex="-1"></p>
   <aside id="shared-limit" hidden>
@@ -39,6 +47,36 @@
       <time id="shared-time"></time>
     </div>
   </aside>
+  <template id="token-repair">
+    <li class="token-handoff">
+      <strong>Don’t have server access?</strong>
+      <p>Keep this tab open. Ask the server operator to replace the token and restart Repo Pulse. Never share tokens.</p>
+      <p>Once they confirm the restart, select <b>Check authentication</b> under <b>Connection</b>.</p>
+    </li>
+    <li>
+      <details class="token-setup">
+        <summary>Run the server? Update or remove the token</summary>
+        <p>Keep this tab open. Stop Repo Pulse with <code>Ctrl+C</code>.</p>
+        <p><strong>Use a new token.</strong> Replace <code>GITHUB_TOKEN</code> in <code>.env</code> or your shell.
+          Open or create <code>.env</code> beside the Repo Pulse Makefile in a text editor.
+          Use one <code>GITHUB_TOKEN=</code> line with the new personal access token immediately after the equals sign, without spaces or extra characters.
+          Keep the value out of the browser. Even a blank assignment in <code>.env</code> overrides the shell.</p>
+        <p><strong>Continue anonymously.</strong> Remove <code>GITHUB_TOKEN</code> from both <code>.env</code> and your shell.
+          Delete the line from the file and run <code>unset GITHUB_TOKEN</code> in the shell where you start Repo Pulse.</p>
+        <p>In the same terminal, restart with <code>make run</code>, then select <b>Check authentication</b>.
+          Look for <b>Token verified</b> or <b>Anonymous</b>.</p>
+        <div class="token-links"></div>
+      </details>
+    </li>
+  </template>
+  <template id="quota-setup">
+    <details class="quota-setup">
+      <summary>Increase the limit with a GitHub token</summary>
+      <p>Optional for people who run Repo Pulse. Set <code>GITHUB_TOKEN</code> in <code>.env</code> or your shell.
+        Even a blank assignment in <code>.env</code> overrides the shell.</p>
+      <p>Restart with <code>make run</code>, then reload this page. Reloading clears the address and any open results.</p>
+    </details>
+  </template>
   <section id="recovery" aria-labelledby="recovery-title" hidden>
     <div role="status" aria-atomic="true">
       <h2 id="recovery-title" tabindex="-1"></h2>
@@ -72,58 +110,182 @@
       <span id="partial-wait" hidden>Service wait <strong id="partial-countdown" role="timer"></strong></span>
       <a href="#pr-recovery">See recovery steps</a>
     </div>
-    <div id="pulse-banner" class="banner"></div>
-    <div class="row">
+    <div class="row identity">
       <h2 id="repo-name" tabindex="-1"></h2>
-      <a id="repo-link" target="_blank" rel="noopener">View on GitHub</a>
+      <a id="repo-link" target="_blank" rel="noopener noreferrer" aria-label="View on GitHub">GitHub</a>
     </div>
     <p id="repo-description" class="sub"></p>
-    <dl class="facts">
-      <div><dt>Stars</dt><dd id="stat-stars"></dd></div>
-      <div><dt>Forks</dt><dd id="stat-forks"></dd></div>
-      <div><dt>Watchers</dt><dd id="stat-watchers"></dd></div>
-      <div><dt>Open issues</dt><dd id="stat-issues"></dd></div>
-      <div><dt>License</dt><dd id="stat-license"></dd></div>
-    </dl>
-    <p class="label" id="counts-note"></p>
-
-    <section id="indicators" aria-labelledby="indicators-title">
-      <div class="row">
-        <h3 id="indicators-title">Maintenance indicators</h3>
-        <span class="label" id="summary-fetched"></span>
+    <div class="metadata label">
+      <span>License <strong id="stat-license"></strong></span>
+      <span id="summary-fetched"></span>
+    </div>
+    <div id="pulse-banner" class="banner"></div>
+    <div id="archive-overview" class="row" hidden>
+      <div id="archive-release" hidden>
+        <h3>Last stable GitHub release</h3>
       </div>
-      <dl>
-        <div>
-          <dt>Development · 30d</dt>
-          <dd id="active-days"></dd>
-          <dd class="basis">Default branch<br>Rolling 24-hour days</dd>
+    </div>
+    <div id="archive-wait">
+      <p role="status">GitHub requested a wait. Open history for recovery instructions.</p>
+    </div>
+    <details id="archive-history" class="fold" hidden>
+      <summary>View history</summary>
+    </details>
+
+    <section id="indicators" aria-label="Maintenance indicators">
+      <div class="detail-grid" id="maintenance">
+        <section id="releases-panel" class="panel" aria-labelledby="releases-title">
+          <div class="row">
+            <h3 id="releases-title">Stable release</h3>
+            <a id="releases-link" target="_blank" rel="noopener noreferrer">View releases</a>
+          </div>
+          <div class="metric" id="release-summary">
+            <strong id="release-age"></strong>
+            <span id="no-release" aria-live="polite">No latest stable release found on GitHub</span>
+            <span id="stat-release"></span>
+            <span id="release-date" class="label"></span>
+            <a id="readme-link" target="_blank" rel="noopener noreferrer" hidden>Read project README</a>
+          </div>
+          <button type="button" id="load-releases" aria-controls="releases-details" aria-expanded="false">Show release frequency</button>
+          <div role="status" aria-atomic="true">
+            <div id="releases-details" hidden>
+              <div id="release-metrics">
+                <dl class="metrics">
+                  <div class="row"><dt>Stable releases in the last 365 days</dt><dd id="release-count"></dd></div>
+                </dl>
+                <p id="release-days" hidden></p>
+                <p class="label" id="release-range"></p>
+                <details id="interval-details" hidden>
+                  <summary>Time between publications</summary>
+                  <p>Multiple versions can be published on the same day. Gaps measure individual GitHub publications across versions.</p>
+                </details>
+                <dl class="metrics" id="interval-metric">
+                  <div class="row"><dt id="interval-label">Median interval</dt><dd id="release-interval"></dd></div>
+                </dl>
+                <p class="label" id="interval-note">Intervals require at least two releases in those 365 days.</p>
+              </div>
+              <div class="coverage">
+                <p><span id="release-total-label">Total sampled · </span><span id="release-sample"></span></p>
+                <p id="releases-coverage-note"></p>
+                <p id="releases-fetched"></p>
+              </div>
+            </div>
+            <div id="releases-error" class="detail-error" hidden></div>
+          </div>
+        </section>
+        <section id="issues-panel" class="panel" aria-labelledby="issues-title">
+          <div class="row">
+            <h3 id="issues-title">Issues</h3>
+            <a id="issues-link" target="_blank" rel="noopener noreferrer">View issues</a>
+          </div>
+          <div class="metric" id="issue-count"><strong id="stat-issues"></strong></div>
+          <p class="label" id="counts-note"></p>
+          <button type="button" id="load-issues" aria-controls="issues-details" aria-expanded="false">Show issue closure times</button>
+          <div role="status" aria-atomic="true">
+            <div id="issues-details" hidden>
+              <strong id="issue-sample"></strong>
+              <p class="label" id="issue-range"></p>
+              <p class="label" id="issue-coverage"></p>
+              <dl class="metrics" id="issue-metrics">
+                <div class="row"><dt id="close-label">Median time to close</dt><dd id="close-time"></dd></div>
+                <div class="row" id="weekly-metric"><dt>Closed within 7 days</dt><dd id="closed-week"></dd></div>
+                <div id="reason-metric" hidden>
+                  <dt id="reason-label">Reasons for closures within 7 days</dt>
+                  <dd id="issue-reasons"></dd>
+                </div>
+              </dl>
+              <p class="label" id="issue-scope">Only sampled closed issues count, including duplicates and declined requests. Closure time differs from time to first response.</p>
+              <div class="coverage">
+                <p id="issue-order">GitHub lists issues by last update. Open issues and PRs are excluded.</p>
+                <p id="issues-coverage-note"></p>
+                <p id="issues-fetched"></p>
+              </div>
+            </div>
+            <div id="issues-error" class="detail-error" hidden></div>
+          </div>
+        </section>
+      </div>
+
+      <section class="panel" id="pull-requests">
+        <div class="row">
+          <h3>Pull requests</h3>
+          <a id="prs-link" target="_blank" rel="noopener noreferrer">
+            <span id="pr-open-count"><strong id="stat-prs"></strong> open</span>
+          </a>
+          <a id="pr-closed-link" target="_blank" rel="noopener noreferrer"
+             aria-label="Browse recently updated closed PRs on GitHub" hidden>Closed PRs</a>
         </div>
-        <div>
-          <dt id="participation">Participation · 30d</dt>
-          <dd id="author-count"></dd>
-          <dd class="basis" id="author-basis"></dd>
+        <p id="prs-disabled" hidden>Pull requests are disabled for this repository.</p>
+        <div id="pr-summary">
+          <div class="sample label">
+            <strong id="pr-latest"></strong>
+            <span id="pr-sample"></span>
+          </div>
+          <div id="pr-recovery" class="detail-error" role="region" aria-labelledby="pr-sample" tabindex="-1" hidden>
+            <p id="pr-remedy"><span id="pr-diagnosis"></span> <span id="pr-next"></span></p>
+            <a href="https://www.githubstatus.com/" target="_blank" rel="noopener noreferrer">View GitHub Status</a>
+          </div>
+          <p class="label" id="pr-excluded"></p>
+          <div id="closed-metrics">
+            <p id="pr-empty" hidden>No open or closed pull requests.</p>
+            <p id="pr-observation"></p>
+            <p id="pr-comparison-unavailable" class="label" hidden>Author comparison unavailable. The figures are inconsistent.</p>
+            <div id="pr-author-breakdown" hidden>
+              <table aria-label="Closed PR summary" aria-describedby="pr-latest pr-sample pr-observation merge-note pr-author-note">
+                <thead data-comparison>
+                  <tr><th scope="col">Closed PRs</th><th scope="col">All authors</th><th scope="col">User accounts</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row" id="pr-merged-label">Merged</th>
+                    <td id="pr-all-merged"></td>
+                    <td id="pr-user-merged" data-comparison></td>
+                  </tr>
+                  <tr id="pr-median-row">
+                    <th scope="row">Median time to merge <span class="label" id="pr-years"></span></th>
+                    <td id="pr-all-median"></td>
+                    <td id="pr-user-median" data-comparison></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <p class="label" id="merge-note">Time runs from creation to merge, including drafts. First review time isn’t measured.</p>
+          <p class="label" id="pr-author-note"></p>
+          <details id="pr-inactivity-details">
+            <summary>Open PR inactivity</summary>
+            <div id="pr-open">
+              <div id="pr-open-idle">Longest open PR inactivity <strong id="pr-inactivity"></strong></div>
+              <p class="label" id="inactivity-note">A single draft can set this value.</p>
+              <a id="pr-idle-link" target="_blank" rel="noopener noreferrer">Least recently updated open PRs</a>
+            </div>
+          </details>
+          <details id="pr-methods">
+            <summary>How PRs are counted</summary>
+            <div id="pr-fallback">
+              <p>Merged <strong id="pr-merged"></strong> <span id="merge-rate"></span></p>
+              <p>Median time to merge <strong id="merge-time"></strong></p>
+              <p id="merge-basis" class="label"></p>
+            </div>
+            <p id="merge-range"></p>
+            <p>Closed without merging <strong id="pr-unmerged"></strong></p>
+            <p class="label" id="pr-author-counts"></p>
+          </details>
         </div>
-        <div>
-          <dt>Median PR merge</dt>
-          <dd id="merge-time"></dd>
-          <dd class="basis" id="merge-basis"></dd>
-        </div>
-        <div>
-          <dt>Latest stable release</dt>
-          <dd><span id="release-age"></span><span id="no-release">None on GitHub</span></dd>
-          <dd class="basis"><span id="stat-release"></span> <span id="release-date"></span></dd>
-        </div>
-      </dl>
+      </section>
     </section>
 
-    <section class="panel">
-      <div class="row">
-        <h3>Development</h3>
-        <span class="label">Default branch · Last 30 days</span>
-      </div>
+    <details id="development" class="fold">
+      <summary>
+        <span>Development · 30 days</span>
+        <span class="label"><span id="active-days"></span> · <span id="author-count"></span></span>
+      </summary>
       <div class="split">
         <div>
-          <strong><span id="stat-commits"></span> <span id="commit-unit"></span></strong>
+          <div class="row">
+            <strong><span id="stat-commits"></span> <span id="commit-unit"></span></strong>
+            <span class="label">Default branch · 24-hour periods</span>
+          </div>
           <div id="commit-chart" role="img" hidden>
             <div id="bars"></div>
             <div class="row label"><span>30 days ago</span><span id="peak"></span><span>Now</span></div>
@@ -131,114 +293,21 @@
           <p id="chart-note" class="label"></p>
         </div>
         <div>
-          <div class="row"><strong>Top author share</strong><strong id="author-share"></strong></div>
+          <span id="participation" class="label"></span>
+          <p class="label" id="author-basis"></p>
+          <p id="author-detail"></p>
+          <div id="author-share-row" class="row"><strong>Top author share</strong><strong id="author-share"></strong></div>
           <div id="share-track" hidden><div id="share-bar"></div></div>
-          <p class="label" id="author-detail"></p>
           <p class="label" id="author-exclusions"></p>
         </div>
       </div>
-    </section>
-
-    <section class="panel">
-      <h3>Pull requests</h3>
-      <p id="prs-disabled" hidden>Pull requests are disabled for this repository.</p>
-      <div class="split" id="pr-summary">
-        <div>
-          <strong id="pr-sample"></strong>
-          <div id="pr-recovery" class="detail-error" role="region" aria-labelledby="pr-sample" tabindex="-1" hidden>
-            <p id="pr-remedy"><span id="pr-diagnosis"></span> <span id="pr-next"></span></p>
-            <a href="https://www.githubstatus.com/" target="_blank" rel="noopener noreferrer">View GitHub Status</a>
-          </div>
-          <dl class="metrics" id="closed-metrics">
-            <div class="row"><dt>Merged</dt><dd><span id="pr-merged"></span> <span id="merge-rate"></span></dd></div>
-            <div class="row"><dt>Closed without merging</dt><dd id="pr-unmerged"></dd></div>
-          </dl>
-          <p class="label" id="merge-range"></p>
-          <p class="label" id="pr-excluded"></p>
-          <p class="label" id="merge-note">Time to merge includes drafts and starts at creation. First review time can differ.</p>
-        </div>
-        <div>
-          <strong>Open PRs</strong>
-          <dl class="metrics">
-            <div class="row"><dt>Open now</dt><dd id="stat-prs"></dd></div>
-            <div class="row"><dt>Longest inactivity</dt><dd id="pr-inactivity"></dd></div>
-          </dl>
-          <p class="label" id="inactivity-note">Time since the least recently updated PR changed. A single draft can set this value.</p>
-        </div>
-      </div>
-      <p id="pr-comparison-unavailable" class="label" hidden>Author comparison unavailable. The figures are inconsistent.</p>
-      <div id="pr-author-breakdown" hidden>
-        <table aria-label="Closed PRs by author type" aria-describedby="pr-author-counts pr-author-note">
-          <thead>
-            <tr><th scope="col">Closed PRs</th><th scope="col">All authors</th><th scope="col">User accounts</th></tr>
-          </thead>
-          <tbody>
-            <tr>
-              <th scope="row">Merged</th>
-              <td id="pr-all-merged"></td>
-              <td id="pr-user-merged"></td>
-            </tr>
-            <tr>
-              <th scope="row">Median time to merge</th>
-              <td id="pr-all-median"></td>
-              <td id="pr-user-median"></td>
-            </tr>
-          </tbody>
-        </table>
-        <p class="label" id="pr-author-counts"></p>
-        <p class="label" id="pr-author-note">GitHub user accounts can also run automation.</p>
-      </div>
-    </section>
-
-    <section id="maintenance" aria-labelledby="maintenance-title">
-      <h3 id="maintenance-title">Explore maintenance details</h3>
-      <p class="label">Each section usually takes two GitHub requests. Results are cached for five minutes.</p>
-      <div class="detail-grid">
-        <section id="issues-panel" class="panel" aria-labelledby="issues-title">
-          <h4 id="issues-title">Issue closure</h4>
-          <p class="label">Closed issues by latest update, excluding pull requests.</p>
-          <div role="status" aria-atomic="true">
-            <div id="issues-details" hidden>
-              <strong id="issue-sample"></strong>
-              <p class="label" id="issue-range"></p>
-              <dl class="metrics">
-                <div class="row"><dt>Median time to close</dt><dd id="close-time"></dd></div>
-                <div class="row"><dt>Closed within 7 days</dt><dd id="closed-week"></dd></div>
-              </dl>
-              <p class="label" id="issue-scope">Only sampled closed issues count, including duplicates and declined requests. Open issues are excluded.</p>
-              <div class="coverage">
-                <p id="issue-coverage"></p>
-                <p id="issues-coverage-note"></p>
-                <p id="issues-fetched"></p>
-              </div>
-            </div>
-            <div id="issues-error" class="detail-error" hidden></div>
-          </div>
-          <button type="button" class="outline" id="load-issues" aria-controls="issues-details">Load issue details</button>
-        </section>
-        <section id="releases-panel" class="panel" aria-labelledby="releases-title">
-          <h4 id="releases-title">Release frequency</h4>
-          <p class="label">Published GitHub releases, excluding drafts and prereleases.</p>
-          <div role="status" aria-atomic="true">
-            <div id="releases-details" hidden>
-              <strong id="release-sample"></strong>
-              <dl class="metrics">
-                <div class="row"><dt>Last 365 days</dt><dd id="release-count"></dd></div>
-                <div class="row"><dt id="interval-label">Median interval</dt><dd id="release-interval"></dd></div>
-              </dl>
-              <p class="label" id="release-range"></p>
-              <p class="label" id="interval-note">Intervals require at least two releases in those 365 days.</p>
-              <div class="coverage">
-                <p id="releases-coverage-note"></p>
-                <p id="releases-fetched"></p>
-              </div>
-            </div>
-            <div id="releases-error" class="detail-error" hidden></div>
-          </div>
-          <button type="button" class="outline" id="load-releases" aria-controls="releases-details">Load release details</button>
-        </section>
-      </div>
-    </section>
+    </details>
+    <details id="repo-details" class="fold">
+      <summary>How these metrics are calculated</summary>
+      <p>Push activity reflects the last push. Active means 0–7 days ago, quiet means 8–90 days and dormant means longer or no recorded push. Archival takes precedence.</p>
+      <p>Release frequency covers stable GitHub releases. Issue closure times use recently updated closed issues and exclude pull requests.</p>
+      <p>Each optional section usually takes two GitHub requests. Results are cached for five minutes.</p>
+    </details>
   </section>
 </main>
 <script src="/static/app.js"></script>
