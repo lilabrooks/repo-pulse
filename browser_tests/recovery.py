@@ -2652,6 +2652,9 @@ def test_summary_local_time_rolls_over_only_on_a_new_observation(browser, monkey
             fake.elapsed = elapsed
             with page.expect_response("**/api/repo/octo/hello"):
                 lookup(page, "hello")
+            # A cache hit can match the previous timestamp while the dashboard
+            # is still hidden. Wait until the control can receive Enter.
+            expect(disclosure).to_be_visible()
             expect(page.locator("#summary-fetched")).to_have_text(f"As of 2028-01-01 {utc} UTC")
             expect(local).to_be_hidden()
             disclosure.press("Enter")

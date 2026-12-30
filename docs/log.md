@@ -2,6 +2,12 @@
 
 ## 2026-12-30
 
+- PR #71 initially failed one of 277 browser checks. On a cached lookup,
+  the hidden dashboard still held the previous timestamp. Delaying the
+  response body locally showed Enter reaching the page body. The rollover
+  test now waits for the time control to be visible before checking the
+  timestamp and pressing Enter. The same probe then opened the local time
+  with no additional GitHub calls. Dashboard behavior is unchanged.
 - Made **Find a repository on GitHub** available while editing a filled
   field, before an error. Only one search link appears at a time. The
   open issue definition now moves from the calculation notes to the
