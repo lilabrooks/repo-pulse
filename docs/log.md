@@ -2,6 +2,13 @@
 
 ## 2026-12-30
 
+- Moved the README quickstart ahead of the screenshots and put detailed
+  recovery steps under expandable headings. The light and dark examples
+  show how bot PRs can affect the median. Refreshed the issue and partial
+  results screenshots, added the CodeQL workflow badge and updated the
+  GitHub description and topics. The static Markdown preview showed the
+  light image in both themes, so the README also links to each image.
+  The dashboard and API contracts are unchanged.
 - PR #71 initially failed one of 277 browser checks. On a cached lookup,
   the hidden dashboard still held the previous timestamp. Delaying the
   response body locally showed Enter reaching the page body. The rollover
