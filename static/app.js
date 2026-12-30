@@ -2,6 +2,7 @@
 
 const form = document.getElementById("repo-form");
 const input = document.getElementById("repo-input");
+const repoFormat = document.getElementById("repo-format");
 const status = document.getElementById("status");
 const connection = document.getElementById("connection");
 const recovery = document.getElementById("recovery");
@@ -442,6 +443,10 @@ function render(data) {
   const [owner, name] = data.repo.full_name.split("/");
   document.getElementById("repo-name").replaceChildren(owner + "/", document.createElement("wbr"), name);
   setText("summary-fetched", asOf(data.fetched_at));
+  setText("summary-local", new Date(data.fetched_at).toLocaleString(undefined, {
+    year: "numeric", month: "short", day: "numeric",
+    hour: "numeric", minute: "2-digit", second: "2-digit", timeZoneName: "short",
+  }));
   setText("repo-description", data.repo.description || "");
   renderActivity(data.activity);
   renderPullRequests(data.issues, data.pull_requests);
@@ -623,6 +628,19 @@ const sections = {
   issues: { label: "issue details", topic: "issue closure times", render: renderIssues },
   releases: { label: "release details", topic: "release frequency", render: renderReleases },
 };
+
+function setSectionExpanded(section, expanded) {
+  if (section === sections.issues) {
+    // Keep the definition available without a fetch when issue details are closed.
+    const rule = document.getElementById("open-issue-rule");
+    if (expanded && !section.button.hidden) section.result.prepend(rule);
+    else document.getElementById("issue-method").before(rule);
+  }
+  section.result.hidden = !expanded;
+  section.button.setAttribute("aria-expanded", String(expanded));
+  section.button.textContent = (expanded ? "Hide " : "Show ") + section.topic;
+}
+
 let currentRepo = null;
 // A repeat check can return cached data. Only the server supplies the observation time.
 let lastCheckedRepo = null;
@@ -635,23 +653,21 @@ for (const [key, section] of Object.entries(sections)) {
       request(false, key);
       return;
     }
-    section.result.hidden = !section.result.hidden;
-    section.button.setAttribute("aria-expanded", String(!section.result.hidden));
-    section.button.textContent = (section.result.hidden ? "Show " : "Hide ") + section.topic;
+    setSectionExpanded(section, section.result.hidden);
     if (!section.result.hidden) revealResult(section);
   });
 }
 
 function resetSections() {
   currentRepo = null;
+  document.getElementById("summary-time").open = false;
   document.getElementById("development").open = false;
   document.getElementById("repo-details").open = false;
   for (const section of Object.values(sections)) {
     section.loaded = false;
-    section.result.hidden = section.error.hidden = true;
+    section.error.hidden = true;
     section.button.hidden = false;
-    section.button.textContent = "Show " + section.topic;
-    section.button.setAttribute("aria-expanded", "false");
+    setSectionExpanded(section, false);
   }
 }
 
@@ -1313,9 +1329,13 @@ async function request(verifying, key = null) {
     interruptedLookup = null;
     dashboard.hidden = true;
     resetSections();
+    repoFormat.hidden = true;
     const repo = parseRepo(input.value);
     if (repo.error) {
-      showRecovery(["Check the repository address", [repo.error, "Check the corrected address."], ["edit-repo"]]);
+      showRecovery(["Check the repository address", [
+        repo.error,
+        "Only have a description? Search GitHub, then paste the repository URL here.",
+      ], ["edit-repo", "find-repo"]]);
       return;
     }
     lookupName = repo.owner + "/" + repo.repo;
@@ -1350,10 +1370,8 @@ async function request(verifying, key = null) {
       } else {
         section.render(body);
         renderCoverage(key, body);
-        section.result.hidden = false;
         section.loaded = true;
-        section.button.setAttribute("aria-expanded", "true");
-        section.button.textContent = "Hide " + section.topic;
+        setSectionExpanded(section, true);
       }
       if (body?.code !== "invalid_token") loadAuth(id, !response.ok);
     } else if (!response.ok || !body) {
@@ -1421,6 +1439,15 @@ document.getElementById("try-example").addEventListener("click", () => {
 });
 verify.addEventListener("click", () => request(true));
 retry.addEventListener("click", () => request(retryVerification));
+// Keep the format visible once the placeholder disappears. Wait for submission
+// to hide the hint so clicking a control below the form cannot move it mid-click.
+function showRepoFormat() {
+  repoFormat.hidden = !input.value;
+}
+input.addEventListener("focus", showRepoFormat);
+// Enter can submit without moving focus out of the field.
+input.addEventListener("click", showRepoFormat);
+input.addEventListener("input", showRepoFormat);
 input.addEventListener("input", clearLookup);
 form.addEventListener("submit", event => {
   event.preventDefault();

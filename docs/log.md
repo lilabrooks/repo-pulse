@@ -1,5 +1,50 @@
 # Log
 
+## 2026-12-30
+
+- Made **Find a repository on GitHub** available while editing a filled
+  field, before an error. Only one search link appears at a time. The
+  open issue definition now moves from the calculation notes to the
+  top of expanded issue details. It remains in the notes if details
+  cannot load. Updated the README, frontend contract and browser checks.
+- Retested with 24 fresh simulated first visits using public GitHub
+  data. All 20 visits on the revision and all four on the preceding
+  build completed unaided. The eight repeated scenarios improved from
+  15 of 16 to 16 of 16. All four description users tried search before
+  submitting an address. Median inputs rose from 12 to 18.5 including
+  GitHub search. In a separate matched triage task, users checked the
+  counts and timing in one and two inputs, down from five and seven.
+  This small simulation does not establish a human success rate.
+  All 277 browser checks passed. The 30 saved readings in both themes
+  at three widths kept their original collapsed positions and showed
+  no horizontal overflow.
+- Added an address hint while editing and a link to blank GitHub search
+  on local validation errors. The link sends neither the entry nor a
+  referrer. **Local time & cache** shows the observation in the browser's
+  time zone and explains why repeat checks can keep the same timestamp.
+  Moved the cache note out of the calculation details, which now explain
+  how open issues exclude PRs. Updated the frontend spec and README.
+  The ADR helper flagged caching. The change explains the existing
+  five-minute policy in ADR 0002 without changing cache behavior, input
+  parsing, GitHub requests or the API.
+- The first new browser check found that clicking a still-focused field
+  after Enter failed to restore the format hint. Fixed the click path.
+  All 439 core tests and 275 browser tests passed, including the new
+  local midnight, expiry, link privacy and open count checks. The same
+  30 saved public readings passed at three widths in both themes without
+  horizontal overflow. At 320 × 760 all 26 applicable PR tables fit,
+  though only 12 of 28 full PR panels fit, down from 18.
+- Compared independent simulated first visits with live public data.
+  Eleven of twelve matched tasks succeeded unaided, up from ten. One
+  user still selected a plausible alternative and flagged the uncertainty.
+  Two attempts stopped at the test remote's text filter before submitting
+  anything. Excluded both and used a fresh session on the same initial
+  screen after correcting the remote. In a separate comparison starting
+  on a format error, both users reached the intended project through
+  search, versus one of two on the earlier build. The four additional
+  issue and time tasks succeeded. These visits do not measure human
+  success rates or isolate the effect of the changes.
+
 ## 2026-12-29
 
 - Replaced the dashboard at `/` with the GNOME-inspired layout. Connection

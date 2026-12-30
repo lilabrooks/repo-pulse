@@ -3,7 +3,7 @@ type: Spec
 title: Repo Pulse frontend
 description: Behavior contract for the static dashboard served at /.
 tags: [frontend, dashboard, static]
-timestamp: 2026-12-29T20:32:00Z
+timestamp: 2026-12-30T02:34:00Z
 owner: Lila Brooks
 deciders: [Lila Brooks]
 ---
@@ -19,6 +19,13 @@ The dashboard is hand-written static HTML/CSS/JS under `static/`, served by the 
   and focuses it. Only explicit submission starts a lookup.
 - A single form accepts a repository as bare `owner/repo`, `github.com/owner/repo`, or a full `https://github.com/owner/repo[/...]` URL. Client-side parsing strips the scheme, a leading `www.`, any `github.com` host, a trailing `.git`, and any path/query/fragment beyond `owner/repo`, then fetches `GET /api/repo/{owner}/{repo}` with both segments URL-encoded. A non-GitHub host (e.g. `example.com/a/b`) is rejected with a clear message rather than mis-parsed, since repository data comes from the GitHub REST API only. Fewer than two segments is rejected as `owner/repo`.
 - Reject unsafe owner and repository segments locally using the same character and length constraints as the API. Offer **Edit repository** for local input errors and server `invalid_repository` responses. Keep valid GitHub subpage and clone URLs usable.
+- While editing a filled field, offer **Find a repository on GitHub**
+  with the accepted formats, before submission. Hide this link during
+  recovery. A local address error provides the same action alongside
+  **Edit repository**. Keep a single search link visible at a time.
+  Open a blank GitHub repository search in a separate tab only on request,
+  without forwarding the entered text or a referrer. Preserve the input
+  and let the user paste and submit the chosen URL explicitly.
 - A new lookup clears the prior error and hides old results. Discard stale lookup results after edits while retaining shared waits. Use a status region for loading, successful repository name and verdict, step-by-step recovery and the result of token verification.
 - Distinguish an unexpected upstream response from a local disconnect or a display error. For an unusable GitHub response, link to GitHub Status and offer a fresh lookup. For a display failure, suggest a page reload.
 - For a certificate verification failure, including on the closed PR list,
@@ -59,6 +66,10 @@ summary on this page had the same verified name, even after a redirect.
 Keep this line visible when opening **Connection**. A repeat check can
 reuse cached data. Never infer a cache hit or a new GitHub fetch from
 the timestamp. Edits and new requests for summaries hide old results.
+Next to UTC, **Local time & cache** expands to show the same observation
+in the browser's local date, time and zone. Explain what **As of** means
+and that a summary may be reused for up to five minutes. Close this
+disclosure on a new lookup. Opening it makes no request.
 
 For an archived repository lead with **Archived**, **Read-only**, the last
 stable GitHub release if available and **Read project README**. Place past
@@ -107,7 +118,14 @@ share breakdown for a confirmed zero
 commits. With one linked author show the count without a percentage.
 Draw a share bar only when there are multiple linked authors. Keep activity
 thresholds, sampling rules and request costs under **How these metrics are
-calculated**. Stars, forks and watchers remain available only in the API.
+calculated**. Explain there that open issues exclude pull requests and
+the count is unavailable when the combined total cannot be separated.
+When issue closure details are open, move the exclusion rule above the
+sample in that panel. Keep any specific reason for an unavailable count
+beside the count itself. Closing the panel or changing projects restores
+the rule to the calculation notes. The explanation also stays accessible
+there if details are disabled or fail to load.
+Stars, forks and watchers remain available only in the API.
 These disclosures use the current summary and make no additional requests.
 
 At large text sizes, stack the header, search controls and detail actions

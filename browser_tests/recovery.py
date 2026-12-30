@@ -1283,6 +1283,71 @@ def test_primary_limit_with_no_usable_future_reset(browser, name, guidance):
         assert fake.calls == {f"/repos/octo/{name}": 1}
 
 
+def test_populated_address_offers_search_before_submission(browser):
+    with dashboard(browser) as (page, fake):
+        page.set_viewport_size({"width": 320, "height": 760})
+        lookup(page, "hello")
+        expect(page.locator("#repo-name")).to_have_text("octo/hello")
+        field = page.locator("#repo-input")
+        search = page.get_by_role("link", name="Find a repository on GitHub")
+        expect(search).to_be_hidden()
+        field.click()
+        expect(search).to_be_in_viewport(ratio=1)
+        expect(search).to_have_attribute("target", "_blank")
+        expect(search).to_have_attribute("rel", re.compile(r"\bnoreferrer\b"))
+        expect(search).to_have_attribute("href", "https://github.com/search?type=repositories")
+        field.press("Tab")
+        expect(page.locator("#repo-form button")).to_be_focused()
+        page.keyboard.press("Tab")
+        expect(search).to_be_focused()
+        expect(field).to_have_value("octo/hello")
+        expect(page.locator("#repo-name")).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        field.fill("")
+        expect(search).to_be_hidden()
+        assert fake.calls.total() == 5
+
+
+def test_description_offers_private_search_and_explicit_url_lookup(browser):
+    with dashboard(browser) as (page, fake):
+        page.set_viewport_size({"width": 320, "height": 760})
+        field = page.locator("#repo-input")
+        hint = page.locator("#repo-format")
+        search = page.get_by_role("link", name="Find a repository on GitHub")
+        expect(hint).to_be_hidden()
+        expect(search).to_be_hidden()
+        field.fill("country list")
+        expect(hint).to_contain_text("owner/repo")
+        field.press("Enter")
+        recovery(page, "repository address", "Search GitHub")
+        expect(search).to_be_in_viewport(ratio=1)
+        expect(search).to_have_attribute("target", "_blank")
+        expect(search).to_have_attribute("rel", re.compile(r"\bnoreferrer\b"))
+        destination = "https://github.com/search?type=repositories"
+        expect(search).to_have_attribute("href", destination)
+        with page.context.expect_event("request", predicate=lambda r: r.url.startswith("https://github.com/")) as opened:
+            search.press("Enter")
+        assert opened.value.url == destination
+        assert "referer" not in opened.value.headers
+        expect(field).to_have_value("country list")
+        page.locator("#edit-repo").click()
+        expect(search).to_have_count(1)
+        expect(page.locator("#find-repo")).to_be_visible()
+        page.keyboard.insert_text("https://github.com/octo/hello")
+        expect(page.locator("#find-repo")).to_be_hidden()
+        expect(search).to_have_count(1)
+        expect(hint.locator("a")).to_be_visible()
+        expect(hint).to_be_visible()
+        assert not fake.calls
+        field.press("Enter")
+        expect(page.locator("#repo-name")).to_have_text("octo/hello")
+        expect(hint).to_be_hidden()
+        assert fake.calls.total() == 5
+        field.click()
+        expect(hint).to_be_visible()
+        expect(page.locator("#repo-name")).to_be_visible()
+
+
 @pytest.mark.parametrize("address", [
     "octo/" + "r" * 256, "octo/..", "../user", "octo/%2e%2e", "octo/a b", "https://github.com/octo//name",
     "https://localhost/octo/name", "https://github.com.evil.example/octo/name",
@@ -2034,6 +2099,52 @@ def test_uncertain_open_counts_preserve_other_results(browser, name, prs, reason
         assert fake.calls.total() == 10
 
 
+def test_methods_explain_open_issue_counts_without_extra_requests(browser):
+    with dashboard(browser) as (page, fake):
+        page.set_viewport_size({"width": 320, "height": 760})
+        methods = page.locator("#repo-details")
+        explanation = methods.get_by_text("Open issues exclude pull requests")
+        toggle = page.locator("#load-issues")
+        rule = page.locator("#issues-details > #open-issue-rule")
+        for name, count in [("analytics", "142"), ("evidence-disabled", "Unavailable"), ("empty", "3")]:
+            lookup(page, name)
+            expect(page.locator("#stat-issues")).to_have_text(count)
+            requests = fake.calls.total()
+            expect(explanation).to_be_hidden()
+            methods.locator("summary").press("Enter")
+            expect(explanation).to_be_visible()
+            expect(explanation).to_contain_text("unavailable")
+            expect(explanation).to_contain_text("combined total")
+            assert fake.calls.total() == requests
+
+            # The same definition moves above the sample, even with both panels open.
+            toggle.press("Enter")
+            expect(rule).to_have_text("Open issues exclude pull requests.", use_inner_text=True)
+            expect(rule).to_be_in_viewport(ratio=1)
+            expect_above(page, "#open-issue-rule", "#issue-sample")
+            expect(explanation).to_have_count(0)
+            if name == "empty":
+                expect(page.locator("#issue-sample")).to_have_text("No closed issues")
+            if name == "evidence-disabled":
+                expect(page.locator("#counts-note")).to_contain_text("combined count")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            toggle.press("Enter")
+            expect(explanation).to_be_visible()
+            toggle.press("Enter")
+            expect(rule).to_be_visible()
+            assert fake.calls.total() == requests + 2
+
+
+def test_failed_issue_details_keep_open_count_definition_available(browser):
+    with dashboard(browser) as (page, fake):
+        lookup(page, "details-limit")
+        page.locator("#load-issues").click()
+        expect(page.locator("#issues-error")).to_be_visible()
+        page.locator("#repo-details > summary").click()
+        expect(page.locator("#repo-details #open-issue-rule")).to_be_visible()
+        assert fake.calls.total() == 7
+
+
 def test_future_and_undated_activity_affect_all_indicators_consistently(browser):
     with dashboard(browser) as (page, fake):
         lookup(page, "evidence-future")
@@ -2517,6 +2628,38 @@ def test_compact_release_timestamp_renders_fresh_and_cached(browser):
             expect(page.locator("#release-date")).to_have_text("2022-04-01")
             expect(page.locator("#release-age")).to_contain_text("ago")
             assert fake.calls.total() == 5
+
+
+def test_summary_local_time_rolls_over_only_on_a_new_observation(browser, monkeypatch):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz):
+            start = datetime(2028, 1, 1, 4, 58, tzinfo=UTC)
+            return (start + timedelta(seconds=fake.elapsed)).astimezone(tz)
+
+    with dashboard(browser) as (page, fake):
+        monkeypatch.setattr("browser_tests.server.datetime", Clock)
+        monkeypatch.setattr("app.github.datetime", Clock)
+        monkeypatch.setattr(cache, "elapsed", lambda: fake.elapsed)
+        page.set_viewport_size({"width": 320, "height": 760})
+        local = page.locator("#summary-local")
+        disclosure = page.locator("#summary-time > summary")
+        for elapsed, utc, toronto, calls in (
+            (0, "04:58:00", "Dec 31, 2027, 11:58:00 PM EST", 5),
+            (180, "04:58:00", "Dec 31, 2027, 11:58:00 PM EST", 5),
+            (301, "05:03:01", "Jan 1, 2028, 12:03:01 AM EST", 10),
+        ):
+            fake.elapsed = elapsed
+            with page.expect_response("**/api/repo/octo/hello"):
+                lookup(page, "hello")
+            expect(page.locator("#summary-fetched")).to_have_text(f"As of 2028-01-01 {utc} UTC")
+            expect(local).to_be_hidden()
+            disclosure.press("Enter")
+            expect(local).to_be_visible()
+            expect(local).to_have_text(toronto)
+            expect(page.locator("#summary-time")).to_contain_text("five minutes")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert fake.calls.total() == calls
 
 
 def test_event_ranges_and_independent_fetch_times_survive_cache_hits(browser, monkeypatch):

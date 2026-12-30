@@ -90,6 +90,10 @@ form { display: flex; gap: 0.5625rem; }
 input { width: 100%; height: 2.375rem; padding: 0; color: var(--fg); background: transparent; border: 0; }
 input:focus { outline: none; }
 input::placeholder { color: var(--muted); }
+#repo-format { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; }
+#repo-format a { font-weight: 600; }
+/* Leave any active recovery actions in charge until the address changes. */
+main:has(#recovery:not([hidden])) #repo-format a { display: none; }
 #try-example { display: block; margin: 0.375rem auto 0; background: transparent; color: var(--muted);
   font-size: 0.875rem; font-weight: 400; }
 #try-example strong { font-weight: 550; color: var(--accent); }
@@ -148,6 +152,7 @@ header + #status:empty + #shared-limit[hidden] + #recovery { margin-top: 0.875re
 :is(#retry-time, #shared-time) > span { display: inline-block; max-width: 100%; }
 .actions { margin-top: 1.125rem; gap: 0.625rem 1rem; font-size: 0.9375rem; }
 .actions a { font-weight: 600; }
+.find-repo::after { content: " ↗" / ""; }
 
 #api-details, .detail-error details { border-top: 1px solid var(--notice-line); margin-top: 1rem; padding-top: 0.875rem; }
 details p { margin-top: 0.5rem; }
@@ -176,6 +181,9 @@ details p { margin-top: 0.5rem; }
 #repo-link { margin-left: auto; }
 .summary-result { column-gap: 0.375rem; }
 .summary-result svg, #summary-check { color: var(--active); }
+#summary-time { flex: 1 1 15rem; min-width: 0; }
+#summary-time summary { color: var(--accent); font-weight: 550; align-content: center; }
+#summary-time p { margin-top: 0.25rem; }
 .banner { display: contents; }
 .banner.active { --status: var(--active); }
 .banner.quiet { --status: var(--quiet); }
@@ -208,6 +216,9 @@ details p { margin-top: 0.5rem; }
 #issues-panel > #readme-link { grid-area: 1 / 3 / 3 / 4; }
 #issue-count a { display: inline-flex; gap: 0.25rem; flex-wrap: wrap; align-items: center; }
 #counts-note { grid-column: 1 / -1; }
+#issues-details #open-issue-rule { margin-bottom: 0.5rem; font-size: 0.875rem; }
+/* The summary already gives the specific reason for an unavailable count. */
+#issues-details #open-issue-rule span { display: none; }
 .detail-grid button[aria-expanded] { grid-area: 1 / 3 / 3 / 4; display: flex; align-items: center;
   justify-content: space-between; gap: 0.625rem; text-align: left; font-size: 0.8125rem; text-wrap: balance; }
 .detail-grid [role=status] { grid-column: 1 / -1; min-width: 0; }
@@ -360,6 +371,7 @@ details p { margin-top: 0.5rem; }
 }
 @media (pointer: coarse) {
   button, summary, #connection > summary { min-height: 44px; }
+  .find-repo { min-height: 44px; align-content: center; }
   .search input { font-size: 1rem; min-height: 44px; }
   .pr-notes summary { align-content: center; }
   #dashboard a[target], #pr-idle-link { display: inline-flex; align-items: center;

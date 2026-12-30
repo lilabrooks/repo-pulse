@@ -41,6 +41,11 @@ You don’t need the GNOME desktop or a frontend build step.
 3. Select **Check pulse**. Confirm the repository name, then compare the latest release with recent pushes and pull requests.
 4. Select **Show release frequency** or **Show issue closure times** to investigate further. Each section loads on request. If the repository has disabled issues, the closure action stays hidden.
 
+If you only know a description, select **Find a repository on GitHub**
+while editing the filled field. Search in the new tab, then paste the
+repository URL back here and select **Check pulse**. The search opens
+with a blank query and Repo Pulse keeps your entry in place.
+
 If GitHub has no latest stable release, select **Read project README** to
 look for installation instructions or another release channel. You can
 still select **Check GitHub release history** to look for earlier releases.
@@ -53,8 +58,13 @@ release when available. Expand **View history** for past activity. Issue
 and release details still load only when you request them.
 
 Expand **Development · 30 days** for the daily commit chart and contributor
-breakdown. Open **How these metrics are calculated** for activity thresholds,
-sampling rules and request costs. Both sections use the results already loaded.
+breakdown. **How these metrics are calculated** explains activity
+thresholds, sampling rules and request costs. Both sections use the
+results already loaded.
+
+Open issues already exclude pull requests. If Repo Pulse cannot separate
+the counts, it shows **Unavailable**. The counting rule appears in the
+calculation notes and moves above the sample when you open issue details.
 
 If a request fails, [find the dashboard message](#error-recovery).
 Press **Ctrl+C** in the terminal to stop the server.
@@ -164,7 +174,8 @@ on one server share a lookup.
 
 **Checked again** below the repository name confirms a repeat lookup.
 **As of** shows when Repo Pulse collected the data, so the time may stay
-the same. The server caches successful results for five minutes with their
+the same. Expand **Local time & cache** to see that UTC reading in your
+browser’s time zone. The server caches successful results for five minutes with their
 original fetch time, even if a repository becomes private during that period.
 It skips summaries with a failed closed PR request or a merge dated
 before creation. Hide and reopen a loaded section without extra calls.
@@ -352,7 +363,8 @@ recovered before retrying the affected request manually.
 
 ### Other messages
 
-- **Check the repository address** or **Repository not found** — Select **Edit repository** and paste the public GitHub URL. Missing, private and internal repositories share the same 404.
+- **Check the repository address** — Select **Edit repository** to correct the name or **Find a repository on GitHub** to look up its URL.
+- **Repository not found** — Select **Edit repository** and paste the public GitHub URL. Missing, private and internal repositories share the same 404.
 - **Repository name changed** — Confirm the new public name, select **Edit repository**, enter the new address and select **Check pulse**.
 - **Connection timed out** or **Check your connection** — Check access to `api.github.com`, including your network, VPN and firewall.
 - **Request timed out** or **Unexpected response for this repository URL** — Check GitHub Status and the repository address. Retry after service recovers and any wait ends.
