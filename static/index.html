@@ -39,6 +39,11 @@
       </label>
       <button type="submit">Check pulse</button>
     </form>
+    <p id="repo-format" class="sub" hidden>
+      <span aria-hidden="true">Enter owner/repo or a GitHub URL.</span>
+      <a class="find-repo" href="https://github.com/search?type=repositories" target="_blank"
+         rel="noopener noreferrer">Find a repository on GitHub</a>
+    </p>
     <button type="button" id="try-example">Try <strong>psf/requests</strong></button>
   </div>
 
@@ -92,6 +97,8 @@
     <div class="actions">
       <button type="button" id="retry" hidden>Retry</button>
       <button type="button" id="edit-repo" class="outline" hidden>Edit repository</button>
+      <a id="find-repo" class="find-repo" href="https://github.com/search?type=repositories" target="_blank"
+         rel="noopener noreferrer" hidden>Find a repository on GitHub</a>
       <a id="github-status" href="https://www.githubstatus.com/" target="_blank"
          rel="noopener noreferrer" hidden>View GitHub Status</a>
       <a id="token-settings" href="https://github.com/settings/tokens" target="_blank"
@@ -128,6 +135,11 @@
           <circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>
         </svg>
         <strong id="summary-check"></strong> <span id="summary-fetched"></span>
+        <details id="summary-time">
+          <summary>Local time &amp; cache</summary>
+          <p>Local time · <strong id="summary-local"></strong></p>
+          <p>“As of” shows when Repo Pulse collected the data. A repeat check can show the same time because Repo Pulse may reuse a summary for up to five minutes.</p>
+        </details>
       </div>
     </div>
     <div id="archive-overview" class="row" hidden>
@@ -326,9 +338,9 @@
     <details id="repo-details" class="fold">
       <summary>How these metrics are calculated</summary>
       <p>Push activity reflects the last push. Active means 0–7 days ago, quiet means 8–90 days and dormant means longer or no recorded push. Archival takes precedence.</p>
-      <p>Issue closure times start with up to 100 closed items, most recently updated first. Repo Pulse excludes pull requests and issues with missing, future or reversed dates.</p>
+      <p id="open-issue-rule">Open issues exclude pull requests.<span> The count is unavailable when Repo Pulse can’t split GitHub’s combined total.</span></p>
+      <p id="issue-method">Issue closure times start with up to 100 closed items, most recently updated first. Repo Pulse excludes pull requests and issues with missing, future or reversed dates.</p>
       <p>Release frequency covers stable GitHub releases. Each optional section usually takes two GitHub requests.</p>
-      <p>A repeat check can reuse data for five minutes. “As of” shows when Repo Pulse collected the data.</p>
     </details>
   </section>
 </main>
